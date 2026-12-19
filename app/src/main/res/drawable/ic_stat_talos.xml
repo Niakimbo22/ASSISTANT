@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône de notification : onde vocale stylisée, monochrome (Android la teinte). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M11,3h2a1,1 0,0 1,1 1v16a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1V4a1,1 0,0 1,1 -1z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M6,7.5h2a1,1 0,0 1,1 1v7a1,1 0,0 1,-1 1H6a1,1 0,0 1,-1 -1v-7a1,1 0,0 1,1 -1z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M16,7.5h2a1,1 0,0 1,1 1v7a1,1 0,0 1,-1 1h-2a1,1 0,0 1,-1 -1v-7a1,1 0,0 1,1 -1z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M1.5,10.5h1.5a1,1 0,0 1,1 1v1a1,1 0,0 1,-1 1H1.5a1,1 0,0 1,-1 -1v-1a1,1 0,0 1,1 -1z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M21,10.5h1.5a1,1 0,0 1,1 1v1a1,1 0,0 1,-1 1H21a1,1 0,0 1,-1 -1v-1a1,1 0,0 1,1 -1z" />
+</vector>

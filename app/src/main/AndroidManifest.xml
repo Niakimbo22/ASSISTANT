@@ -8,6 +8,19 @@
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Talos : écoute permanente du mot d'activation, en service au premier plan. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Vérification de la clé Picovoice, et mise à jour intégrée (GitHub Releases). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Ouvrir une appli à la voix alors que NicoAssistant est en arrière-plan : Android ne
+         le permet qu'aux applis autorisées à « s'afficher par-dessus les autres ». -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- Envoi direct de SMS : uniquement si l'utilisateur coche la case dans l'action,
          sinon l'app de messagerie s'ouvre pré-remplie et rien n'est envoyé sans lui. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
@@ -81,6 +94,34 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Talos : détection du mot d'activation, appli fermée et écran éteint. -->
+        <service
+            android:name=".core.wake.TalosService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <activity
+            android:name=".core.wake.TalosStartActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <receiver
+            android:name=".core.wake.TalosBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Mise à jour intégrée : réponses de l'installateur système. -->
+        <receiver
+            android:name=".maj.RecepteurInstallation"
+            android:exported="false" />
 
         <!-- Tuile Quick Settings : le déclencheur le plus fiable. -->
         <service

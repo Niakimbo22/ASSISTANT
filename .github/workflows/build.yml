@@ -7,9 +7,18 @@ on:
       - "main"
   workflow_dispatch:
 
+permissions:
+  # Publication de la release « latest-debug » (mise à jour intégrée).
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -20,7 +29,10 @@ jobs:
           distribution: 'temurin'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          # La branche par défaut n'est pas `main` : sans ça, le cache ne serait jamais écrit.
+          cache-read-only: false
 
       # Le socle de données et le moteur de matching sont testables sans appareil :
       # ils doivent passer avant qu'on assemble quoi que ce soit (spec §11).
@@ -36,6 +48,9 @@ jobs:
           if-no-files-found: ignore
 
       - name: Build Debug APK
+        env:
+          # Devient le versionCode : la mise à jour intégrée compare ce numéro.
+          NICO_NUMERO_BUILD: ${{ github.run_number }}
         run: ./gradlew assembleDebug
 
       - name: Upload APK
@@ -43,3 +58,35 @@ jobs:
         with:
           name: NicoAssistant-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      # --- Publication (branche par défaut seulement) -------------------------
+      # Release roulante `latest-debug` : l'APK et un petit version.json que l'appli lit
+      # pour savoir s'il existe un build plus récent (même système que les apps NCOS).
+
+      - name: Préparer la publication
+        if: github.ref_name == github.event.repository.default_branch
+        run: |
+          set -euo pipefail
+          mkdir -p publication
+          cp app/build/outputs/apk/debug/app-debug.apk publication/nicoassistant-debug.apk
+          taille=$(stat -c%s publication/nicoassistant-debug.apk)
+          empreinte=$(sha256sum publication/nicoassistant-debug.apk | cut -d' ' -f1)
+          printf '{"numero-build": %s, "apk": "nicoassistant-debug.apk", "sha256": "%s", "taille": %s}\n' \
+            "${{ github.run_number }}" "$empreinte" "$taille" > publication/version.json
+          cat publication/version.json
+
+      - name: Publier la release « latest-debug »
+        if: github.ref_name == github.event.repository.default_branch
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-debug
+          target_commitish: ${{ github.sha }}
+          name: NicoAssistant — build ${{ github.run_number }}
+          body: |
+            Dernier build de la branche par défaut.
+            numero-build: ${{ github.run_number }}
+          files: |
+            publication/nicoassistant-debug.apk
+            publication/version.json
+          make_latest: true
+          prerelease: false
