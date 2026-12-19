@@ -1,3 +1,29 @@
+# Refonte « iOS » et Talos — décembre 2026
+
+Branche `claude/talos-refonte-ios`. Remplace la refonte « liquid glass » décrite plus bas
+(ses fichiers `Glass*`, `Tokens`, `Scaffold`… ont été supprimés).
+
+- **Design system** (`ui/theme/Ios*.kt`) : listes groupées façon Réglages d'iPhone, grands
+  titres qui se replient en barre compacte, pictogrammes blancs sur carrés de couleur,
+  interrupteurs verts, feuilles modales, alertes centrées. Sombre (dégradé violet, inspiré de
+  l'écran « Vocal Shortcuts ») ou clair, au choix dans Réglages › Apparence.
+- **Écrans** : accueil « Raccourcis » (carte Talos + liste lisible « « Talos, bonne nuit » »),
+  éditeur en trois blocs (nom, phrases, actions) avec « Options avancées » fermées par défaut,
+  sélecteur d'actions par catégories, réglages, écran d'écoute permanente, historique.
+  Les mots variables (`{heure}`) s'affichent comme des mots, jamais avec des accolades.
+- **Talos** (`core/wake/`) : écoute permanente du mot d'activation par Porcupine (Picovoice),
+  dans un service au premier plan ; clé gratuite et fichier `.ppn` importés depuis l'app ;
+  « Jarvis » intégré en attendant. Une seule session d'écoute pour l'app et le service
+  (`core/session/AssistantSession`), le micro passant de l'un à l'autre (`MicArbiter`).
+- **Nouvelles actions** : capture d'écran, gestes système, toucher un texte, écrire du texte.
+- **Mise à jour intégrée** (`maj/`, même système que les apps NCOS) : keystore versionné,
+  versionCode = numéro de run CI, release roulante `latest-debug` avec `version.json`.
+- **Icône** : l'orbe de Talos (adaptative, avec version monochrome).
+- **Captures d'écran sans téléphone** : `./gradlew testDebugUnitTest -Pcaptures --tests '*CapturesEcrans*'`
+  → `app/build/captures/`.
+
+---
+
 # Refonte « liquid glass » — journal de design
 
 Branche : `claude/ui-liquid-glass-agaaeu`. Refonte visuelle complète de NicoAssistant,

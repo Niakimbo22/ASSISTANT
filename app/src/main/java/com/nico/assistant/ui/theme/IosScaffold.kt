@@ -226,6 +226,8 @@ fun IosSheet(
     confirmEnabled: Boolean = true,
     onConfirm: (() -> Unit)? = null,
     fullHeight: Boolean = false,
+    onBack: (() -> Unit)? = null,
+    backLabel: String = "Retour",
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = Ios.colors
@@ -249,7 +251,9 @@ fun IosSheet(
     ) {
         Column(if (fullHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(IosNavBarHeight).padding(horizontal = 8.dp)) {
-                if (cancelLabel != null) {
+                if (onBack != null) {
+                    Box(Modifier.align(Alignment.CenterStart)) { IosBackButton(backLabel, onBack) }
+                } else if (cancelLabel != null) {
                     IosBarButton(text = cancelLabel, onClick = onDismiss, modifier = Modifier.align(Alignment.CenterStart))
                 }
                 Text(

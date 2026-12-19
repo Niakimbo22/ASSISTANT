@@ -508,8 +508,11 @@ fun IosTextField(
         keyboardActions = KeyboardActions(onAny = { onSubmit() }),
         modifier = modifier,
         decorationBox = { inner ->
-            Box(contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, style = style, color = colors.tertiaryLabel, maxLines = 1)
+            val centered = style.textAlign == TextAlign.Center
+            Box(Modifier.fillMaxWidth(), contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart) {
+                if (value.isEmpty()) {
+                    Text(placeholder, style = style, color = colors.tertiaryLabel, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                }
                 inner()
             }
         }

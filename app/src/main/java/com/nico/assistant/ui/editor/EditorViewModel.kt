@@ -118,6 +118,16 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Supprime le raccourci édité ; l'écran se ferme comme après un enregistrement. */
+    fun delete() {
+        val draft = _draft.value
+        if (draft.isNew) return
+        viewModelScope.launch {
+            repository.delete(draft.automation.id)
+            _saved.value = true
+        }
+    }
+
     fun consumeSaved() {
         _saved.value = false
     }

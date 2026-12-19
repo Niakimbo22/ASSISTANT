@@ -1,548 +1,357 @@
 package com.nico.assistant.ui.list
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.data.model.Automation
-import com.nico.assistant.ui.theme.ActionIconBadge
-import com.nico.assistant.ui.theme.GlassButton
-import com.nico.assistant.ui.theme.GlassCard
-import com.nico.assistant.ui.theme.GlassDock
-import com.nico.assistant.ui.theme.GlassIconButton
-import com.nico.assistant.ui.theme.GlassIconButtonStyle
-import com.nico.assistant.ui.theme.GlassScaffold
-import com.nico.assistant.ui.theme.GlassSwitch
-import com.nico.assistant.ui.theme.GlassTextField
-import com.nico.assistant.ui.theme.GlassTopBar
-import com.nico.assistant.ui.theme.LargeTitle
-import com.nico.assistant.ui.theme.MicOrb
-import com.nico.assistant.ui.theme.NicoColors
-import com.nico.assistant.ui.theme.NicoMotion
-import com.nico.assistant.ui.theme.NicoRadius
-import com.nico.assistant.ui.theme.NicoSpacing
-import com.nico.assistant.ui.theme.SectionLabel
+import com.nico.assistant.ui.theme.ActionIconTile
+import com.nico.assistant.ui.theme.Ios
+import com.nico.assistant.ui.theme.IosAccessory
+import com.nico.assistant.ui.theme.IosAlert
+import com.nico.assistant.ui.theme.IosAlertButton
+import com.nico.assistant.ui.theme.IosBarButton
+import com.nico.assistant.ui.theme.IosButtonRow
+import com.nico.assistant.ui.theme.IosIconTile
+import com.nico.assistant.ui.theme.IosMetrics
+import com.nico.assistant.ui.theme.IosMotion
+import com.nico.assistant.ui.theme.IosPressableRow
+import com.nico.assistant.ui.theme.IosRow
+import com.nico.assistant.ui.theme.IosScreen
+import com.nico.assistant.ui.theme.IosSearchField
+import com.nico.assistant.ui.theme.IosSection
+import com.nico.assistant.ui.theme.IosSectionGap
+import com.nico.assistant.ui.theme.IosSwitch
+import com.nico.assistant.ui.theme.IosToast
+import com.nico.assistant.ui.theme.IosType
+import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.Symbols
+import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
-import com.nico.assistant.ui.theme.automationTitleKey
-import com.nico.assistant.ui.theme.sharedElementOrSelf
 import kotlinx.coroutines.delay
 
+/** Au-delà, la recherche apparaît sous le titre. */
+private const val SEARCH_THRESHOLD = 6
+
 /**
- * Écran d'accueil : la liste des automatisations (spec §7.2).
- *
- * Chaque carte se lit comme une phrase — « Quand je dis “bonne nuit” → 🔕 🔉 ☀️ » — et le dock
- * en verre porte le micro, la création et le journal. C'est le catalogue que Nico construit à
- * l'usage ; aucune commande n'est codée en dur.
+ * Accueil : la carte Talos (écoute permanente) puis la liste des raccourcis vocaux, comme
+ * l'écran « Raccourcis vocaux » d'iPhone. Chaque ligne se lit telle qu'on la dit :
+ * « Talos, bonne nuit ».
  */
 @Composable
 fun AutomationListScreen(
     viewModel: AutomationListViewModel,
+    talosStatus: TalosStatus,
+    talosEnabled: Boolean,
+    wakeWord: String,
     listening: Boolean,
     voiceLevel: Float,
+    onToggleTalos: (Boolean) -> Unit,
+    onOpenTalos: () -> Unit,
     onCreate: () -> Unit,
     onEdit: (Automation) -> Unit,
     onMic: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenLogs: () -> Unit
+    topBanner: @Composable () -> Unit = {}
 ) {
     val automations by viewModel.automations.collectAsState()
     val query by viewModel.query.collectAsState()
     val deleted by viewModel.recentlyDeleted.collectAsState()
     val totals by viewModel.totals.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val listState = rememberLazyListState()
-    val density = LocalDensity.current
+    var menuFor by remember { mutableStateOf<Automation?>(null) }
+    val haptics = rememberHaptics()
 
-    val scrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 8 }
-    }
-    // Le titre compact n'apparaît dans la barre qu'une fois le grand titre sorti de l'écran.
-    val titleCollapsed by remember {
-        derivedStateOf {
-            listState.firstVisibleItemIndex > 0 ||
-                listState.firstVisibleItemScrollOffset > with(density) { 44.dp.toPx() }
-        }
-    }
-
+    // Le message « Supprimé · Annuler » reste 5 s.
     LaunchedEffect(deleted) {
-        val automation = deleted ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
-            message = "« ${automation.name} » supprimée",
-            actionLabel = "Annuler"
-        )
-        if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete() else viewModel.clearUndo()
-    }
-
-    // Les cartes présentes à l'ouverture entrent en cascade ; celles qui arrivent au défilement, non.
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(700)
-        entered = true
-    }
-
-    GlassScaffold(
-        snackbarHostState = snackbarHostState,
-        topBar = {
-            GlassTopBar(
-                title = "Automatisations",
-                scrolled = scrolled,
-                showTitle = titleCollapsed,
-                actions = {
-                    GlassIconButton(
-                        icon = Symbols.Settings,
-                        contentDescription = "Réglages",
-                        onClick = onOpenSettings
-                    )
-                }
-            )
-        },
-        bottomBar = {
-            GlassDock {
-                GlassIconButton(
-                    icon = Symbols.History,
-                    contentDescription = "Journal d'exécution",
-                    onClick = onOpenLogs,
-                    style = GlassIconButtonStyle.Glass,
-                    size = 52.dp
-                )
-                MicOrb(onClick = onMic, listening = listening, level = voiceLevel)
-                GlassIconButton(
-                    icon = Symbols.Add,
-                    contentDescription = "Nouvelle automatisation",
-                    onClick = onCreate,
-                    style = GlassIconButtonStyle.Glass,
-                    size = 52.dp,
-                    iconSize = 26.dp
-                )
-            }
+        if (deleted != null) {
+            delay(5_000)
+            viewModel.clearUndo()
         }
-    ) { padding ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = padding.calculateTopPadding(),
-                bottom = padding.calculateBottomPadding() + NicoSpacing.xl
-            ),
-            verticalArrangement = Arrangement.spacedBy(NicoSpacing.sm)
-        ) {
-            item(key = "title") {
-                LargeTitle(
-                    text = "Automatisations",
-                    subtitle = subtitleOf(totals.first, totals.second)
-                )
-            }
+    }
 
-            item(key = "search") {
-                SearchField(
+    IosScreen(
+        title = "Raccourcis",
+        trailing = {
+            IosBarButton(icon = Symbols.Settings, onClick = onOpenSettings, contentDescription = "Réglages")
+        },
+        bottomInset = 92.dp,
+        overlay = {
+            MicButton(listening = listening, level = voiceLevel, onClick = onMic)
+            IosToast(
+                message = deleted?.let { "« ${it.name} » supprimé" },
+                actionLabel = "Annuler",
+                onAction = viewModel::undoDelete,
+                bottomPadding = 100.dp
+            )
+        }
+    ) {
+        item(key = "maj") { topBanner() }
+
+        item(key = "talos") {
+            TalosCard(
+                status = talosStatus,
+                enabled = talosEnabled,
+                wakeWord = wakeWord,
+                onToggle = onToggleTalos,
+                onOpen = onOpenTalos
+            )
+            IosSectionGap(28.dp)
+        }
+
+        if (totals.first > SEARCH_THRESHOLD) {
+            item(key = "recherche") {
+                IosSearchField(
                     query = query,
                     onQueryChange = viewModel::setQuery,
-                    modifier = Modifier.padding(horizontal = NicoSpacing.gutter).padding(bottom = NicoSpacing.xs)
-                )
-            }
-
-            if (automations.isEmpty()) {
-                item(key = "empty") {
-                    if (query.isNotBlank()) {
-                        NoResult(query)
-                    } else {
-                        EmptyState(
-                            onCreate = onCreate,
-                            onTemplate = viewModel::createFromTemplate
-                        )
-                    }
-                }
-            } else {
-                items(automations, key = { it.id }) { automation ->
-                    val index = automations.indexOf(automation)
-                    Box(
-                        modifier = Modifier
-                            .animateItem()
-                            .padding(horizontal = NicoSpacing.gutter)
-                            .entrance(index, animate = !entered)
-                    ) {
-                        SwipeableAutomationCard(
-                            automation = automation,
-                            onClick = { onEdit(automation) },
-                            onToggle = { enabled -> viewModel.setEnabled(automation, enabled) },
-                            onDelete = { viewModel.delete(automation) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun subtitleOf(total: Int, active: Int): String = when (total) {
-    0 -> "AUCUNE AUTOMATISATION"
-    1 -> "1 AUTOMATISATION · ${if (active == 1) "ACTIVE" else "INACTIVE"}"
-    else -> "$total AUTOMATISATIONS · $active ACTIVES"
-}
-
-/** Glissement et fondu d'entrée, décalés selon la position : les cartes arrivent en cascade. */
-@Composable
-private fun Modifier.entrance(index: Int, animate: Boolean): Modifier {
-    val progress = remember { Animatable(if (animate && index < 10) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (progress.value < 1f) {
-            delay(40L * index)
-            progress.animateTo(1f, NicoMotion.gentle())
-        }
-    }
-    return graphicsLayer {
-        alpha = progress.value
-        translationY = (1f - progress.value) * 36.dp.toPx()
-    }
-}
-
-@Composable
-private fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
-    GlassTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        placeholder = "Rechercher un nom, une phrase",
-        leadingIcon = Symbols.Search,
-        modifier = modifier,
-        trailing = {
-            AnimatedVisibility(
-                visible = query.isNotEmpty(),
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut()
-            ) {
-                GlassIconButton(
-                    icon = Symbols.Close,
-                    contentDescription = "Effacer la recherche",
-                    onClick = { onQueryChange("") },
-                    tint = NicoColors.TextSecondary,
-                    iconSize = 18.dp
+                    placeholder = "Rechercher un raccourci",
+                    modifier = Modifier.padding(horizontal = IosMetrics.ScreenPadding).padding(bottom = 20.dp)
                 )
             }
         }
-    )
-}
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SwipeableAutomationCard(
-    automation: Automation,
-    onClick: () -> Unit,
-    onToggle: (Boolean) -> Unit,
-    onDelete: () -> Unit
-) {
-    val haptics = rememberHaptics()
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart) {
-                haptics.reject()
-                onDelete()
-                true
-            } else {
-                false
-            }
-        }
-    )
-
-    // Un petit « clic » quand le seuil de suppression est franchi, dans un sens ou dans l'autre.
-    val armed = dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
-    LaunchedEffect(armed) { if (armed) haptics.gestureStart() }
-
-    SwipeToDismissBox(
-        state = dismissState,
-        enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            // Les cartes sont translucides : le fond rouge ne doit exister que pendant le geste,
-            // sinon il transparaîtrait sous chaque carte au repos.
-            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                DeleteBackground(armed = armed)
-            }
-        }
-    ) {
-        AutomationCard(automation, onClick, onToggle)
-    }
-}
-
-/** Ce qui apparaît sous la carte quand on la fait glisser : une pastille rouge qui s'arme. */
-@Composable
-private fun DeleteBackground(armed: Boolean) {
-    val scale by animateFloatAsState(
-        targetValue = if (armed) 1.15f else 0.85f,
-        animationSpec = NicoMotion.bouncy(),
-        label = "corbeille"
-    )
-    val shape = RoundedCornerShape(NicoRadius.Card)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    0f to NicoColors.NothingRed.copy(alpha = 0f),
-                    1f to NicoColors.NothingRed.copy(alpha = if (armed) 0.55f else 0.25f)
-                ),
-                shape
-            )
-            .padding(horizontal = NicoSpacing.xl),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        Icon(
-            Symbols.DeleteFilled,
-            contentDescription = null,
-            tint = NicoColors.TextPrimary,
-            modifier = Modifier
-                .size(26.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-        )
-    }
-}
-
-/** La carte-phrase : nom, « Quand je dis … », puis la rangée d'icônes des actions. */
-@Composable
-private fun AutomationCard(
-    automation: Automation,
-    onClick: () -> Unit,
-    onToggle: (Boolean) -> Unit
-) {
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (automation.enabled) 1f else 0.5f,
-        animationSpec = NicoMotion.gentle(),
-        label = "carte inactive"
-    )
-
-    GlassCard(
-        onClick = onClick,
-        onClickLabel = "Modifier",
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(start = NicoSpacing.lg, end = NicoSpacing.xs, top = NicoSpacing.sm, bottom = NicoSpacing.md)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = automation.name.ifBlank { "Sans nom" },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .sharedElementOrSelf(automationTitleKey(automation.id))
-                        .alpha(contentAlpha)
-                )
-            }
-            GlassSwitch(
-                checked = automation.enabled,
-                onCheckedChange = onToggle,
-                contentDescription = if (automation.enabled) "Désactiver" else "Activer"
-            )
-        }
-
-        Column(modifier = Modifier.padding(end = NicoSpacing.sm).alpha(contentAlpha)) {
-            PhraseSentence(automation)
-            Spacer(modifier = Modifier.height(NicoSpacing.sm))
-            ActionStrip(automation)
-        }
-    }
-}
-
-@Composable
-private fun PhraseSentence(automation: Automation) {
-    val phrase = automation.phrases.firstOrNull()
-    val others = (automation.phrases.size - 1).coerceAtLeast(0)
-    val text = buildAnnotatedString {
-        withStyle(SpanStyle(color = NicoColors.TextSecondary)) { append("Quand je dis ") }
-        if (phrase != null) {
-            withStyle(SpanStyle(color = NicoColors.TextPrimary, fontWeight = FontWeight.Medium)) {
-                append("« $phrase »")
+        if (totals.first == 0) {
+            item(key = "suggestions") {
+                Suggestions(wakeWord = wakeWord, onAdd = viewModel::createFromTemplate, onCreate = onCreate)
             }
         } else {
-            withStyle(SpanStyle(color = NicoColors.TextTertiary)) { append("… (aucune phrase)") }
-        }
-        if (others > 0) {
-            withStyle(SpanStyle(color = NicoColors.TextTertiary)) {
-                append(if (others == 1) "  ou 1 autre" else "  ou $others autres")
+            item(key = "liste") {
+                IosSection(
+                    header = if (query.isBlank()) "Mes raccourcis" else "Résultats",
+                    footer = if (query.isBlank()) "Touche un raccourci pour le modifier. Appui long pour le désactiver ou le supprimer." else null,
+                    separatorInset = 60.dp
+                ) {
+                    automations.forEach { automation ->
+                        row {
+                            AutomationRow(
+                                automation = automation,
+                                wakeWord = wakeWord,
+                                onClick = { onEdit(automation) },
+                                onLongClick = {
+                                    haptics.gestureStart()
+                                    menuFor = automation
+                                }
+                            )
+                        }
+                    }
+                    if (query.isBlank()) {
+                        row { IosButtonRow("Ajouter un raccourci", onClick = onCreate, icon = Symbols.Add) }
+                    }
+                }
+                if (automations.isEmpty() && query.isNotBlank()) {
+                    Text(
+                        "Aucun raccourci ne correspond à « $query ».",
+                        style = IosType.subheadline,
+                        color = Ios.colors.secondaryLabel,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(24.dp)
+                    )
+                }
             }
         }
     }
-    Text(text = text, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+    menuFor?.let { automation ->
+        IosAlert(
+            title = automation.name,
+            message = automation.phrases.firstOrNull()?.let { "« ${wakeWord}, $it »" },
+            buttons = listOf(
+                IosAlertButton(if (automation.enabled) "Désactiver" else "Activer") {
+                    viewModel.setEnabled(automation, !automation.enabled)
+                    menuFor = null
+                },
+                IosAlertButton("Supprimer", destructive = true) {
+                    viewModel.delete(automation)
+                    menuFor = null
+                },
+                IosAlertButton("Annuler", bold = true) { menuFor = null }
+            ),
+            onDismiss = { menuFor = null }
+        )
+    }
 }
 
-/** → puis une icône par action ; au-delà de quatre, un compteur rond de même taille. */
+/** La carte d'en-tête : l'orbe, ce que fait Talos, et l'interrupteur d'écoute permanente. */
 @Composable
-private fun ActionStrip(automation: Automation) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(
-            Symbols.ArrowForward,
-            contentDescription = null,
-            tint = NicoColors.TextTertiary,
-            modifier = Modifier.size(18.dp)
-        )
-        if (automation.actions.isEmpty()) {
-            Text("aucune action", style = MaterialTheme.typography.bodySmall, color = NicoColors.TextTertiary)
-        }
-        for (spec in automation.actions.take(MAX_ICONS)) {
-            ActionIconBadge(type = spec.type, size = 30.dp)
-        }
-        val hidden = automation.actions.size - MAX_ICONS
-        if (hidden > 0) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .background(NicoColors.GlassFillRaised, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("+$hidden", style = MaterialTheme.typography.labelMedium, color = NicoColors.TextSecondary, maxLines = 1)
+private fun TalosCard(
+    status: TalosStatus,
+    enabled: Boolean,
+    wakeWord: String,
+    onToggle: (Boolean) -> Unit,
+    onOpen: () -> Unit
+) {
+    val colors = Ios.colors
+    val (line, problem) = when (status) {
+        is TalosStatus.Listening -> "Dis « ${status.word} » à tout moment" to false
+        is TalosStatus.Awake -> "Je t'écoute…" to false
+        is TalosStatus.Problem -> status.problem.message to true
+        TalosStatus.Starting -> "Démarrage…" to false
+        TalosStatus.Off -> (if (enabled) "Touche pour relancer l'écoute" else "Écoute permanente coupée") to false
+    }
+    IosSection {
+        row {
+            IosPressableRow(onClick = onOpen) {
+                TalosOrb(
+                    size = 52.dp,
+                    active = status is TalosStatus.Awake,
+                    idle = !enabled || status is TalosStatus.Off || problem
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(wakeWord, style = IosType.title3, color = colors.label)
+                    Text(
+                        line,
+                        style = IosType.subheadline,
+                        color = if (problem) colors.red else colors.secondaryLabel,
+                        maxLines = 3
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                IosSwitch(checked = enabled, onCheckedChange = onToggle)
             }
         }
-        Spacer(modifier = Modifier.weight(1f))
-        if (automation.conditions.isNotEmpty()) {
-            Icon(
-                Symbols.Rule,
-                contentDescription = "Avec conditions",
-                tint = NicoColors.Condition,
-                modifier = Modifier.size(18.dp)
-            )
+    }
+}
+
+/** Une ligne de raccourci : icône de la première action, nom, et la phrase à dire. */
+@Composable
+private fun AutomationRow(
+    automation: Automation,
+    wakeWord: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val colors = Ios.colors
+    val first = automation.actions.firstOrNull()
+    IosPressableRow(onClick = onClick, onLongClick = onLongClick) {
+        if (first != null) {
+            ActionIconTile(first.type, dimmed = !automation.enabled)
+        } else {
+            IosIconTile(Symbols.AutoAwesomeFilled, colors.gray)
         }
-        if (automation.runCount > 0) {
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                text = "${automation.runCount}×",
-                style = MaterialTheme.typography.labelMedium,
-                color = NicoColors.TextTertiary,
+                automation.name.ifBlank { "Sans nom" },
+                style = IosType.body,
+                color = if (automation.enabled) colors.label else colors.secondaryLabel,
+                maxLines = 1
+            )
+            val phrase = automation.phrases.firstOrNull()
+            Text(
+                if (phrase != null) "« $wakeWord, ${humanize(phrase)} »" else "Aucune phrase",
+                style = IosType.subheadline,
+                color = colors.secondaryLabel,
                 maxLines = 1
             )
         }
-    }
-}
-
-@Composable
-private fun NoResult(query: String) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().padding(NicoSpacing.xxl),
-        verticalArrangement = Arrangement.spacedBy(NicoSpacing.xs)
-    ) {
-        Icon(Symbols.Search, contentDescription = null, tint = NicoColors.TextTertiary, modifier = Modifier.size(32.dp))
-        Text("Aucun résultat", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Rien ne correspond à « $query ».",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NicoColors.TextSecondary
-        )
+        if (!automation.enabled) {
+            Text("Désactivé", style = IosType.subheadline, color = colors.tertiaryLabel)
+            Spacer(Modifier.width(4.dp))
+        }
+        Icon(Symbols.ChevronRight, null, tint = colors.tertiaryLabel, modifier = Modifier.size(20.dp))
     }
 }
 
 /**
- * Écran vide : une invitation claire et trois modèles à créer d'un seul tap, chacun lisible
- * comme une phrase avec ses icônes.
+ * Les mots variables d'une phrase (« appelle {contact} ») s'affichent comme on les dit :
+ * « appelle … ». L'utilisateur ne voit jamais d'accolades.
  */
+internal fun humanize(phrase: String): String =
+    phrase.replace(Regex("\\{[^}]*\\}"), "…")
+
+/** Écran vide : des raccourcis prêts à l'emploi, ajoutés d'un geste. */
 @Composable
-private fun EmptyState(onCreate: () -> Unit, onTemplate: (Automation) -> Unit) {
-    val haptics = rememberHaptics()
+private fun Suggestions(wakeWord: String, onAdd: (Automation) -> Unit, onCreate: () -> Unit) {
     val templates = remember { AutomationTemplates.all() }
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = NicoSpacing.gutter),
-        verticalArrangement = Arrangement.spacedBy(NicoSpacing.sm)
+    val added = remember { mutableStateOf(setOf<String>()) }
+    IosSection(
+        header = "Suggestions",
+        footer = "Touche une suggestion pour l'ajouter. Tu pourras la modifier ensuite.",
+        separatorInset = 60.dp
     ) {
-        GlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(NicoSpacing.xl)) {
-            Icon(Symbols.AutoAwesomeFilled, contentDescription = null, tint = NicoColors.RedBright, modifier = Modifier.size(32.dp))
-            Spacer(modifier = Modifier.height(NicoSpacing.sm))
-            Text("Apprends-lui ta première phrase", style = MaterialTheme.typography.headlineSmall)
-            Spacer(modifier = Modifier.height(NicoSpacing.xs))
-            Text(
-                "Une phrase, une ou plusieurs actions : c'est prêt. Pars d'un modèle ou crée la tienne.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NicoColors.TextSecondary
-            )
-            Spacer(modifier = Modifier.height(NicoSpacing.lg))
-            GlassButton(
-                text = "Créer une automatisation",
-                onClick = onCreate,
-                icon = Symbols.Add,
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        SectionLabel("Modèles en un tap", icon = Symbols.BoltFilled, modifier = Modifier.padding(top = NicoSpacing.sm, start = NicoSpacing.xxs))
-
-        for (template in templates) {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = {
-                    haptics.confirm()
-                    onTemplate(template)
-                },
-                onClickLabel = "Créer ce modèle",
-                contentPadding = PaddingValues(NicoSpacing.lg)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(template.name, style = MaterialTheme.typography.titleMedium)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        PhraseSentence(template)
-                        Spacer(modifier = Modifier.height(NicoSpacing.sm))
-                        ActionStrip(template)
+        templates.forEach { template ->
+            row {
+                val done = template.name in added.value
+                IosRow(
+                    title = template.name,
+                    subtitle = "« $wakeWord, ${template.phrases.first()} »",
+                    icon = { ActionIconTile(template.actions.first().type) },
+                    accessory = if (done) IosAccessory.Check else IosAccessory.None,
+                    trailing = if (done) null else {
+                        { Icon(Symbols.Add, null, tint = Ios.colors.accent, modifier = Modifier.size(24.dp)) }
+                    },
+                    onClick = if (done) null else {
+                        {
+                            onAdd(template)
+                            added.value = added.value + template.name
+                        }
                     }
-                    Icon(
-                        Symbols.Add,
-                        contentDescription = null,
-                        tint = NicoColors.TextSecondary,
-                        modifier = Modifier.padding(start = NicoSpacing.sm).size(24.dp)
-                    )
-                }
+                )
             }
         }
     }
+    IosSectionGap(24.dp)
+    IosSection {
+        row { IosButtonRow("Créer mon propre raccourci", onClick = onCreate, icon = Symbols.Add) }
+    }
 }
 
-private const val MAX_ICONS = 4
+/** Gros bouton micro flottant : parler sans dire le mot d'activation. */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.MicButton(listening: Boolean, level: Float, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.92f else 1f, IosMotion.bouncy(), label = "micro")
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = 18.dp)
+            .scale(scale)
+            .size(68.dp)
+            .shadow(16.dp, CircleShape, ambientColor = OrbColors.Violet, spotColor = OrbColors.Violet)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (listening) {
+            TalosOrb(size = 60.dp, active = true, level = level)
+        } else {
+            Icon(Symbols.MicFilled, contentDescription = "Parler", tint = Color.White, modifier = Modifier.size(30.dp))
+        }
+    }
+}

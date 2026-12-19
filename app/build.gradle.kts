@@ -65,6 +65,13 @@ android {
             // Robolectric a besoin des ressources et du manifest fusionnés pour
             // faire tourner Room sur la JVM, sans appareil ni émulateur.
             isIncludeAndroidResources = true
+            // Captures d'écran à la demande : ./gradlew testDebugUnitTest -Pcaptures
+            all { test ->
+                if (project.hasProperty("captures")) {
+                    test.systemProperty("captures", "1")
+                    test.systemProperty("robolectric.graphicsMode", "NATIVE")
+                }
+            }
         }
     }
 }
@@ -78,6 +85,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
 
     implementation(platform(libs.androidx.compose.bom))
@@ -108,4 +116,8 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Captures d'écran des écrans sur la JVM (Robolectric, rendu natif) : voir CapturesEcrans.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

@@ -58,14 +58,17 @@ sealed interface WakeProblem {
  */
 class WakeEngine(private val context: Context) {
 
+    @Volatile
     private var manager: PorcupineManager? = null
 
     val isRunning: Boolean get() = manager != null
 
     /**
-     * Démarre la détection. [onWake] est appelé sur le thread audio : à rebasculer soi-même.
+     * Démarre la détection (appel bloquant : la clé peut être vérifiée en ligne, à faire hors du
+     * fil principal). [onWake] est appelé sur le thread audio : à rebasculer soi-même.
      * Renvoie le problème rencontré, ou `null` si tout tourne.
      */
+    @Synchronized
     fun start(onWake: () -> Unit, onError: (WakeProblem) -> Unit): WakeProblem? {
         stop()
         val prefs = Prefs(context)
@@ -116,6 +119,7 @@ class WakeEngine(private val context: Context) {
         return lastProblem
     }
 
+    @Synchronized
     fun stop() {
         val current = manager ?: return
         manager = null

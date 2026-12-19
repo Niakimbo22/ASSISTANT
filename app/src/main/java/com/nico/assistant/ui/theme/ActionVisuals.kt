@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -64,7 +65,19 @@ val ActionGlyph.icon: ImageVector
         ActionGlyph.KEYBOARD -> Symbols.Keyboard
     }
 
-val ActionCategory.color: Color get() = Color(accent)
+/** Couleur iOS de chaque catégorie : le carré de l'icône prend cette teinte. */
+val ActionCategory.color: Color
+    @Composable @ReadOnlyComposable get() {
+        val c = Ios.colors
+        return when (this) {
+            ActionCategory.APPS -> c.blue
+            ActionCategory.COMMUNICATION -> c.green
+            ActionCategory.MEDIA -> c.pink
+            ActionCategory.SYSTEME -> c.orange
+            ActionCategory.ECRAN -> c.indigo
+            ActionCategory.UTILITAIRES -> c.purple
+        }
+    }
 
 /** Icône, couleur et libellé d'une action, tels que tous les écrans les affichent. */
 @Immutable
@@ -74,87 +87,20 @@ data class ActionVisual(val icon: ImageVector, val color: Color, val label: Stri
  * Point d'entrée unique des écrans : ils ne choisissent jamais eux-mêmes une icône ou une
  * couleur d'action.
  */
+@Composable
+@ReadOnlyComposable
 fun ActionType.visual(): ActionVisual {
     val action = ActionRegistry.find(this)
     return ActionVisual(
         icon = glyph.icon,
-        color = action?.category?.color ?: NicoColors.TextSecondary,
+        color = action?.category?.color ?: Ios.colors.gray,
         label = action?.label ?: name
     )
 }
 
-/**
- * Pastille ronde colorée portant l'icône d'une action : fond teinté translucide, icône à
- * la couleur de la catégorie, liseré lumineux.
- */
+/** Carré coloré à pictogramme blanc d'une action (même dessin que les Réglages d'iPhone). */
 @Composable
-fun ActionIconBadge(
-    icon: ImageVector,
-    color: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 40.dp,
-    dimmed: Boolean = false
-) {
-    val tint = if (dimmed) NicoColors.TextDisabled else color
-    Box(
-        modifier = modifier
-            .size(size)
-            .background(
-                Brush.linearGradient(
-                    0f to tint.copy(alpha = 0.34f),
-                    1f to tint.copy(alpha = 0.12f)
-                ),
-                CircleShape
-            )
-            .border(1.dp, tint.copy(alpha = 0.35f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = if (dimmed) tint else Color.White, modifier = Modifier.size(size * 0.5f))
-    }
-}
-
-@Composable
-fun ActionIconBadge(type: ActionType, modifier: Modifier = Modifier, size: Dp = 40.dp, dimmed: Boolean = false) {
+fun ActionIconTile(type: ActionType, modifier: Modifier = Modifier, size: Dp = IosMetrics.IconTile, dimmed: Boolean = false) {
     val visual = type.visual()
-    ActionIconBadge(visual.icon, visual.color, modifier, size, dimmed)
-}
-
-/** Variante carrée arrondie, pour les tuiles du sélecteur d'action. */
-@Composable
-fun ActionIconTile(type: ActionType, modifier: Modifier = Modifier, size: Dp = 44.dp, dimmed: Boolean = false) {
-    val visual = type.visual()
-    val tint = if (dimmed) NicoColors.TextDisabled else visual.color
-    val shape = RoundedCornerShape(size * 0.32f)
-    Box(
-        modifier = modifier
-            .size(size)
-            .background(
-                Brush.linearGradient(0f to tint.copy(alpha = 0.38f), 1f to tint.copy(alpha = 0.14f)),
-                shape
-            )
-            .border(1.dp, tint.copy(alpha = 0.35f), shape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(visual.icon, contentDescription = null, tint = if (dimmed) tint else Color.White, modifier = Modifier.size(size * 0.52f))
-    }
-}
-
-@Preview(widthDp = 360, heightDp = 240)
-@Composable
-private fun ActionVisualsPreview() {
-    GlassPreview {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionIconBadge(Symbols.DoNotDisturbOnFilled, Color(ActionCategory.SYSTEME.accent))
-            ActionIconBadge(Symbols.MusicNoteFilled, Color(ActionCategory.MEDIA.accent))
-            ActionIconBadge(Symbols.CallFilled, Color(ActionCategory.COMMUNICATION.accent))
-            ActionIconBadge(Symbols.AppsFilled, Color(ActionCategory.APPS.accent))
-            ActionIconBadge(Symbols.Timer, Color(ActionCategory.UTILITAIRES.accent))
-            ActionIconBadge(Symbols.Terminal, Color(ActionCategory.SYSTEME.accent), dimmed = true)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionIconTile(ActionType.TOGGLE_WIFI)
-            ActionIconTile(ActionType.SPEAK)
-            ActionIconTile(ActionType.RUN_SHELL, dimmed = true)
-        }
-    }
+    IosIconTile(visual.icon, visual.color, modifier, size, dimmed)
 }

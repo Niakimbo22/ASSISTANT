@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Où en est l'écoute permanente, pour l'écran d'accueil et les réglages. */
 sealed interface TalosStatus {
@@ -65,6 +66,7 @@ class TalosService : Service(), MicArbiter.Holder {
     private lateinit var engine: WakeEngine
     private var resumeJob: Job? = null
     private var stateJob: Job? = null
+    private var lineJob: Job? = null
     private var paused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -83,7 +85,10 @@ class TalosService : Service(), MicArbiter.Holder {
                 stopEverything()
                 return START_NOT_STICKY
             }
-            ACTION_RESTART -> engine.stop()
+            ACTION_RESTART -> {
+                engine.stop()
+                startJob = null
+            }
         }
         if (!goForeground()) return START_NOT_STICKY
         MicArbiter.register(this)
@@ -114,14 +119,30 @@ class TalosService : Service(), MicArbiter.Holder {
         }
     }
 
+    private var startJob: Job? = null
+
+    /**
+     * Démarre la détection hors du fil principal : la première fois, Porcupine vérifie la clé
+     * en ligne, ce qu'Android interdit sur le fil de l'interface.
+     */
     private fun startDetection() {
+        if (startJob?.isActive == true) return
         _status.value = TalosStatus.Starting
-        val problem = engine.start(
-            onWake = { scope.launch { onWake() } },
-            onError = { problem -> scope.launch { fail(problem) } }
-        )
-        if (problem != null) fail(problem) else _status.value = TalosStatus.Listening(wordLabel(this))
-        refreshNotification()
+        startJob = scope.launch {
+            val problem = withContext(Dispatchers.IO) {
+                engine.start(
+                    onWake = { scope.launch { onWake() } },
+                    onError = { problem -> scope.launch { fail(problem) } }
+                )
+            }
+            if (paused) {
+                // La session a pris le micro entre-temps : on le lui laisse.
+                engine.stop()
+                return@launch
+            }
+            if (problem != null) fail(problem) else _status.value = TalosStatus.Listening(wordLabel(this@TalosService))
+            refreshNotification()
+        }
     }
 
     private fun fail(problem: WakeProblem) {
@@ -145,6 +166,7 @@ class TalosService : Service(), MicArbiter.Holder {
     override fun pause() {
         paused = true
         resumeJob?.cancel()
+        // Pas d'annulation du démarrage en cours : il finit, voit `paused` et rend le micro.
         engine.stop()
     }
 
@@ -164,14 +186,21 @@ class TalosService : Service(), MicArbiter.Holder {
         if (stateJob?.isActive == true) return
         stateJob = scope.launch {
             AssistantSession.state.collect { state ->
-                val awake = when (state) {
-                    is AssistantState.Idle -> false
-                    else -> true
-                }
+                // Un résultat (fait, pas compris, échec) clôt l'échange : Talos réécoute.
+                val awake = state is AssistantState.Listening || state is AssistantState.Thinking ||
+                    state is AssistantState.Running || state is AssistantState.Choosing
                 if (!awake && _status.value is TalosStatus.Awake) {
                     _status.value = TalosStatus.Listening(wordLabel(this@TalosService))
                 }
                 refreshNotification(sessionLine(state))
+                // Le dernier résultat reste quelques secondes dans la notification, puis s'efface.
+                lineJob?.cancel()
+                if (!awake && state !is AssistantState.Idle) {
+                    lineJob = scope.launch {
+                        delay(RESULT_LINE_MS)
+                        refreshNotification()
+                    }
+                }
             }
         }
     }
@@ -264,6 +293,7 @@ class TalosService : Service(), MicArbiter.Holder {
         private const val NOTIFICATION_ID = 42
         private const val REACTIVATE_ID = 43
         private const val RESUME_DELAY_MS = 300L
+        private const val RESULT_LINE_MS = 6_000L
 
         const val ACTION_STOP = "com.nico.assistant.talos.STOP"
         const val ACTION_RESTART = "com.nico.assistant.talos.RESTART"

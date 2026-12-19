@@ -1,331 +1,402 @@
 package com.nico.assistant.ui.settings
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.core.matching.MatchThresholds
+import com.nico.assistant.core.wake.TalosService
+import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.maj.EtatMiseAJour
+import com.nico.assistant.maj.IssueVerification
+import com.nico.assistant.maj.PiloteMiseAJour
+import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuState
-import com.nico.assistant.ui.theme.ActionIconBadge
-import com.nico.assistant.ui.theme.BackButton
-import com.nico.assistant.ui.theme.GlassButton
-import com.nico.assistant.ui.theme.GlassButtonStyle
-import com.nico.assistant.ui.theme.GlassCard
-import com.nico.assistant.ui.theme.GlassScaffold
-import com.nico.assistant.ui.theme.GlassSlider
-import com.nico.assistant.ui.theme.GlassTopBar
-import com.nico.assistant.ui.theme.LargeTitle
-import com.nico.assistant.ui.theme.NicoColors
-import com.nico.assistant.ui.theme.NicoSpacing
-import com.nico.assistant.ui.theme.SectionLabel
-import com.nico.assistant.ui.theme.StatusBadge
+import com.nico.assistant.ui.actionpicker.AppPickerSheet
+import com.nico.assistant.ui.actionpicker.appLabelOf
+import com.nico.assistant.ui.theme.AppIcon
+import com.nico.assistant.ui.theme.Appearance
+import com.nico.assistant.ui.theme.Ios
+import com.nico.assistant.ui.theme.IosAccessory
+import com.nico.assistant.ui.theme.IosBackButton
+import com.nico.assistant.ui.theme.IosButtonRow
+import com.nico.assistant.ui.theme.IosIconTile
+import com.nico.assistant.ui.theme.IosRow
+import com.nico.assistant.ui.theme.IosScreen
+import com.nico.assistant.ui.theme.IosSection
+import com.nico.assistant.ui.theme.IosSectionGap
+import com.nico.assistant.ui.theme.IosSegmented
+import com.nico.assistant.ui.theme.IosSheet
+import com.nico.assistant.ui.theme.IosSlider
+import com.nico.assistant.ui.theme.IosToast
+import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Réglages système (spec §6.4) : le guide Shizuku s'adapte à l'état courant, et le service
- * d'accessibilité a son propre raccourci.
+ * Réglages, rangés comme ceux d'un iPhone : Talos d'abord, puis l'apparence, les
+ * autorisations, la musique, la sauvegarde, et tout en bas ce qui est réservé aux curieux.
  */
 @Composable
 fun SystemSettingsScreen(
     viewModel: SystemSettingsViewModel,
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit,
     onBack: () -> Unit,
-    onOpenLegacySettings: () -> Unit,
-    onOpenLogs: () -> Unit
+    onOpenTalos: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onRequestPermission: (Permission) -> Unit
 ) {
-    val state by viewModel.shizukuState.collectAsState()
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    val colors = Ios.colors
+    val shizuku by viewModel.shizukuState.collectAsState()
     val testResult by viewModel.testResult.collectAsState()
     val thresholds by viewModel.thresholds.collectAsState()
     val transferMessage by viewModel.transferMessage.collectAsState()
-    val context = LocalContext.current
-    val scrollState = rememberScrollState()
+    val talos by TalosService.status.collectAsState()
+    val majEtat by PiloteMiseAJour.etat.collectAsState()
+    val majDerniere by PiloteMiseAJour.derniereVerification.collectAsState()
+    val majEnCours by PiloteMiseAJour.verificationEnCours.collectAsState()
+    val resume = rememberResumeCount()
 
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> uri?.let(viewModel::export) }
+    var speakReplies by remember { mutableStateOf(prefs.speakReplies) }
+    var chime by remember { mutableStateOf(prefs.wakeChime) }
+    var musicPackage by remember { mutableStateOf(prefs.musicPackage) }
+    var musicPicker by remember { mutableStateOf(false) }
+    var shizukuSheet by remember { mutableStateOf(false) }
+    var thresholdsSheet by remember { mutableStateOf(false) }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri -> uri?.let(viewModel::import) }
-
-    // L'état peut avoir changé pendant qu'on était ailleurs (Shizuku relancé, autorisation
-    // accordée depuis une autre app).
-    LaunchedEffect(Unit) { viewModel.refresh() }
-
-    GlassScaffold(
-        topBar = {
-            GlassTopBar(
-                title = "Réglages",
-                scrolled = scrollState.value > 8,
-                showTitle = scrollState.value > 120,
-                navigationIcon = { BackButton(onBack) }
-            )
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(viewModel::export)
+    }
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::import)
+    }
+    LaunchedEffect(transferMessage) {
+        if (transferMessage != null) {
+            delay(3_000)
+            viewModel.clearTransferMessage()
         }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + NicoSpacing.xl),
-            verticalArrangement = Arrangement.spacedBy(NicoSpacing.md)
-        ) {
-            LargeTitle("Réglages", subtitle = "SYSTÈME · VOIX · SAUVEGARDE")
+    }
+    LaunchedEffect(resume) { viewModel.refresh() }
 
-            Column(
-                modifier = Modifier.padding(horizontal = NicoSpacing.gutter),
-                verticalArrangement = Arrangement.spacedBy(NicoSpacing.md)
-            ) {
-                SettingsCard(
-                    icon = Symbols.ShieldFilled,
-                    accent = if (state.isReady) NicoColors.Success else NicoColors.Warning,
-                    title = "Shizuku",
-                    badge = {
-                        StatusBadge(
-                            state.title,
-                            color = if (state.isReady) NicoColors.Success else NicoColors.Warning
-                        )
-                    }
-                ) {
-                    Text(state.advice, style = MaterialTheme.typography.bodyMedium, color = NicoColors.TextSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(NicoSpacing.xs)) {
-                        when (state) {
-                            ShizukuState.PERMISSION_NEEDED, ShizukuState.PERMISSION_DENIED ->
-                                GlassButton("Autoriser", onClick = viewModel::requestPermission, icon = Symbols.LockFilled, height = 48.dp)
-
-                            ShizukuState.READY ->
-                                GlassButton("Tester", onClick = viewModel::test, icon = Symbols.ScienceFilled, height = 48.dp)
-
-                            else -> Unit
+    IosScreen(
+        title = "Réglages",
+        leading = { IosBackButton("Raccourcis", onBack) },
+        overlay = { IosToast(message = transferMessage) }
+    ) {
+        item(key = "talos") {
+            IosSection(separatorInset = 60.dp) {
+                row {
+                    IosRow(
+                        title = "Écoute permanente",
+                        icon = { IosIconTile(Symbols.HearingFilled, colors.purple) },
+                        value = when (talos) {
+                            is TalosStatus.Listening, is TalosStatus.Awake -> TalosService.wordLabel(context)
+                            is TalosStatus.Problem -> "À régler"
+                            else -> if (prefs.wakeEnabled) "En pause" else "Désactivée"
+                        },
+                        accessory = IosAccessory.Chevron,
+                        onClick = onOpenTalos
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Répondre à voix haute",
+                        icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.pink) },
+                        accessory = IosAccessory.Switch(speakReplies) {
+                            speakReplies = it
+                            prefs.speakReplies = it
                         }
-                        GlassButton(
-                            "Actualiser",
-                            onClick = viewModel::refresh,
-                            icon = Symbols.Sync,
-                            style = GlassButtonStyle.Secondary,
-                            height = 48.dp
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = testResult != null,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Text(
-                            text = testResult.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NicoColors.TextPrimary
-                        )
-                    }
-                    Text(
-                        text = "Sans Shizuku, les actions système se rabattent sur l'écran de " +
-                            "réglages correspondant : rien ne casse, ça demande juste un tap.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NicoColors.TextTertiary
                     )
                 }
+                row {
+                    IosRow(
+                        title = "Son au réveil",
+                        icon = { IosIconTile(Symbols.NotificationsActiveFilled, colors.red) },
+                        accessory = IosAccessory.Switch(chime) {
+                            chime = it
+                            prefs.wakeChime = it
+                        }
+                    )
+                }
+            }
+            IosSectionGap()
+        }
 
-                val accessibilityOn = viewModel.accessibilityEnabled
-                SettingsCard(
-                    icon = Symbols.AccessibilityNew,
-                    accent = if (accessibilityOn) NicoColors.Success else NicoColors.TextSecondary,
-                    title = "Service d'accessibilité",
-                    badge = {
-                        StatusBadge(
-                            if (accessibilityOn) "Actif" else "Inactif",
-                            color = if (accessibilityOn) NicoColors.Success else NicoColors.TextSecondary
+        item(key = "apparence") {
+            IosSection(header = "Apparence") {
+                row {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        IosSegmented(
+                            options = Appearance.entries.map { it to it.label },
+                            selected = appearance,
+                            onSelect = onAppearanceChange
                         )
                     }
-                ) {
-                    Text(
-                        text = if (accessibilityOn) {
-                            "L'action « Piloter l'app musique » peut fonctionner."
-                        } else {
-                            "L'action « Piloter l'app musique » échouera proprement tant qu'il est coupé."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NicoColors.TextSecondary
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "autorisations") {
+            val granted = remember(resume) { Permission.entries.associateWith { it.isGranted(context) } }
+            IosSection(
+                header = "Autorisations",
+                footer = "Ce qui manque est en orange. Touche une ligne pour l'accorder.",
+                separatorInset = 60.dp
+            ) {
+                Permission.entries.forEach { permission ->
+                    row {
+                        val ok = granted[permission] == true
+                        IosRow(
+                            title = permission.title,
+                            icon = { IosIconTile(iconOf(permission), if (ok) colors.green else colors.orange) },
+                            value = if (ok) "Activé" else "À activer",
+                            accessory = IosAccessory.Chevron,
+                            onClick = { onRequestPermission(permission) }
+                        )
+                    }
+                }
+                row {
+                    IosRow(
+                        title = "Accès avancé (Shizuku)",
+                        subtitle = "Wifi, Bluetooth, mode avion… sans passer par les réglages",
+                        icon = { IosIconTile(Symbols.ShieldFilled, if (shizuku.isReady) colors.green else colors.gray) },
+                        value = if (shizuku.isReady) "Activé" else null,
+                        accessory = IosAccessory.Chevron,
+                        onClick = { shizukuSheet = true }
                     )
-                    GlassButton(
-                        text = "Ouvrir les réglages d'accessibilité",
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "musique") {
+            val label = remember(musicPackage) { musicPackage?.let { appLabelOf(context, it) } }
+            IosSection(header = "Musique", footer = "L'appli utilisée par « mets de la musique » et les actions musique.") {
+                row {
+                    IosRow(
+                        title = "Appli de musique",
+                        icon = {
+                            val pkg = musicPackage
+                            if (pkg != null && label != null) AppIcon(pkg, size = 30.dp) else IosIconTile(Symbols.MusicNoteFilled, colors.pink)
+                        },
+                        value = label ?: "Choisir",
+                        accessory = IosAccessory.Chevron,
+                        onClick = { musicPicker = true }
+                    )
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "sauvegarde") {
+            IosSection(header = "Sauvegarde", footer = "Un fichier avec tous tes raccourcis, pour les garder ou les partager.", separatorInset = 60.dp) {
+                row {
+                    IosRow(
+                        title = "Exporter mes raccourcis",
+                        icon = { IosIconTile(Symbols.Upload, colors.blue) },
+                        onClick = { exporter.launch("raccourcis-talos.json") }
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Importer des raccourcis",
+                        icon = { IosIconTile(Symbols.Download, colors.teal) },
+                        onClick = { importer.launch(arrayOf("application/json", "*/*")) }
+                    )
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "maj") {
+            val versionName = remember {
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+            }
+            val etatLigne = when (val e = majEtat) {
+                is EtatMiseAJour.Proposee -> "Build ${e.miseAJour.numeroBuild} disponible"
+                is EtatMiseAJour.Telechargement -> "Téléchargement… ${e.pourcentage?.let { "$it %" } ?: ""}"
+                is EtatMiseAJour.Installation -> "Installation…"
+                is EtatMiseAJour.Echec -> e.raison
+                else -> when {
+                    majEnCours -> "Vérification…"
+                    majDerniere?.issue == IssueVerification.A_JOUR -> "À jour"
+                    majDerniere?.issue == IssueVerification.HORS_LIGNE -> "Hors ligne"
+                    else -> null
+                }
+            }
+            IosSection(
+                header = "Mise à jour",
+                footer = majDerniere?.let {
+                    "Dernière vérification à " + SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date(it.instantMs)) + "."
+                } ?: "Talos se met à jour tout seul : un bandeau apparaît quand une version arrive.",
+                separatorInset = 60.dp
+            ) {
+                row {
+                    IosRow(
+                        title = "Version",
+                        icon = { IosIconTile(Symbols.SystemUpdate, colors.gray) },
+                        value = versionName
+                    )
+                }
+                row {
+                    IosRow(
+                        title = if (majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec) "Mettre à jour" else "Rechercher une mise à jour",
+                        subtitle = etatLigne,
+                        titleColor = colors.accent,
+                        icon = { IosIconTile(Symbols.Sync, colors.blue) },
                         onClick = {
-                            context.startActivity(
-                                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
-                        },
-                        icon = Symbols.OpenInNew,
-                        style = GlassButtonStyle.Secondary,
-                        height = 48.dp,
-                        modifier = Modifier.fillMaxWidth()
+                            if (majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec) PiloteMiseAJour.accepter()
+                            else PiloteMiseAJour.verifierMaintenant(context)
+                        }
                     )
                 }
+            }
+            IosSectionGap()
+        }
 
-                SettingsCard(
-                    icon = Symbols.GraphicEq,
-                    accent = NicoColors.RedBright,
-                    title = "Seuils de reconnaissance"
-                ) {
-                    Text(
-                        text = "Plus le seuil de confiance est bas, plus l'app se lance sans " +
-                            "demander — et plus elle se trompe.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NicoColors.TextSecondary
-                    )
-                    GlassSlider(
-                        label = "Confiance",
-                        value = thresholds.confident,
-                        valueRange = 0.5f..0.95f,
-                        onValueChange = viewModel::setConfident
-                    )
-                    GlassSlider(
-                        label = "Plancher (en dessous : j'ai pas compris)",
-                        value = thresholds.ambiguousFloor,
-                        valueRange = 0.1f..0.7f,
-                        onValueChange = viewModel::setAmbiguousFloor
-                    )
-                    GlassSlider(
-                        label = "Écart minimum entre deux candidates",
-                        value = thresholds.minimumGap,
-                        valueRange = 0.05f..0.4f,
-                        onValueChange = viewModel::setMinimumGap
-                    )
-                    GlassButton(
-                        text = "Revenir aux valeurs par défaut",
-                        onClick = viewModel::resetThresholds,
-                        icon = Symbols.RestartAlt,
-                        style = GlassButtonStyle.Ghost,
-                        height = 44.dp
+        item(key = "avance") {
+            IosSection(header = "Pour les curieux", separatorInset = 60.dp) {
+                row {
+                    IosRow(
+                        title = "Historique des demandes",
+                        icon = { IosIconTile(Symbols.History, colors.indigo) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = onOpenLogs
                     )
                 }
-
-                SettingsCard(
-                    icon = Symbols.Download,
-                    accent = NicoColors.Condition,
-                    title = "Sauvegarde"
-                ) {
-                    Text(
-                        text = "Exporte tes automatisations en JSON pour les garder, les " +
-                            "partager, ou les remettre après une réinstallation.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NicoColors.TextSecondary
+                row {
+                    IosRow(
+                        title = "Précision de la reconnaissance",
+                        icon = { IosIconTile(Symbols.Speed, colors.gray) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = { thresholdsSheet = true }
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(NicoSpacing.xs)) {
-                        GlassButton(
-                            text = "Exporter",
-                            onClick = { exportLauncher.launch("nicoassistant-automatisations.json") },
-                            icon = Symbols.Upload,
-                            style = GlassButtonStyle.Secondary,
-                            height = 48.dp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        GlassButton(
-                            text = "Importer",
-                            onClick = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                            icon = Symbols.Download,
-                            style = GlassButtonStyle.Secondary,
-                            height = 48.dp,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = transferMessage != null,
-                        enter = fadeIn() + expandVertically(),
-                        exit = fadeOut() + shrinkVertically()
-                    ) {
-                        Text(
-                            text = transferMessage.orEmpty(),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = NicoColors.TextPrimary
-                        )
-                    }
                 }
-
-                SectionLabel("Plus", modifier = Modifier.padding(top = NicoSpacing.xs, start = NicoSpacing.xxs))
-
-                NavigationRow(
-                    icon = Symbols.History,
-                    title = "Journal d'exécution",
-                    subtitle = "Chaque tentative, reconnue ou non, avec son score",
-                    onClick = onOpenLogs
-                )
-                NavigationRow(
-                    icon = Symbols.MusicNoteFilled,
-                    title = "Assistant",
-                    subtitle = "App musique, écoute automatique à l'ouverture",
-                    onClick = onOpenLegacySettings
-                )
             }
         }
     }
+
+    if (musicPicker) {
+        AppPickerSheet(
+            selected = musicPackage.orEmpty(),
+            onPick = { pkg ->
+                prefs.musicPackage = pkg
+                musicPackage = pkg
+                musicPicker = false
+            },
+            onDismiss = { musicPicker = false }
+        )
+    }
+
+    if (shizukuSheet) {
+        IosSheet(title = "Shizuku", onDismiss = { shizukuSheet = false }, cancelLabel = null, onConfirm = { shizukuSheet = false }) {
+            Column(Modifier.padding(bottom = 16.dp)) {
+                IosSection(
+                    footer = shizuku.advice + "\n\nSans Shizuku, ces actions ouvrent simplement le bon écran de réglages : rien ne casse."
+                ) {
+                    row { IosRow(title = "État", value = shizuku.title) }
+                    when (shizuku) {
+                        ShizukuState.PERMISSION_NEEDED, ShizukuState.PERMISSION_DENIED ->
+                            row { IosButtonRow("Autoriser NicoAssistant", onClick = viewModel::requestPermission) }
+                        ShizukuState.READY ->
+                            row { IosButtonRow("Tester", onClick = viewModel::test) }
+                        else -> Unit
+                    }
+                    row { IosButtonRow("Actualiser", onClick = viewModel::refresh) }
+                    testResult?.let { result -> row { IosRow(title = result) } }
+                }
+            }
+        }
+    }
+
+    if (thresholdsSheet) {
+        ThresholdsSheet(
+            thresholds = thresholds,
+            onConfident = viewModel::setConfident,
+            onFloor = viewModel::setAmbiguousFloor,
+            onGap = viewModel::setMinimumGap,
+            onReset = viewModel::resetThresholds,
+            onDismiss = { thresholdsSheet = false }
+        )
+    }
 }
 
-/** Carte de réglage : icône colorée, titre, badge d'état, puis contenu. */
+private fun iconOf(permission: Permission) = when (permission) {
+    Permission.MICRO -> Symbols.MicFilled
+    Permission.NOTIFICATIONS -> Symbols.NotificationsFilled
+    Permission.OVERLAY -> Symbols.AppsFilled
+    Permission.BATTERY -> Symbols.BoltFilled
+    Permission.ACCESSIBILITY -> Symbols.TouchAppFilled
+}
+
 @Composable
-private fun SettingsCard(
-    icon: ImageVector,
-    accent: Color,
-    title: String,
-    badge: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
+private fun ThresholdsSheet(
+    thresholds: MatchThresholds,
+    onConfident: (Float) -> Unit,
+    onFloor: (Float) -> Unit,
+    onGap: (Float) -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit
 ) {
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(NicoSpacing.sm)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ActionIconBadge(icon = icon, color = accent, size = 36.dp)
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f).padding(horizontal = NicoSpacing.sm)
-            )
-            if (badge != null) badge()
+    IosSheet(title = "Précision", onDismiss = onDismiss, cancelLabel = null, onConfirm = onDismiss) {
+        Column(Modifier.padding(bottom = 16.dp)) {
+            ThresholdSlider("Sûr de lui à partir de", "Au-dessus, Talos agit sans demander.", thresholds.confident, 0.3f..1f, onConfident)
+            ThresholdSlider("En dessous : « pas compris »", "Plus haut : Talos devine moins, mais se trompe moins.", thresholds.ambiguousFloor, 0.1f..0.9f, onFloor)
+            ThresholdSlider("Écart pour trancher", "Plus haut : Talos demande « tu voulais dire… ? » plus souvent.", thresholds.minimumGap, 0f..0.5f, onGap)
+            IosSection { row { IosButtonRow("Valeurs par défaut", onClick = onReset) } }
         }
-        content()
     }
 }
 
 @Composable
-private fun NavigationRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    GlassCard(
-        modifier = Modifier.fillMaxWidth(),
-        onClick = onClick,
-        contentPadding = PaddingValues(NicoSpacing.md)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ActionIconBadge(icon = icon, color = NicoColors.TextSecondary, size = 36.dp)
-            Column(modifier = Modifier.weight(1f).padding(horizontal = NicoSpacing.sm)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = NicoColors.TextSecondary)
+private fun ThresholdSlider(
+    title: String,
+    footer: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    var current by remember(value) { mutableStateOf(value) }
+    IosSection(header = title, footer = footer) {
+        row {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                IosSlider(
+                    value = current,
+                    onValueChange = { current = it },
+                    range = range,
+                    onValueChangeFinished = { onChange(current) },
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "${(current * 100).toInt()} %",
+                    style = IosType.body,
+                    color = Ios.colors.secondaryLabel,
+                    modifier = Modifier.padding(start = 12.dp)
+                )
             }
-            Icon(Symbols.ChevronRight, contentDescription = null, tint = NicoColors.TextTertiary, modifier = Modifier.size(22.dp))
         }
     }
+    Spacer(Modifier.height(20.dp))
 }

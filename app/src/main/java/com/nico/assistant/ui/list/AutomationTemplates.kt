@@ -1,6 +1,7 @@
 package com.nico.assistant.ui.list
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.GlobalAction
 import com.nico.assistant.action.impl.SetBrightnessAction
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.SpeakAction
@@ -46,6 +47,28 @@ object AutomationTemplates {
             phrases = listOf("quelle heure il est", "il est quelle heure"),
             actions = listOf(
                 ActionSpec(type = ActionType.SPEAK, params = mapOf(SpeakAction.PARAM_TEXT to "Il est {heure}"))
+            )
+        ),
+        Automation(
+            name = "Capture d'écran",
+            phrases = listOf("capture l'écran", "fais une capture", "screen"),
+            actions = listOf(ActionSpec(type = ActionType.TAKE_SCREENSHOT))
+        ),
+        Automation(
+            name = "Batterie",
+            phrases = listOf("combien de batterie", "il me reste combien de batterie"),
+            actions = listOf(
+                ActionSpec(
+                    type = ActionType.SPEAK,
+                    params = mapOf(SpeakAction.PARAM_TEXT to "Il te reste {batterie} pour cent de batterie")
+                )
+            )
+        ),
+        Automation(
+            name = "Retour à l'accueil",
+            phrases = listOf("écran d'accueil", "retour à l'accueil"),
+            actions = listOf(
+                ActionSpec(type = ActionType.GLOBAL_ACTION, params = mapOf(GlobalAction.PARAM_ACTION to GlobalAction.HOME))
             )
         )
     )

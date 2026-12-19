@@ -20,6 +20,7 @@
     <!-- Ouvrir une appli à la voix alors que NicoAssistant est en arrière-plan : Android ne
          le permet qu'aux applis autorisées à « s'afficher par-dessus les autres ». -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Envoi direct de SMS : uniquement si l'utilisateur coche la case dans l'action,
          sinon l'app de messagerie s'ouvre pré-remplie et rien n'est envoyé sans lui. -->
@@ -127,7 +128,7 @@
         <service
             android:name=".core.trigger.AssistantTileService"
             android:exported="true"
-            android:icon="@drawable/ic_launcher_foreground"
+            android:icon="@drawable/ic_stat_talos"
             android:label="@string/tile_listen_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

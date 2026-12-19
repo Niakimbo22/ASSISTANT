@@ -4,8 +4,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import com.nico.assistant.data.db.ConditionType
 
 /**
- * Icône de chaque condition « Seulement si ». Toutes partagent la couleur
- * [NicoColors.Condition] : dans l'éditeur, le cyan veut dire « condition ».
+ * Icône de chaque condition « Seulement si ». Toutes partagent une même couleur,
+ * la sarcelle d'iOS : dans l'éditeur, cette couleur veut dire « condition ».
  */
 val ConditionType.icon: ImageVector
     get() = when (this) {

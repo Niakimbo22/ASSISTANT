@@ -4,36 +4,35 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,36 +43,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.pipeline.AssistantState
-import com.nico.assistant.ui.theme.ActionIconBadge
-import com.nico.assistant.ui.theme.GlassButton
-import com.nico.assistant.ui.theme.GlassButtonStyle
-import com.nico.assistant.ui.theme.GlassIconButton
-import com.nico.assistant.ui.theme.NicoColors
-import com.nico.assistant.ui.theme.NicoMotion
-import com.nico.assistant.ui.theme.NicoSpacing
+import com.nico.assistant.ui.theme.ActionIconTile
+import com.nico.assistant.ui.theme.Ios
+import com.nico.assistant.ui.theme.IosBarButton
+import com.nico.assistant.ui.theme.IosMotion
+import com.nico.assistant.ui.theme.IosType
+import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.Symbols
-import com.nico.assistant.ui.theme.VoiceWave
-import com.nico.assistant.ui.theme.frostedGlass
+import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
-import com.nico.assistant.ui.theme.visual
 import kotlinx.coroutines.delay
 
 /**
- * Pastille d'écoute flottante, façon Dynamic Island (spec §7.5, version in-app).
- *
- * Elle naît sous la barre d'état, s'élargit pendant l'écoute (onde qui suit onRmsChanged,
- * transcription en direct), puis se déploie en carte pour les choix, l'échec ou le résultat.
- * Tout ce qu'elle montre vient de [AssistantState] : elle ne sait rien des automatisations.
- *
- * À poser dans le calque supérieur de l'app : elle floute ce qui passe dessous.
+ * L'écoute, façon Siri : un liseré lumineux qui fait le tour de l'écran pendant que Talos
+ * écoute, et une carte en bas qui montre ce qu'il entend, puis ce qu'il a fait. Tout vient de
+ * [AssistantState] : elle ne sait rien des raccourcis eux-mêmes.
  */
 @Composable
 fun BoxScope.ListeningIsland(
@@ -90,7 +86,7 @@ fun BoxScope.ListeningIsland(
         when (state) {
             is AssistantState.Done -> {
                 if (state.report.success) haptics.confirm() else haptics.reject()
-                delay(if (state.report.success) 2_600 else 5_000)
+                delay(if (state.report.success) 2_400 else 5_000)
                 onStop()
             }
             is AssistantState.NotUnderstood, is AssistantState.Failed -> haptics.reject()
@@ -99,284 +95,186 @@ fun BoxScope.ListeningIsland(
         }
     }
 
-    // Pendant l'animation de sortie, on garde le dernier contenu affiché au lieu d'un vide.
     var shown by remember { mutableStateOf(state) }
     if (state !is AssistantState.Idle) shown = state
 
+    val glowing = state is AssistantState.Listening || state is AssistantState.Thinking || state is AssistantState.Running
+    AnimatedVisibility(visible = glowing, enter = fadeIn(tween(250)), exit = fadeOut(tween(400)), modifier = Modifier.matchParentSize()) {
+        EdgeGlow((state as? AssistantState.Listening)?.level ?: 0f)
+    }
+
     AnimatedVisibility(
         visible = state !is AssistantState.Idle,
-        enter = slideInVertically(NicoMotion.bouncy()) { -it } + fadeIn() + scaleIn(initialScale = 0.6f),
-        exit = slideOutVertically(NicoMotion.gentle()) { -it } + fadeOut() + scaleOut(targetScale = 0.6f),
+        enter = slideInVertically(IosMotion.bouncy()) { it } + fadeIn(),
+        exit = slideOutVertically(IosMotion.standard()) { it } + fadeOut(),
         modifier = Modifier
-            .align(Alignment.TopCenter)
-            .statusBarsPadding()
-            .padding(top = NicoSpacing.xs, start = NicoSpacing.md, end = NicoSpacing.md)
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
     ) {
-        val expanded = shown is AssistantState.Choosing ||
-            shown is AssistantState.NotUnderstood ||
-            shown is AssistantState.Failed ||
-            shown is AssistantState.Done
-        val shape = RoundedCornerShape(if (expanded) 30.dp else 50.dp)
-
+        val colors = Ios.colors
+        val shape = RoundedCornerShape(30.dp)
         AnimatedContent(
             targetState = shown,
             contentKey = { it::class },
             transitionSpec = {
                 (fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(120)))
-                    .using(SizeTransform(clip = false) { _, _ -> NicoMotion.bouncy() })
+                    .using(SizeTransform(clip = false) { _, _ -> IosMotion.bouncy() })
             },
-            label = "pastille d'écoute",
+            label = "carte d'écoute",
             modifier = Modifier
-                .widthIn(max = 420.dp)
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .shadow(24.dp, shape)
                 .clip(shape)
-                .frostedGlass(shape)
+                .background(if (colors.isDark) Color(0xF2241A33) else Color(0xF7FFFFFF))
                 .semantics { liveRegion = LiveRegionMode.Polite }
         ) { current ->
-            when (current) {
-                is AssistantState.Listening -> ListeningPill(current, onStop)
-                is AssistantState.Thinking -> BusyPill(text = "« ${current.heard} »", onStop = onStop)
-                is AssistantState.Running -> BusyPill(text = current.name, onStop = onStop, running = true)
-                is AssistantState.Choosing -> ChoosingCard(current, onChoose, onStop)
-                is AssistantState.NotUnderstood -> NotUnderstoodCard(current.heard, onRetry, onCreateAutomation, onStop)
-                is AssistantState.Failed -> FailedCard(current.message, onRetry, onStop)
-                is AssistantState.Done -> DoneCard(current, onStop)
-                AssistantState.Idle -> Box(modifier = Modifier.size(1.dp))
-            }
-        }
-    }
-}
-
-/** Écoute : point rouge vivant, onde, transcription qui défile en direct. */
-@Composable
-private fun ListeningPill(state: AssistantState.Listening, onStop: () -> Unit) {
-    val blink = rememberInfiniteTransition(label = "voyant")
-    val dot by blink.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(700, easing = LinearEasing), RepeatMode.Reverse),
-        label = "voyant d'écoute"
-    )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .heightIn(min = 56.dp)
-            .padding(start = NicoSpacing.lg, end = NicoSpacing.xxs)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .graphicsLayer { alpha = dot }
-                .background(NicoColors.NothingRed, CircleShape)
-        )
-        VoiceWave(
-            level = state.level,
-            color = NicoColors.TextPrimary,
-            bars = 7,
-            modifier = Modifier.padding(start = NicoSpacing.sm).size(width = 44.dp, height = 22.dp)
-        )
-        Text(
-            text = state.partial.ifBlank { "Je t'écoute…" },
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (state.partial.isBlank()) NicoColors.TextSecondary else NicoColors.TextPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).padding(horizontal = NicoSpacing.sm)
-        )
-        GlassIconButton(
-            icon = Symbols.Close,
-            contentDescription = "Arrêter l'écoute",
-            onClick = onStop,
-            tint = NicoColors.TextSecondary,
-            iconSize = 20.dp
-        )
-    }
-}
-
-@Composable
-private fun BusyPill(text: String, onStop: () -> Unit, running: Boolean = false) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .heightIn(min = 56.dp)
-            .padding(start = NicoSpacing.lg, end = NicoSpacing.xxs)
-    ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            color = if (running) NicoColors.RedBright else NicoColors.TextPrimary,
-            strokeWidth = 2.dp
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).padding(horizontal = NicoSpacing.sm)
-        )
-        GlassIconButton(
-            icon = Symbols.Close,
-            contentDescription = "Annuler",
-            onClick = onStop,
-            tint = NicoColors.TextSecondary,
-            iconSize = 20.dp
-        )
-    }
-}
-
-@Composable
-private fun CardFrame(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(NicoSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(NicoSpacing.sm)
-    ) { content() }
-}
-
-@Composable
-private fun CardHeader(title: String, subtitle: String?, onClose: () -> Unit, icon: @Composable () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        icon()
-        Column(modifier = Modifier.weight(1f).padding(horizontal = NicoSpacing.sm)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NicoColors.TextSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        GlassIconButton(icon = Symbols.Close, contentDescription = "Fermer", onClick = onClose, tint = NicoColors.TextSecondary, iconSize = 20.dp)
-    }
-}
-
-@Composable
-private fun ChoosingCard(
-    state: AssistantState.Choosing,
-    onChoose: (MatchResult, String) -> Unit,
-    onClose: () -> Unit
-) {
-    CardFrame {
-        CardHeader(
-            title = "Tu voulais dire ?",
-            subtitle = "« ${state.heard} »",
-            onClose = onClose,
-            icon = { Icon(Symbols.AutoAwesomeFilled, contentDescription = null, tint = NicoColors.RedBright, modifier = Modifier.size(24.dp)) }
-        )
-        for (choice in state.choices) {
-            val first = choice.automation.actions.firstOrNull()
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .clickable { onChoose(choice, state.heard) }
-                    .padding(vertical = NicoSpacing.xs, horizontal = NicoSpacing.xxs)
-            ) {
-                if (first != null) {
-                    ActionIconBadge(type = first.type, size = 36.dp)
-                }
-                Text(
-                    text = choice.automation.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f).padding(horizontal = NicoSpacing.sm)
-                )
-                Text(
-                    text = "${(choice.score * 100).toInt()} %",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = NicoColors.TextTertiary
-                )
-            }
-        }
-        GlassButton(text = if (state.choices.size == 1) "Non, autre chose" else "Aucune de celles-ci", onClick = onClose, style = GlassButtonStyle.Ghost, modifier = Modifier.fillMaxWidth(), height = 44.dp)
-    }
-}
-
-@Composable
-private fun NotUnderstoodCard(
-    heard: String,
-    onRetry: () -> Unit,
-    onCreate: (String) -> Unit,
-    onClose: () -> Unit
-) {
-    CardFrame {
-        CardHeader(
-            title = "J'ai pas compris",
-            subtitle = if (heard.isNotBlank()) "« $heard »" else null,
-            onClose = onClose,
-            icon = { Icon(Symbols.Info, contentDescription = null, tint = NicoColors.Warning, modifier = Modifier.size(24.dp)) }
-        )
-        if (heard.isNotBlank()) {
-            GlassButton(
-                text = "Créer une automatisation pour ça",
-                onClick = { onCreate(heard) },
-                icon = Symbols.Add,
-                modifier = Modifier.fillMaxWidth(),
-                height = 48.dp
-            )
-        }
-        GlassButton(
-            text = "Réessayer",
-            onClick = onRetry,
-            icon = Symbols.Mic,
-            style = GlassButtonStyle.Secondary,
-            modifier = Modifier.fillMaxWidth(),
-            height = 48.dp
-        )
-    }
-}
-
-@Composable
-private fun FailedCard(message: String, onRetry: () -> Unit, onClose: () -> Unit) {
-    CardFrame {
-        CardHeader(
-            title = "Écoute interrompue",
-            subtitle = message,
-            onClose = onClose,
-            icon = { Icon(Symbols.ErrorFilled, contentDescription = null, tint = NicoColors.RedBright, modifier = Modifier.size(24.dp)) }
-        )
-        GlassButton(
-            text = "Réessayer",
-            onClick = onRetry,
-            icon = Symbols.Mic,
-            style = GlassButtonStyle.Secondary,
-            modifier = Modifier.fillMaxWidth(),
-            height = 48.dp
-        )
-    }
-}
-
-@Composable
-private fun DoneCard(state: AssistantState.Done, onClose: () -> Unit) {
-    val report = state.report
-    CardFrame {
-        CardHeader(
-            title = report.feedbackText(),
-            subtitle = if (report.success) null else report.errorMessage,
-            onClose = onClose,
-            icon = {
-                Icon(
-                    imageVector = if (report.success) Symbols.CheckCircleFilled else Symbols.WarningFilled,
-                    contentDescription = null,
-                    tint = if (report.success) NicoColors.Success else NicoColors.Warning,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        )
-        if (report.outcomes.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (outcome in report.outcomes.take(6)) {
-                    val visual = outcome.spec.type.visual()
-                    Box(contentAlignment = Alignment.BottomEnd) {
-                        ActionIconBadge(icon = visual.icon, color = visual.color, size = 32.dp, dimmed = !outcome.succeeded)
-                        if (!outcome.succeeded) {
-                            Icon(Symbols.ErrorFilled, contentDescription = "Échec", tint = NicoColors.RedBright, modifier = Modifier.size(14.dp))
+            Column(Modifier.padding(18.dp)) {
+                when (current) {
+                    is AssistantState.Listening -> Line(
+                        orb = { TalosOrb(size = 44.dp, active = true, level = current.level) },
+                        text = current.partial.ifBlank { "Je t'écoute…" },
+                        secondary = current.partial.isBlank(),
+                        onStop = onStop
+                    )
+                    is AssistantState.Thinking -> Line(
+                        orb = { TalosOrb(size = 44.dp, active = true) },
+                        text = "« ${current.heard} »",
+                        onStop = onStop
+                    )
+                    is AssistantState.Running -> Line(
+                        orb = { TalosOrb(size = 44.dp, active = true) },
+                        text = current.name,
+                        onStop = onStop
+                    )
+                    is AssistantState.Choosing -> {
+                        Line(orb = { TalosOrb(size = 44.dp) }, text = "Tu voulais dire…", onStop = onStop)
+                        Spacer(Modifier.height(10.dp))
+                        current.choices.forEach { choice ->
+                            ChoiceButton(choice) { onChoose(choice, current.heard) }
                         }
                     }
+                    is AssistantState.NotUnderstood -> {
+                        Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = "Je n'ai pas compris « ${current.heard} ».", onStop = onStop)
+                        Spacer(Modifier.height(12.dp))
+                        Row {
+                            Pill("Réessayer", primary = false, onClick = onRetry, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(10.dp))
+                            Pill("Créer ce raccourci", primary = true, onClick = { onCreateAutomation(current.heard) }, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    is AssistantState.Failed -> {
+                        Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = current.message, onStop = onStop)
+                        Spacer(Modifier.height(12.dp))
+                        Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.fillMaxWidth())
+                    }
+                    is AssistantState.Done -> {
+                        val report = current.report
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(contentAlignment = Alignment.Center) {
+                                val first = report.automation.actions.firstOrNull()
+                                if (first != null) ActionIconTile(first.type, size = 44.dp) else TalosOrb(size = 44.dp)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(report.automation.name, style = IosType.headline, color = colors.label)
+                                Text(
+                                    report.feedbackText(),
+                                    style = IosType.subheadline,
+                                    color = if (report.success) colors.secondaryLabel else colors.red,
+                                    maxLines = 3
+                                )
+                            }
+                            Icon(
+                                if (report.success) Symbols.CheckCircleFilled else Symbols.WarningFilled,
+                                null,
+                                tint = if (report.success) colors.green else colors.orange,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                    AssistantState.Idle -> Unit
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun Line(orb: @Composable () -> Unit, text: String, onStop: () -> Unit, secondary: Boolean = false) {
+    val colors = Ios.colors
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        orb()
+        Spacer(Modifier.width(14.dp))
+        Text(
+            text,
+            style = IosType.title3,
+            color = if (secondary) colors.secondaryLabel else colors.label,
+            maxLines = 4,
+            modifier = Modifier.weight(1f)
+        )
+        IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Arrêter")
+    }
+}
+
+@Composable
+private fun ChoiceButton(choice: MatchResult, onClick: () -> Unit) {
+    val colors = Ios.colors
+    val first = choice.automation.actions.firstOrNull()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.fill)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (first != null) ActionIconTile(first.type)
+        Spacer(Modifier.width(12.dp))
+        Text(choice.automation.name, style = IosType.body, color = colors.label, modifier = Modifier.weight(1f))
+        Icon(Symbols.ChevronRight, null, tint = colors.tertiaryLabel, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun Pill(text: String, primary: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = Ios.colors
+    Box(
+        modifier
+            .height(44.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (primary) colors.accent else colors.fill)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(text, style = IosType.headline, color = if (primary) Color.White else colors.label, maxLines = 1)
+    }
+}
+
+/** Liseré lumineux tout autour de l'écran (Siri d'iOS 18), qui pulse avec la voix. */
+@Composable
+private fun EdgeGlow(level: Float) {
+    val transition = rememberInfiniteTransition(label = "liseré")
+    val turn by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3_000, easing = LinearEasing)), label = "tour")
+    val boost = ((level + 2f) / 12f).coerceIn(0f, 1f)
+    Canvas(Modifier.fillMaxSize()) {
+        val stroke = (8f + 10f * boost).dp.toPx()
+        val shift = size.width * 2 * turn
+        val brush = Brush.linearGradient(
+            listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue, OrbColors.Cyan, OrbColors.Magenta),
+            start = Offset(shift - size.width * 2, 0f),
+            end = Offset(shift, size.height)
+        )
+        drawRoundRect(
+            brush = brush,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
+            cornerRadius = CornerRadius(42.dp.toPx()),
+            style = Stroke(width = stroke),
+            alpha = 0.55f + 0.35f * boost
+        )
     }
 }
