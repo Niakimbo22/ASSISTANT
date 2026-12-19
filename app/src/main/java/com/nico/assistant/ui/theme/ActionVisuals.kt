@@ -58,6 +58,10 @@ val ActionGlyph.icon: ImageVector
         ActionGlyph.COPY -> Symbols.ContentCopy
         ActionGlyph.NOTIFICATION -> Symbols.NotificationsFilled
         ActionGlyph.AUTOMATION -> Symbols.AccountTreeFilled
+        ActionGlyph.SCREENSHOT -> Symbols.ScreenshotRegion
+        ActionGlyph.GESTURE -> Symbols.SwipeUp
+        ActionGlyph.TOUCH -> Symbols.TouchAppFilled
+        ActionGlyph.KEYBOARD -> Symbols.Keyboard
     }
 
 val ActionCategory.color: Color get() = Color(accent)
