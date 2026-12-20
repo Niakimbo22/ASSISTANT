@@ -1,0 +1,62 @@
+package com.nico.assistant.ia
+
+/**
+ * Un cerveau = un modèle de langage qui sait appeler des outils. Gemini (en ligne) et Gemma
+ * (sur le téléphone) offrent la même interface : Talos ne sait pas lequel lui répond.
+ */
+interface Cerveau {
+    /** Nom montré à l'écran (« Gemini », « Sur le téléphone »). */
+    val nom: String
+
+    /** Ouvre une conversation : [systeme] fixe la personnalité, [outils] ce que l'IA peut faire. */
+    suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau
+}
+
+/** Une conversation en cours. Elle garde son historique : c'est ce qui donne le fil. */
+interface SessionCerveau : AutoCloseable {
+    /** Ce que l'utilisateur vient de dire. */
+    suspend fun envoyer(texte: String): Reponse
+
+    /** Les résultats des outils que l'IA a demandés au tour précédent. */
+    suspend fun rendre(resultats: List<ResultatOutil>): Reponse
+
+    override fun close() = Unit
+}
+
+/** Réponse d'un tour : du texte à dire, et/ou des outils à lancer avant de conclure. */
+data class Reponse(val texte: String, val appels: List<AppelOutil> = emptyList())
+
+data class AppelOutil(
+    val nom: String,
+    val arguments: Map<String, Any?> = emptyMap(),
+    /** Identifiant fourni par certains modèles, à renvoyer avec le résultat. */
+    val id: String? = null
+)
+
+data class ResultatOutil(val appel: AppelOutil, val ok: Boolean, val message: String) {
+    /** Ce qu'on renvoie au modèle : court, et sans ambiguïté sur la réussite. */
+    fun enDonnees(): Map<String, Any> =
+        if (ok) mapOf("ok" to true, "resultat" to message.ifBlank { "fait" })
+        else mapOf("ok" to false, "erreur" to message)
+}
+
+/** Pourquoi un cerveau n'a pas pu répondre : décide du repli et du message affiché. */
+class ErreurCerveau(message: String, val type: Type, cause: Throwable? = null) : Exception(message, cause) {
+    enum class Type {
+        /** Pas d'Internet, délai dépassé : le cerveau local peut prendre le relais. */
+        RESEAU,
+
+        /** Quota gratuit épuisé : idem. */
+        QUOTA,
+
+        /** Clé refusée : à corriger dans les réglages. */
+        CLE,
+
+        /** Modèle introuvable ou pas encore téléchargé. */
+        MODELE,
+        AUTRE
+    }
+
+    /** Vrai si l'autre cerveau a une chance de faire mieux. */
+    val repliPossible: Boolean get() = type == Type.RESEAU || type == Type.QUOTA || type == Type.MODELE
+}

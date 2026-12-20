@@ -1,0 +1,346 @@
+package com.nico.assistant.ia
+
+import com.nico.assistant.action.ActionType
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Robolectric uniquement pour `android.util.Log`, utilisé par l'agent dans ses replis. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class TalosIaTest {
+
+    /** Un script : chaque appel à envoyer/rendre sort la réponse suivante (ou lève l'erreur). */
+    private class FauxCerveau(override val nom: String, private val script: List<Any>) : Cerveau {
+        var ouvertures = 0
+        val phrases = mutableListOf<String>()
+        val rendus = mutableListOf<List<ResultatOutil>>()
+        var systemeRecu: String? = null
+        private var i = 0
+
+        private fun suivante(): Reponse {
+            val s = script[minOf(i++, script.lastIndex)]
+            if (s is ErreurCerveau) throw s
+            return s as Reponse
+        }
+
+        override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau {
+            ouvertures++
+            systemeRecu = systeme
+            return object : SessionCerveau {
+                override suspend fun envoyer(texte: String): Reponse {
+                    phrases += texte
+                    return suivante()
+                }
+
+                override suspend fun rendre(resultats: List<ResultatOutil>): Reponse {
+                    rendus += resultats
+                    return suivante()
+                }
+            }
+        }
+    }
+
+    private class FauxEnv(
+        var cerveaux: List<Cerveau>,
+        override var conversationSuivie: Boolean = true,
+        private val outils: List<OutilIa> = OUTILS,
+        private val reparation: Cerveau? = null,
+        private val resultat: (AppelOutil) -> ResultatOutil = { ResultatOutil(it, true, "fait") }
+    ) : EnvironnementIa {
+        val executes = mutableListOf<AppelOutil>()
+        var reparations = 0
+
+        override fun cerveaux() = cerveaux
+        override suspend fun systeme(compact: Boolean) = if (compact) "compact" else "complet"
+        override suspend fun outils() = outils
+        override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
+            executes += appel
+            return resultat(appel)
+        }
+
+        override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
+            reparations++
+            return reparation
+        }
+    }
+
+    companion object {
+        val OUTILS = listOf(
+            OutilIa("action_set_timer", "Minuteur.", libelle = "Minuteur", type = ActionType.SET_TIMER),
+            OutilIa("action_run_shell", "Shell.", libelle = "Commande", type = ActionType.RUN_SHELL, aConfirmer = true),
+            OutilIa(CatalogueOutils.MEMORISER, "Retient.", libelle = "Je retiens")
+        )
+        val MINUTEUR = AppelOutil("action_set_timer", mapOf("duree" to 5L))
+        val SHELL = AppelOutil("action_run_shell", mapOf("cmd" to "ls"))
+    }
+
+    private fun txt(t: String) = Reponse(t)
+    private fun appels(vararg a: AppelOutil) = Reponse("", a.toList())
+
+    @Test
+    fun `une reponse texte directe est rendue telle quelle`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Il est midi.")))))
+        val r = TalosIa(env).traiter("quelle heure est-il")
+        assertEquals("Il est midi.", r.texte)
+        assertTrue(r.actions.isEmpty())
+        assertEquals("Gemini", r.cerveau)
+    }
+
+    @Test
+    fun `un appel d outil est execute puis son resultat rendu au cerveau`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("Minuteur lancé.")))
+        val env = FauxEnv(listOf(cerveau))
+        val etapes = mutableListOf<EtapeIa>()
+        val r = TalosIa(env).traiter("minuteur 5 minutes", suivi = { etapes += it })
+
+        assertEquals(listOf(MINUTEUR), env.executes)
+        val rendu = cerveau.rendus.single().single()
+        assertEquals(MINUTEUR, rendu.appel)
+        assertTrue(rendu.ok)
+        assertEquals("Minuteur lancé.", r.texte)
+        assertEquals(listOf(LigneAction("Minuteur", ActionType.SET_TIMER, true, "fait")), r.actions)
+        assertTrue(etapes.any { it is EtapeIa.Agit && it.libelle == "Minuteur" && it.type == ActionType.SET_TIMER })
+        assertTrue(etapes.first() is EtapeIa.Reflechit)
+    }
+
+    @Test
+    fun `plusieurs outils dans un meme tour sont tous executes`() = runTest {
+        val autre = AppelOutil("action_set_timer", mapOf("duree" to 10L))
+        val cerveau = FauxCerveau("Gemini", listOf(appels(MINUTEUR, autre), txt("Deux minuteurs.")))
+        val env = FauxEnv(listOf(cerveau))
+        val r = TalosIa(env).traiter("deux minuteurs")
+        assertEquals(listOf(MINUTEUR, autre), env.executes)
+        assertEquals(2, cerveau.rendus.single().size)
+        assertEquals(2, r.actions.size)
+    }
+
+    @Test
+    fun `un outil a confirmer refuse n est jamais execute`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(appels(SHELL), txt("D'accord, j'annule.")))
+        val env = FauxEnv(listOf(cerveau))
+        var question = ""
+        val r = TalosIa(env).traiter("lance ls", confirmateur = { question = it; false })
+
+        assertTrue(env.executes.isEmpty())
+        assertTrue(question.contains("Commande"))
+        val ligne = r.actions.single()
+        assertEquals("Annulé", ligne.detail)
+        assertFalse(ligne.ok)
+        assertFalse(cerveau.rendus.single().single().ok)
+    }
+
+    @Test
+    fun `un outil a confirmer sans confirmateur est refuse par defaut`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(SHELL), txt("Annulé.")))))
+        TalosIa(env).traiter("lance ls")
+        assertTrue(env.executes.isEmpty())
+    }
+
+    @Test
+    fun `un outil a confirmer accepte est execute`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(SHELL), txt("Fait.")))))
+        val r = TalosIa(env).traiter("lance ls", confirmateur = { true })
+        assertEquals(listOf(SHELL), env.executes)
+        assertTrue(r.actions.single().ok)
+    }
+
+    @Test
+    fun `une boucle d appels s arrete a MAX_TOURS`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(appels(MINUTEUR)))
+        val env = FauxEnv(listOf(cerveau))
+        val r = TalosIa(env).traiter("boucle")
+        assertEquals(TalosIa.MAX_TOURS, env.executes.size)
+        assertEquals(TalosIa.MAX_TOURS, cerveau.rendus.size)
+        // Le dernier tour demandait encore un outil, sans texte : la conclusion par défaut s'applique.
+        assertEquals("C'est fait.", r.texte)
+    }
+
+    @Test
+    fun `un texte final vide donne C est fait si tout a reussi`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("")))))
+        assertEquals("C'est fait.", TalosIa(env).traiter("minuteur").texte)
+    }
+
+    @Test
+    fun `un texte final vide mentionne l echec`() = runTest {
+        val env = FauxEnv(
+            listOf(FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("")))),
+            resultat = { ResultatOutil(it, false, "pas de permission") }
+        )
+        assertEquals("Je n'ai pas pu : pas de permission.", TalosIa(env).traiter("minuteur").texte)
+    }
+
+    @Test
+    fun `un texte vide sans action donne une phrase d excuse`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("")))))
+        assertEquals("Je n'ai pas de réponse à ça.", TalosIa(env).traiter("hmm").texte)
+    }
+
+    @Test
+    fun `memoriser n apparait pas dans les actions`() = runTest {
+        val memo = AppelOutil(CatalogueOutils.MEMORISER, mapOf("fait" to "Nico aime le rock"))
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(memo, MINUTEUR), txt("Noté.")))))
+        val r = TalosIa(env).traiter("retiens ça et lance un minuteur")
+        assertEquals(listOf(memo, MINUTEUR), env.executes)
+        assertEquals(listOf("Minuteur"), r.actions.map { it.libelle })
+    }
+
+    @Test
+    fun `un outil inconnu est execute avec son nom comme libelle`() = runTest {
+        val inconnu = AppelOutil("action_fantome")
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(inconnu), txt("Ok.")))))
+        val r = TalosIa(env).traiter("fantôme")
+        assertEquals("action_fantome", r.actions.single().libelle)
+    }
+
+    @Test
+    fun `une exception de l execution devient un echec rendu au cerveau`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("Raté.")))
+        val env = FauxEnv(listOf(cerveau), resultat = { throw IllegalStateException("boum") })
+        val r = TalosIa(env).traiter("minuteur")
+        assertFalse(cerveau.rendus.single().single().ok)
+        assertEquals("boum", cerveau.rendus.single().single().message)
+        assertFalse(r.actions.single().ok)
+    }
+
+    @Test
+    fun `repli sur le second cerveau apres une erreur reseau`() = runTest {
+        val premier = FauxCerveau("Gemini", listOf(ErreurCerveau("hors ligne", ErreurCerveau.Type.RESEAU)))
+        val second = FauxCerveau("Sur le téléphone", listOf(txt("Je suis là.")))
+        val r = TalosIa(FauxEnv(listOf(premier, second))).traiter("salut")
+        assertEquals("Je suis là.", r.texte)
+        assertEquals("Sur le téléphone", r.cerveau)
+    }
+
+    @Test
+    fun `le cerveau local recoit un systeme compact`() = runTest {
+        val premier = FauxCerveau("Gemini", listOf(txt("a")))
+        val local = FauxCerveau("Sur le téléphone", listOf(txt("b")))
+        val env = FauxEnv(listOf(local, premier))
+        TalosIa(env).traiter("salut")
+        assertEquals("compact", local.systemeRecu)
+        TalosIa(FauxEnv(listOf(premier))).traiter("salut")
+        assertEquals("complet", premier.systemeRecu)
+    }
+
+    @Test
+    fun `une erreur de cle n entraine pas de repli`() = runTest {
+        val premier = FauxCerveau("Gemini", listOf(ErreurCerveau("clé refusée", ErreurCerveau.Type.CLE)))
+        val second = FauxCerveau("Sur le téléphone", listOf(txt("ne devrait pas répondre")))
+        try {
+            TalosIa(FauxEnv(listOf(premier, second))).traiter("salut")
+            fail("ErreurCerveau attendue")
+        } catch (e: ErreurCerveau) {
+            assertEquals(ErreurCerveau.Type.CLE, e.type)
+        }
+        assertEquals(0, second.ouvertures)
+    }
+
+    @Test
+    fun `quand tous les cerveaux echouent la derniere erreur est propagee`() = runTest {
+        val a = FauxCerveau("Gemini", listOf(ErreurCerveau("quota", ErreurCerveau.Type.QUOTA)))
+        val b = FauxCerveau("Local", listOf(ErreurCerveau("modèle absent", ErreurCerveau.Type.MODELE)))
+        try {
+            TalosIa(FauxEnv(listOf(a, b))).traiter("salut")
+            fail("ErreurCerveau attendue")
+        } catch (e: ErreurCerveau) {
+            assertEquals("modèle absent", e.message)
+        }
+    }
+
+    @Test
+    fun `reparer renvoie un cerveau corrige qui est utilise`() = runTest {
+        val casse = FauxCerveau("Gemini", listOf(ErreurCerveau("introuvable", ErreurCerveau.Type.MODELE)))
+        val repare = FauxCerveau("Gemini", listOf(txt("Réparé.")))
+        val env = FauxEnv(listOf(casse), reparation = repare)
+        val r = TalosIa(env).traiter("salut")
+        assertEquals("Réparé.", r.texte)
+        assertEquals(1, env.reparations)
+        assertEquals(1, repare.ouvertures)
+    }
+
+    @Test
+    fun `le fil de la conversation reutilise la session dans les cinq minutes`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(txt("un"), txt("deux")))
+        var t = 1_000L
+        val talos = TalosIa(FauxEnv(listOf(cerveau)), horloge = { t })
+        talos.traiter("première")
+        assertTrue(talos.enConversation)
+        t += 60_000
+        val r = talos.traiter("seconde")
+        assertEquals("deux", r.texte)
+        assertEquals(1, cerveau.ouvertures)
+        assertEquals(listOf("première", "seconde"), cerveau.phrases)
+    }
+
+    @Test
+    fun `apres FIL_MS une nouvelle session est ouverte`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(txt("un"), txt("deux")))
+        var t = 1_000L
+        val talos = TalosIa(FauxEnv(listOf(cerveau)), horloge = { t })
+        talos.traiter("première")
+        t += TalosIa.FIL_MS + 1
+        assertFalse(talos.enConversation)
+        talos.traiter("seconde")
+        assertEquals(2, cerveau.ouvertures)
+    }
+
+    @Test
+    fun `oublierConversation force une nouvelle session`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(txt("un"), txt("deux")))
+        val talos = TalosIa(FauxEnv(listOf(cerveau)), horloge = { 1_000L })
+        talos.traiter("première")
+        talos.oublierConversation()
+        assertFalse(talos.enConversation)
+        talos.traiter("seconde")
+        assertEquals(2, cerveau.ouvertures)
+    }
+
+    @Test
+    fun `relancer est faux pour une fin de conversation`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("De rien.")))))
+        assertFalse(TalosIa(env).traiter("merci").relancer)
+    }
+
+    @Test
+    fun `relancer est faux sans conversation suivie`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Voilà.")))), conversationSuivie = false)
+        assertFalse(TalosIa(env).traiter("mets de la musique").relancer)
+    }
+
+    @Test
+    fun `relancer est vrai pour une demande avec conversation suivie`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Voilà.")))), conversationSuivie = true)
+        assertTrue(TalosIa(env).traiter("mets de la musique").relancer)
+    }
+
+    @Test
+    fun `sans cerveau une ErreurCerveau est levee`() = runTest {
+        val talos = TalosIa(FauxEnv(emptyList()))
+        assertFalse(talos.estPrete)
+        try {
+            talos.traiter("salut")
+            fail("ErreurCerveau attendue")
+        } catch (e: ErreurCerveau) {
+            assertNotNull(e.message)
+        }
+    }
+
+    @Test
+    fun `nettoyer retire le markdown les puces et les emojis`() {
+        assertEquals("Voilà", TalosIa.nettoyer("**Voilà**"))
+        assertEquals("un\ndeux", TalosIa.nettoyer("- un\n* deux"))
+        assertEquals("Salut", TalosIa.nettoyer("Salut 😀"))
+        assertEquals("Titre", TalosIa.nettoyer("## Titre"))
+        assertEquals("code", TalosIa.nettoyer("`code`"))
+        assertEquals("a b", TalosIa.nettoyer("a    b"))
+    }
+}

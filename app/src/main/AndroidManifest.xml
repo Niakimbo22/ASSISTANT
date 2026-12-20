@@ -72,6 +72,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.NicoAssistant">
 
+        <!-- IA locale (LiteRT-LM) : accès au GPU quand le téléphone le permet, sinon processeur. -->
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+
         <!-- Activité unique. launchMode=singleTask pour que le double-appui
              power (qui pointe vers cette appli) réutilise l'instance existante. -->
         <activity

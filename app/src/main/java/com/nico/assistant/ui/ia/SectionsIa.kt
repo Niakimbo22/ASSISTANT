@@ -1,0 +1,495 @@
+package com.nico.assistant.ui.ia
+
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.nico.assistant.ia.ChoixCerveau
+import com.nico.assistant.ia.ErreurCerveau
+import com.nico.assistant.ia.Longueur
+import com.nico.assistant.ia.MemoireTalos
+import com.nico.assistant.ia.ModeGemini
+import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.Ton
+import com.nico.assistant.ia.gemini.CerveauGemini
+import com.nico.assistant.ia.local.ModeleLocal
+import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.tts.TtsManager
+import com.nico.assistant.ui.theme.Ios
+import com.nico.assistant.ui.theme.IosAccessory
+import com.nico.assistant.ui.theme.IosBarButton
+import com.nico.assistant.ui.theme.IosIconTile
+import com.nico.assistant.ui.theme.IosRow
+import com.nico.assistant.ui.theme.IosSection
+import com.nico.assistant.ui.theme.IosSegmented
+import com.nico.assistant.ui.theme.IosSlider
+import com.nico.assistant.ui.theme.IosTextFieldRow
+import com.nico.assistant.ui.theme.IosType
+import com.nico.assistant.ui.theme.Symbols
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/*
+ * Les réglages de l'IA, en sections réutilisables : l'accueil les montre une par une,
+ * l'écran Réglages › Intelligence les montre toutes. Chaque section lit et écrit
+ * directement [ReglagesIa] : pas d'état à synchroniser entre les deux écrans.
+ */
+
+const val URL_CLE_GEMINI = "https://aistudio.google.com/apikey"
+
+@Composable
+fun SectionCerveau(reglages: ReglagesIa, avecDesactivee: Boolean, onChange: (ChoixCerveau) -> Unit = {}) {
+    val colors = Ios.colors
+    var choix by remember { mutableStateOf(reglages.cerveau) }
+    IosSection(header = "Cerveau", separatorInset = 60.dp) {
+        ChoixCerveau.entries.filter { avecDesactivee || it != ChoixCerveau.AUCUN }.forEach { option ->
+            row {
+                IosRow(
+                    title = if (option == ChoixCerveau.LES_DEUX) "${option.titre} (conseillé)" else option.titre,
+                    subtitle = option.detail,
+                    icon = {
+                        when (option) {
+                            ChoixCerveau.LES_DEUX -> IosIconTile(Symbols.AutoAwesomeFilled, colors.purple)
+                            ChoixCerveau.GEMINI -> IosIconTile(Symbols.TravelExplore, colors.blue)
+                            ChoixCerveau.LOCAL -> IosIconTile(Symbols.LockFilled, colors.green)
+                            ChoixCerveau.AUCUN -> IosIconTile(Symbols.CancelFilled, colors.gray)
+                        }
+                    },
+                    accessory = if (option == choix) IosAccessory.Check else IosAccessory.None,
+                    onClick = {
+                        choix = option
+                        reglages.cerveau = option
+                        onChange(option)
+                    }
+                )
+            }
+        }
+    }
+}
+
+private sealed interface EtatCle {
+    data object Inconnu : EtatCle
+    data object Verification : EtatCle
+    data class Ok(val modele: String) : EtatCle
+    data class Refusee(val message: String) : EtatCle
+}
+
+/** Clé Gemini : où la trouver, la coller, la vérifier, et le modèle (rapide ou malin). */
+@Composable
+fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val scope = rememberCoroutineScope()
+    var cle by remember { mutableStateOf(reglages.cleGemini) }
+    var mode by remember { mutableStateOf(reglages.modeGemini) }
+    var etat by remember {
+        mutableStateOf<EtatCle>(if (reglages.modeleGemini.isNotBlank()) EtatCle.Ok(reglages.modeleGemini) else EtatCle.Inconnu)
+    }
+
+    fun verifier() {
+        val saisie = cle.trim()
+        if (saisie.isBlank()) return
+        reglages.cleGemini = saisie
+        etat = EtatCle.Verification
+        scope.launch {
+            etat = try {
+                val modele = CerveauGemini.choisirModele(saisie, mode)
+                reglages.modeleGemini = modele
+                EtatCle.Ok(modele)
+            } catch (e: ErreurCerveau) {
+                EtatCle.Refusee(e.message ?: "Clé refusée")
+            }
+            onValide(etat is EtatCle.Ok)
+        }
+    }
+
+    IosSection(
+        header = "Gemini",
+        footer = "Gratuit avec un compte Google (18 ans et plus). En gratuit, Google peut se servir de tes échanges pour améliorer ses services : ne dis rien de secret à Talos quand il passe par Gemini.",
+        separatorInset = 60.dp
+    ) {
+        row {
+            IosRow(
+                title = "Obtenir une clé gratuite",
+                subtitle = "Google AI Studio › « Create API key », puis copie-la",
+                icon = { IosIconTile(Symbols.KeyFilled, colors.orange) },
+                accessory = IosAccessory.Chevron,
+                onClick = { ouvrir(context, URL_CLE_GEMINI) }
+            )
+        }
+        row {
+            IosTextFieldRow(
+                value = cle,
+                onValueChange = {
+                    cle = it.trim()
+                    etat = EtatCle.Inconnu
+                },
+                placeholder = "Colle ta clé ici (AIza…)",
+                keyboardType = KeyboardType.Password,
+                trailing = {
+                    IosBarButton(
+                        text = if (cle.isBlank()) "Coller" else "Vérifier",
+                        bold = cle.isNotBlank(),
+                        onClick = {
+                            if (cle.isBlank()) {
+                                presseCitron(context)?.let {
+                                    cle = it
+                                    verifier()
+                                }
+                            } else {
+                                verifier()
+                            }
+                        }
+                    )
+                }
+            )
+        }
+        row {
+            val (titre, couleur) = when (val e = etat) {
+                EtatCle.Inconnu -> (if (cle.isBlank()) "Pas encore de clé" else "Clé à vérifier") to colors.secondaryLabel
+                EtatCle.Verification -> "Vérification…" to colors.secondaryLabel
+                is EtatCle.Ok -> "Clé valide · ${e.modele}" to colors.green
+                is EtatCle.Refusee -> e.message to colors.red
+            }
+            IosRow(
+                title = titre,
+                titleColor = couleur,
+                icon = {
+                    IosIconTile(
+                        if (etat is EtatCle.Ok) Symbols.Check else if (etat is EtatCle.Refusee) Symbols.WarningFilled else Symbols.Info,
+                        if (etat is EtatCle.Ok) colors.green else if (etat is EtatCle.Refusee) colors.red else colors.gray
+                    )
+                }
+            )
+        }
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                IosSegmented(
+                    options = ModeGemini.entries.map { it to it.titre },
+                    selected = mode,
+                    onSelect = {
+                        mode = it
+                        reglages.modeGemini = it
+                        if (cle.isNotBlank()) verifier()
+                    }
+                )
+                Text(mode.detail, style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+/** Le cerveau local : téléchargement, progression, suppression. */
+@Composable
+fun SectionModeleLocal() {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val etat by ModeleLocal.etat.collectAsState()
+    var wifiSeulement by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { ModeleLocal.rafraichir(context) }
+
+    IosSection(
+        header = "IA du téléphone",
+        footer = "Gemma 4 de Google, ${ModeleLocal.TAILLE_ANNONCEE} téléchargés une seule fois. Ensuite tout se passe sur le téléphone, même en mode avion. Tu peux continuer pendant le téléchargement.",
+        separatorInset = 60.dp
+    ) {
+        row {
+            when (val e = etat) {
+                ModeleLocal.Etat.Absent -> IosRow(
+                    title = "Télécharger l'IA du téléphone",
+                    subtitle = ModeleLocal.TAILLE_ANNONCEE,
+                    icon = { IosIconTile(Symbols.Download, colors.green) },
+                    accessory = IosAccessory.Chevron,
+                    onClick = { ModeleLocal.telecharger(context, wifiSeulement) }
+                )
+                is ModeleLocal.Etat.EnCours -> Column {
+                    IosRow(
+                        title = if (e.enPause) "En pause (réseau ?)" else "Téléchargement…",
+                        subtitle = if (e.total > 0) "${go(e.octets)} sur ${go(e.total)}" else "Démarrage",
+                        icon = { IosIconTile(Symbols.Download, colors.green) },
+                        trailing = { IosBarButton(text = "Annuler", onClick = { ModeleLocal.annuler(context) }, color = colors.red) }
+                    )
+                    Barre(e.progression, Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
+                }
+                is ModeleLocal.Etat.Pret -> IosRow(
+                    title = "Prête",
+                    subtitle = "${go(e.taille)} sur le téléphone",
+                    icon = { IosIconTile(Symbols.Check, colors.green) },
+                    trailing = { IosBarButton(text = "Supprimer", onClick = { ModeleLocal.supprimer(context) }, color = colors.red) }
+                )
+                is ModeleLocal.Etat.Erreur -> IosRow(
+                    title = e.message,
+                    titleColor = colors.red,
+                    icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
+                    trailing = { IosBarButton(text = "Réessayer", onClick = { ModeleLocal.telecharger(context, wifiSeulement) }) }
+                )
+            }
+        }
+        if (etat is ModeleLocal.Etat.Absent || etat is ModeleLocal.Etat.Erreur) {
+            row {
+                IosRow(
+                    title = "Wi-Fi seulement",
+                    icon = { IosIconTile(Symbols.Wifi, colors.blue) },
+                    accessory = IosAccessory.Switch(wifiSeulement) { wifiSeulement = it }
+                )
+            }
+        }
+    }
+}
+
+/** Ce que Talos a le droit de faire. */
+@Composable
+fun SectionCapacites(reglages: ReglagesIa) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val prefs = remember { Prefs(context) }
+    var piloter by remember { mutableStateOf(reglages.piloter) }
+    var conversation by remember { mutableStateOf(reglages.conversation) }
+    var memoire by remember { mutableStateOf(reglages.memoire) }
+    var voix by remember { mutableStateOf(prefs.speakReplies) }
+    IosSection(header = "Ce que Talos sait faire", separatorInset = 60.dp) {
+        row {
+            IosRow(
+                title = "Piloter le téléphone",
+                subtitle = "Applis, musique, appels, SMS, réglages, écran",
+                icon = { IosIconTile(Symbols.TouchAppFilled, colors.indigo) },
+                accessory = IosAccessory.Switch(piloter) { piloter = it; reglages.piloter = it }
+            )
+        }
+        row {
+            IosRow(
+                title = "Conversation suivie",
+                subtitle = "Le micro se rouvre après sa réponse",
+                icon = { IosIconTile(Symbols.ForumFilled, colors.teal) },
+                accessory = IosAccessory.Switch(conversation) { conversation = it; reglages.conversation = it }
+            )
+        }
+        row {
+            IosRow(
+                title = "Se souvenir de toi",
+                subtitle = "Gardé sur ce téléphone, effaçable",
+                icon = { IosIconTile(Symbols.BoltFilled, colors.yellow) },
+                accessory = IosAccessory.Switch(memoire) { memoire = it; reglages.memoire = it }
+            )
+        }
+        row {
+            IosRow(
+                title = "Répondre à voix haute",
+                icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.pink) },
+                accessory = IosAccessory.Switch(voix) { voix = it; prefs.speakReplies = it }
+            )
+        }
+    }
+}
+
+/** Comment Talos t'appelle. */
+@Composable
+fun SectionToi(reglages: ReglagesIa) {
+    var prenom by remember { mutableStateOf(reglages.prenom) }
+    var appellation by remember { mutableStateOf(reglages.appellation.takeIf { it != reglages.prenom }.orEmpty()) }
+    IosSection(header = "Toi", footer = "Laisse « M'appeler » vide pour qu'il utilise ton prénom. « Monsieur » le fait passer au vouvoiement.") {
+        row {
+            IosTextFieldRow(
+                value = prenom,
+                onValueChange = { prenom = it; reglages.prenom = it },
+                placeholder = "Ton prénom",
+                label = "Prénom"
+            )
+        }
+        row {
+            IosTextFieldRow(
+                value = appellation,
+                onValueChange = { appellation = it; reglages.appellation = it },
+                placeholder = prenom.ifBlank { "Monsieur, Chef, un surnom…" },
+                label = "M'appeler"
+            )
+        }
+    }
+}
+
+@Composable
+fun SectionPersonnalite(reglages: ReglagesIa) {
+    val colors = Ios.colors
+    var ton by remember { mutableStateOf(reglages.ton) }
+    var longueur by remember { mutableStateOf(reglages.longueur) }
+    var humour by remember { mutableStateOf(reglages.humour) }
+    IosSection(header = "Personnalité", separatorInset = 60.dp) {
+        Ton.entries.forEach { option ->
+            row {
+                IosRow(
+                    title = option.titre,
+                    subtitle = option.exemple,
+                    icon = {
+                        when (option) {
+                            Ton.JARVIS -> IosIconTile(Symbols.AutoAwesomeFilled, colors.indigo)
+                            Ton.POTE -> IosIconTile(Symbols.ForumFilled, colors.orange)
+                            Ton.NEUTRE -> IosIconTile(Symbols.Tune, colors.gray)
+                        }
+                    },
+                    accessory = if (option == ton) IosAccessory.Check else IosAccessory.None,
+                    onClick = { ton = option; reglages.ton = option }
+                )
+            }
+        }
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Longueur des réponses", style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(bottom = 8.dp))
+                IosSegmented(
+                    options = Longueur.entries.map { it to it.titre },
+                    selected = longueur,
+                    onSelect = { longueur = it; reglages.longueur = it }
+                )
+            }
+        }
+        row {
+            IosRow(
+                title = "Pointe d'humour",
+                icon = { IosIconTile(Symbols.WbSunnyFilled, colors.yellow) },
+                accessory = IosAccessory.Switch(humour) { humour = it; reglages.humour = it }
+            )
+        }
+    }
+}
+
+/** Vitesse et hauteur de la voix, avec un essai. */
+@Composable
+fun SectionVoix(reglages: ReglagesIa) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    var vitesse by remember { mutableFloatStateOf(reglages.vitesseVoix) }
+    var hauteur by remember { mutableFloatStateOf(reglages.hauteurVoix) }
+    fun essayer() {
+        val tts = TtsManager.shared(context)
+        tts.applyVoice()
+        tts.speak(phraseEssai(reglages))
+    }
+    IosSection(header = "Voix", footer = "La voix elle-même se choisit dans les réglages Android › Synthèse vocale.") {
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Libelles("Vitesse", "Lente", "Rapide")
+                IosSlider(vitesse, { vitesse = it }, range = 0.6f..1.6f, onValueChangeFinished = { reglages.vitesseVoix = vitesse; essayer() })
+                Spacer(Modifier.height(14.dp))
+                Libelles("Hauteur", "Grave", "Aiguë")
+                IosSlider(hauteur, { hauteur = it }, range = 0.6f..1.4f, onValueChangeFinished = { reglages.hauteurVoix = hauteur; essayer() })
+            }
+        }
+        row {
+            IosRow(
+                title = "Écouter un exemple",
+                titleColor = colors.accent,
+                icon = { IosIconTile(Symbols.PlayArrowFilled, colors.accent) },
+                onClick = ::essayer
+            )
+        }
+    }
+}
+
+/** Ce que Talos a retenu, fait par fait. */
+@Composable
+fun SectionMemoire() {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val memoire = remember { MemoireTalos.de(context) }
+    val souvenirs by memoire.souvenirs.collectAsState()
+    var confirmerEffacement by remember { mutableStateOf(false) }
+    val format = remember { SimpleDateFormat("d MMM", Locale.FRANCE) }
+    IosSection(
+        header = "Ce que Talos sait de toi",
+        footer = if (souvenirs.isEmpty()) "Rien pour l'instant. Dis par exemple : « Retiens que je me lève à 7 h en semaine »." else "Touche la corbeille pour qu'il oublie. Tu peux aussi lui dire « oublie que… »."
+    ) {
+        souvenirs.asReversed().forEach { s ->
+            row {
+                IosRow(
+                    title = s.texte,
+                    subtitle = format.format(Date(s.date)),
+                    trailing = { IosBarButton(icon = Symbols.Delete, onClick = { memoire.supprimer(s) }, color = colors.red, contentDescription = "Oublier") }
+                )
+            }
+        }
+        if (souvenirs.isNotEmpty()) {
+            row {
+                IosRow(
+                    title = if (confirmerEffacement) "Touche encore pour tout effacer" else "Tout oublier",
+                    titleColor = colors.red,
+                    onClick = {
+                        if (confirmerEffacement) memoire.toutEffacer()
+                        confirmerEffacement = !confirmerEffacement
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Libelles(titre: String, gauche: String, droite: String) {
+    val colors = Ios.colors
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Text(titre, style = IosType.subheadline, color = colors.label, modifier = Modifier.weight(1f))
+        Text("$gauche · $droite", style = IosType.footnote, color = colors.secondaryLabel)
+    }
+}
+
+/** Barre de progression fine, à l'iOS. */
+@Composable
+fun Barre(progression: Float, modifier: Modifier = Modifier) {
+    val colors = Ios.colors
+    val anime by animateFloatAsState(progression, label = "progression")
+    Box(modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)).background(colors.fill)) {
+        Box(Modifier.fillMaxWidth(anime).height(5.dp).clip(RoundedCornerShape(3.dp)).background(colors.green))
+    }
+}
+
+/** Une phrase dans le ton choisi, pour essayer la voix. */
+fun phraseEssai(reglages: ReglagesIa): String {
+    val nom = reglages.appellation.ifBlank { null }
+    return when (reglages.ton) {
+        Ton.JARVIS -> "Bonjour${nom?.let { " $it" } ?: ""}. Tous les systèmes sont opérationnels. Que puis-je faire pour toi ?"
+        Ton.POTE -> "Salut${nom?.let { " $it" } ?: ""} ! Je suis là, dis-moi ce que tu veux."
+        Ton.NEUTRE -> "Talos est prêt."
+    }
+}
+
+private fun go(octets: Long): String = String.format(Locale.FRANCE, "%.1f Go", octets / 1_000_000_000.0)
+
+private fun ouvrir(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+/** Le texte du presse-papiers, s'il ressemble à une clé. */
+private fun presseCitron(context: Context): String? {
+    val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    return clip.getItemAt(0).coerceToText(context)?.toString()?.trim()?.takeIf { it.length in 20..80 && ' ' !in it }
+}

@@ -13,6 +13,7 @@ import java.util.Locale
  */
 class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
+    private val appContext = context.applicationContext
     private val tts = TextToSpeech(context.applicationContext, this)
     private var ready = false
     private val pending = mutableListOf<String>()
@@ -27,6 +28,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
                 tts.language = Locale.getDefault()
             }
             ready = true
+            applyVoice()
             // On vide la file des messages accumulés pendant l'init.
             pending.forEach { speakNow(it) }
             pending.clear()
@@ -39,6 +41,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     fun speak(text: String) {
         if (text.isBlank()) return
         if (ready) speakNow(text) else pending.add(text)
+    }
+
+    /** Vitesse et hauteur réglées pour Talos (Réglages › Intelligence › Voix). */
+    fun applyVoice() {
+        val reglages = com.nico.assistant.ia.ReglagesIa(appContext)
+        tts.setSpeechRate(reglages.vitesseVoix)
+        tts.setPitch(reglages.hauteurVoix)
     }
 
     private fun speakNow(text: String) {

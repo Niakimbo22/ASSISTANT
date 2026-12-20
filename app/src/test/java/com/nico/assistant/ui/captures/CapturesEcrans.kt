@@ -150,7 +150,7 @@ class CapturesEcrans {
         com.nico.assistant.ui.settings.SystemSettingsScreen(
             viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
             appearance = Appearance.DARK,
-            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onRequestPermission = {}
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onRequestPermission = {}
         )
     }
 
@@ -176,6 +176,45 @@ class CapturesEcrans {
                 )
             }
         }
+    }
+
+    @Test
+    fun iaReponse() = capture("10-ia-reponse-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            ListeningIsland(
+                state = AssistantState.Answered(
+                    heard = "mets un minuteur de 10 minutes et lance ma playlist chill",
+                    reply = "C'est fait, Nico. Minuteur de dix minutes lancé, et ta playlist chill démarre.",
+                    steps = listOf(
+                        com.nico.assistant.ia.LigneAction("Minuteur", com.nico.assistant.action.ActionType.SET_TIMER, true, "Minuteur de 10 minutes"),
+                        com.nico.assistant.ia.LigneAction("Lancer une recherche musicale", com.nico.assistant.action.ActionType.PLAY_MUSIC_SEARCH, true, "fait")
+                    ),
+                    brain = "Gemini",
+                    followUp = true
+                ),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    @Test
+    fun iaConfirmation() = capture("11-ia-confirmation-clair", Appearance.LIGHT) {
+        com.nico.assistant.ui.theme.IosBackground {
+            ListeningIsland(
+                state = AssistantState.Confirming("vide le cache", "Je lance « Commande shell » : pm trim-caches 1G ?"),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    @Test
+    fun iaAccueil() = capture("12-ia-accueil-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.ia.AccueilIaScreen(onTerminer = {}, onEssayer = {})
+    }
+
+    @Test
+    fun iaReglages() = capture("13-ia-reglages-clair", Appearance.LIGHT) {
+        com.nico.assistant.ui.ia.ReglagesIaScreen(onBack = {}, onRevoirAccueil = {})
     }
 
     @Test

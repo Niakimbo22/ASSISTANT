@@ -1,0 +1,141 @@
+package com.nico.assistant.ia
+
+import android.content.Context
+
+/** Quel cerveau répond quand aucun raccourci ne correspond. */
+enum class ChoixCerveau(val titre: String, val detail: String) {
+    LES_DEUX("Les deux", "Gemini quand il y a Internet, l'IA du téléphone sinon"),
+    GEMINI("Gemini", "Le plus malin et le plus rapide, passe par Internet"),
+    LOCAL("Sur le téléphone", "Privé et hors ligne, plus lent"),
+    AUCUN("Désactivée", "Seulement les raccourcis, comme avant")
+}
+
+/**
+ * Modèle Gemini voulu. On ne code pas un seul nom en dur : Google renomme ses modèles, alors
+ * on prend le premier de la liste que la clé a vraiment le droit d'utiliser.
+ */
+enum class ModeGemini(val titre: String, val detail: String, val preferes: List<String>) {
+    RAPIDE(
+        "Rapide",
+        "Répond en une seconde, parfait à la voix",
+        listOf("gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest")
+    ),
+    MALIN(
+        "Malin",
+        "Réfléchit plus, un peu plus lent",
+        listOf("gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-flash-latest")
+    )
+}
+
+enum class Ton(val titre: String, val exemple: String) {
+    JARVIS("Jarvis", "« C'est fait, Nico. Autre chose ? »"),
+    POTE("Pote", "« Ça roule, c'est lancé ! »"),
+    NEUTRE("Neutre", "« Minuteur lancé. »")
+}
+
+enum class Longueur(val titre: String, val consigne: String) {
+    COURTE("Courtes", "Une phrase, deux au maximum."),
+    NORMALE("Normales", "Deux ou trois phrases, sauf si on te demande d'expliquer."),
+    DETAILLEE("Détaillées", "Développe quand c'est utile, mais reste agréable à écouter (6 phrases au plus).")
+}
+
+/**
+ * Réglages de l'IA de Talos. Fichier séparé des préférences de l'app : il contient la clé
+ * Gemini, qui ne doit pas partir dans la sauvegarde Google (voir backup_rules.xml).
+ */
+class ReglagesIa(context: Context) {
+
+    private val sp = context.applicationContext.getSharedPreferences(FICHIER, Context.MODE_PRIVATE)
+
+    var cerveau: ChoixCerveau
+        get() = enumOr(sp.getString(K_CERVEAU, null), ChoixCerveau.LES_DEUX)
+        set(value) = sp.edit().putString(K_CERVEAU, value.name).apply()
+
+    var cleGemini: String
+        get() = sp.getString(K_CLE, "").orEmpty()
+        set(value) = sp.edit().putString(K_CLE, value.trim()).remove(K_MODELE).apply()
+
+    var modeGemini: ModeGemini
+        get() = enumOr(sp.getString(K_MODE, null), ModeGemini.RAPIDE)
+        set(value) = sp.edit().putString(K_MODE, value.name).remove(K_MODELE).apply()
+
+    /** Nom exact du modèle retenu pour la clé et le mode (vide : à redemander à Google). */
+    var modeleGemini: String
+        get() = sp.getString(K_MODELE, "").orEmpty()
+        set(value) = sp.edit().putString(K_MODELE, value).apply()
+
+    var prenom: String
+        get() = sp.getString(K_PRENOM, "").orEmpty()
+        set(value) = sp.edit().putString(K_PRENOM, value.trim()).apply()
+
+    /** Comment Talos s'adresse à toi : le prénom, « Monsieur », un surnom… */
+    var appellation: String
+        get() = sp.getString(K_APPELLATION, "").orEmpty().ifBlank { prenom }
+        set(value) = sp.edit().putString(K_APPELLATION, value.trim()).apply()
+
+    var ton: Ton
+        get() = enumOr(sp.getString(K_TON, null), Ton.JARVIS)
+        set(value) = sp.edit().putString(K_TON, value.name).apply()
+
+    var longueur: Longueur
+        get() = enumOr(sp.getString(K_LONGUEUR, null), Longueur.COURTE)
+        set(value) = sp.edit().putString(K_LONGUEUR, value.name).apply()
+
+    var humour: Boolean
+        get() = sp.getBoolean(K_HUMOUR, true)
+        set(value) = sp.edit().putBoolean(K_HUMOUR, value).apply()
+
+    /** L'IA a le droit d'agir sur le téléphone (sinon elle ne fait que répondre). */
+    var piloter: Boolean
+        get() = sp.getBoolean(K_PILOTER, true)
+        set(value) = sp.edit().putBoolean(K_PILOTER, value).apply()
+
+    /** Le micro se rouvre après une réponse, pour enchaîner sans rappeler Talos. */
+    var conversation: Boolean
+        get() = sp.getBoolean(K_CONVERSATION, true)
+        set(value) = sp.edit().putBoolean(K_CONVERSATION, value).apply()
+
+    /** Talos retient ce que tu lui apprends sur toi. */
+    var memoire: Boolean
+        get() = sp.getBoolean(K_MEMOIRE, true)
+        set(value) = sp.edit().putBoolean(K_MEMOIRE, value).apply()
+
+    /** Vitesse de la voix, 0.5 (lente) à 1.8 (rapide). */
+    var vitesseVoix: Float
+        get() = sp.getFloat(K_VITESSE, 1.05f)
+        set(value) = sp.edit().putFloat(K_VITESSE, value.coerceIn(0.5f, 1.8f)).apply()
+
+    /** Hauteur de la voix, 0.6 (grave) à 1.5 (aiguë). */
+    var hauteurVoix: Float
+        get() = sp.getFloat(K_HAUTEUR, 0.92f)
+        set(value) = sp.edit().putFloat(K_HAUTEUR, value.coerceIn(0.6f, 1.5f)).apply()
+
+    var accueilVu: Boolean
+        get() = sp.getBoolean(K_ACCUEIL, false)
+        set(value) = sp.edit().putBoolean(K_ACCUEIL, value).apply()
+
+    val geminiPossible: Boolean get() = cerveau in setOf(ChoixCerveau.GEMINI, ChoixCerveau.LES_DEUX) && cleGemini.isNotBlank()
+    val localVoulu: Boolean get() = cerveau in setOf(ChoixCerveau.LOCAL, ChoixCerveau.LES_DEUX)
+
+    private inline fun <reified E : Enum<E>> enumOr(name: String?, default: E): E =
+        runCatching { enumValueOf<E>(name.orEmpty()) }.getOrDefault(default)
+
+    companion object {
+        const val FICHIER = "talos_ia"
+        private const val K_CERVEAU = "cerveau"
+        private const val K_CLE = "cle_gemini"
+        private const val K_MODE = "mode_gemini"
+        private const val K_MODELE = "modele_gemini"
+        private const val K_PRENOM = "prenom"
+        private const val K_APPELLATION = "appellation"
+        private const val K_TON = "ton"
+        private const val K_LONGUEUR = "longueur"
+        private const val K_HUMOUR = "humour"
+        private const val K_PILOTER = "piloter"
+        private const val K_CONVERSATION = "conversation"
+        private const val K_MEMOIRE = "memoire"
+        private const val K_VITESSE = "vitesse_voix"
+        private const val K_HAUTEUR = "hauteur_voix"
+        private const val K_ACCUEIL = "accueil_vu"
+    }
+}
