@@ -49,6 +49,8 @@ import com.nico.assistant.ia.ChoixCerveau
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.tts.TtsManager
+import com.nico.assistant.tts.naturelle.ModeleVoix
+import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosBarButton
@@ -223,7 +225,13 @@ private fun Bienvenue() {
     LaunchedEffect(Unit) {
         delay(350)
         actif = true
-        TtsManager.shared(context).speak("Bonjour. Je suis Talos. À partir de maintenant, parle-moi normalement.")
+        // Pas de voix robotique : Talos ne se présente que si sa voix naturelle est là. Sinon,
+        // elle se télécharge dès maintenant (en Wi-Fi) et sera prête à la fin de l'accueil.
+        if (VoixNaturelle.estDisponible(context)) {
+            TtsManager.shared(context).speak("Bonjour. Je suis Talos. À partir de maintenant, parle-moi normalement.")
+        } else {
+            ModeleVoix.telecharger(context, wifiSeulement = true)
+        }
     }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 28.dp),

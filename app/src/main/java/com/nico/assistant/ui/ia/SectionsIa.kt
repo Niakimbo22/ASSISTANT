@@ -42,6 +42,8 @@ import com.nico.assistant.ia.gemini.CerveauGemini
 import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
+import com.nico.assistant.tts.naturelle.ModeleVoix
+import com.nico.assistant.tts.naturelle.VoixSupertonic
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosAccessory
 import com.nico.assistant.ui.theme.IosBarButton
@@ -380,26 +382,109 @@ fun SectionPersonnalite(reglages: ReglagesIa) {
     }
 }
 
-/** Vitesse et hauteur de la voix, avec un essai. */
+/**
+ * La voix : naturelle (Supertonic, ~400 Mo une fois) ou celle d'Android en secours. Toucher
+ * une voix la choisit et la fait parler. Vitesse pour toutes ; hauteur pour celle d'Android.
+ */
 @Composable
 fun SectionVoix(reglages: ReglagesIa) {
     val context = LocalContext.current
     val colors = Ios.colors
+    val modele by ModeleVoix.etat.collectAsState()
+    var choix by remember { mutableStateOf(reglages.voix) }
     var vitesse by remember { mutableFloatStateOf(reglages.vitesseVoix) }
     var hauteur by remember { mutableFloatStateOf(reglages.hauteurVoix) }
+    var wifiSeulement by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { ModeleVoix.rafraichir(context) }
+    val naturellePrete = modele is ModeleVoix.Etat.Pret
+
     fun essayer() {
         val tts = TtsManager.shared(context)
         tts.applyVoice()
         tts.speak(phraseEssai(reglages))
     }
-    IosSection(header = "Voix", footer = "La voix elle-même se choisit dans les réglages Android › Synthèse vocale.") {
+
+    IosSection(
+        header = "Voix",
+        footer = if (naturellePrete) "Voix naturelles calculées sur le téléphone : gratuites, illimitées, hors ligne."
+        else "La voix naturelle (${ModeleVoix.TAILLE_ANNONCEE}, une fois) remplace la voix robotique d'Android. En attendant, Talos utilise celle d'Android.",
+        separatorInset = 60.dp
+    ) {
+        if (!naturellePrete) {
+            row {
+                when (val e = modele) {
+                    is ModeleVoix.Etat.EnCours -> Column {
+                        IosRow(
+                            title = if (e.enPause) "Voix naturelle : en attente du Wi-Fi" else "Voix naturelle : téléchargement…",
+                            subtitle = if (e.total > 0) "${(e.progression * 100).toInt()} %" else "Démarrage",
+                            icon = { IosIconTile(Symbols.Download, colors.pink) },
+                            trailing = { IosBarButton(text = "Annuler", onClick = { ModeleVoix.annuler(context) }, color = colors.red) }
+                        )
+                        Barre(e.progression, Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
+                    }
+                    is ModeleVoix.Etat.Erreur -> IosRow(
+                        title = e.message,
+                        titleColor = colors.red,
+                        icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
+                        trailing = { IosBarButton(text = "Réessayer", onClick = { ModeleVoix.telecharger(context, wifiSeulement) }) }
+                    )
+                    else -> IosRow(
+                        title = "Télécharger la voix naturelle",
+                        subtitle = ModeleVoix.TAILLE_ANNONCEE,
+                        icon = { IosIconTile(Symbols.Download, colors.pink) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = { ModeleVoix.telecharger(context, wifiSeulement) }
+                    )
+                }
+            }
+            if (modele !is ModeleVoix.Etat.EnCours) {
+                row {
+                    IosRow(
+                        title = "Wi-Fi seulement",
+                        icon = { IosIconTile(Symbols.Wifi, colors.blue) },
+                        accessory = IosAccessory.Switch(wifiSeulement) { wifiSeulement = it }
+                    )
+                }
+            }
+        } else {
+            VoixSupertonic.entries.forEach { voix ->
+                row {
+                    IosRow(
+                        title = voix.titre,
+                        subtitle = if (voix == VoixSupertonic.M5) "Par défaut" else null,
+                        icon = { IosIconTile(Symbols.RecordVoiceOverFilled, if (voix.homme) colors.indigo else colors.pink) },
+                        accessory = if (choix == voix.name) IosAccessory.Check else IosAccessory.None,
+                        onClick = {
+                            choix = voix.name
+                            reglages.voix = voix.name
+                            essayer()
+                        }
+                    )
+                }
+            }
+        }
+        row {
+            IosRow(
+                title = "Voix d'Android",
+                subtitle = "Robotique, mais toujours disponible",
+                icon = { IosIconTile(Symbols.GraphicEq, colors.gray) },
+                accessory = if (choix == ReglagesIa.VOIX_SYSTEME || !naturellePrete) IosAccessory.Check else IosAccessory.None,
+                onClick = {
+                    choix = ReglagesIa.VOIX_SYSTEME
+                    reglages.voix = ReglagesIa.VOIX_SYSTEME
+                    essayer()
+                }
+            )
+        }
         row {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Libelles("Vitesse", "Lente", "Rapide")
-                IosSlider(vitesse, { vitesse = it }, range = 0.6f..1.6f, onValueChangeFinished = { reglages.vitesseVoix = vitesse; essayer() })
-                Spacer(Modifier.height(14.dp))
-                Libelles("Hauteur", "Grave", "Aiguë")
-                IosSlider(hauteur, { hauteur = it }, range = 0.6f..1.4f, onValueChangeFinished = { reglages.hauteurVoix = hauteur; essayer() })
+                IosSlider(vitesse, { vitesse = it }, range = 0.7f..1.5f, onValueChangeFinished = { reglages.vitesseVoix = vitesse; essayer() })
+                if (choix == ReglagesIa.VOIX_SYSTEME || !naturellePrete) {
+                    Spacer(Modifier.height(14.dp))
+                    Libelles("Hauteur", "Grave", "Aiguë")
+                    IosSlider(hauteur, { hauteur = it }, range = 0.6f..1.4f, onValueChangeFinished = { reglages.hauteurVoix = hauteur; essayer() })
+                }
             }
         }
         row {
