@@ -97,3 +97,39 @@ fun rememberResumeCount(): Int {
     }
     return count
 }
+
+/**
+ * Talos comme assistant par défaut du téléphone : l'appui long sur le bouton power ouvre sa
+ * carte d'écoute ([com.nico.assistant.ui.assist.AssistActivity]), sans aucune écoute en
+ * arrière-plan. Android ne laisse pas une appli se nommer elle-même : on ouvre le bon écran.
+ */
+object DefaultAssistant {
+
+    fun isHeld(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = context.getSystemService(android.app.role.RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) {
+                return roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+            }
+        }
+        val current = Settings.Secure.getString(context.contentResolver, "assistant").orEmpty()
+        return current.startsWith(context.packageName + "/")
+    }
+
+    /** Écran « Applis par défaut » (où se trouve « Assistant numérique »). */
+    fun openSettings(context: Context) {
+        val candidates = listOf(
+            Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+            Intent(Settings.ACTION_VOICE_INPUT_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in candidates) {
+            try {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                return
+            } catch (error: ActivityNotFoundException) {
+                // Écran absent sur ce téléphone : on essaie le suivant.
+            }
+        }
+    }
+}

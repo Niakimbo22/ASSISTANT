@@ -77,6 +77,8 @@ fun AutomationListScreen(
     talosStatus: TalosStatus,
     talosEnabled: Boolean,
     wakeWord: String,
+    isDefaultAssistant: Boolean,
+    onMakeDefault: () -> Unit,
     listening: Boolean,
     voiceLevel: Float,
     onToggleTalos: (Boolean) -> Unit,
@@ -125,8 +127,10 @@ fun AutomationListScreen(
                 status = talosStatus,
                 enabled = talosEnabled,
                 wakeWord = wakeWord,
+                isDefaultAssistant = isDefaultAssistant,
                 onToggle = onToggleTalos,
-                onOpen = onOpenTalos
+                onOpen = onOpenTalos,
+                onMakeDefault = onMakeDefault
             )
             IosSectionGap(28.dp)
         }
@@ -203,44 +207,62 @@ fun AutomationListScreen(
     }
 }
 
-/** La carte d'en-tête : l'orbe, ce que fait Talos, et l'interrupteur d'écoute permanente. */
+/**
+ * La carte d'en-tête : Talos et comment l'appeler. D'abord le bouton power (Talos assistant
+ * par défaut, sans écoute en arrière-plan), puis, en option, l'écoute permanente du mot.
+ */
 @Composable
 private fun TalosCard(
     status: TalosStatus,
     enabled: Boolean,
     wakeWord: String,
+    isDefaultAssistant: Boolean,
     onToggle: (Boolean) -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    onMakeDefault: () -> Unit
 ) {
     val colors = Ios.colors
-    val (line, problem) = when (status) {
-        is TalosStatus.Listening -> "Dis « ${status.word} » à tout moment" to false
-        is TalosStatus.Awake -> "Je t'écoute…" to false
-        is TalosStatus.Problem -> status.problem.message to true
-        TalosStatus.Starting -> "Démarrage…" to false
-        TalosStatus.Off -> (if (enabled) "Touche pour relancer l'écoute" else "Écoute permanente coupée") to false
+    val listening = enabled && (status is TalosStatus.Listening || status is TalosStatus.Awake)
+    val line = when {
+        isDefaultAssistant && listening -> "Appui long sur le bouton power, ou dis « $wakeWord »"
+        isDefaultAssistant -> "Appui long sur le bouton power pour me parler"
+        listening -> "Dis « $wakeWord » pour me parler"
+        else -> "Touche le micro en bas pour me parler"
     }
-    IosSection {
+    val wakeLine = when (status) {
+        is TalosStatus.Problem -> status.problem.message
+        is TalosStatus.Listening, is TalosStatus.Awake -> "En écoute : « $wakeWord »"
+        TalosStatus.Starting -> "Démarrage…"
+        TalosStatus.Off -> if (enabled) "En pause, touche pour relancer" else "« $wakeWord » sans toucher le téléphone"
+    }
+    IosSection(separatorInset = 16.dp) {
         row {
             IosPressableRow(onClick = onOpen) {
-                TalosOrb(
-                    size = 52.dp,
-                    active = status is TalosStatus.Awake,
-                    idle = !enabled || status is TalosStatus.Off || problem
-                )
+                TalosOrb(size = 52.dp, active = status is TalosStatus.Awake, idle = !listening && !isDefaultAssistant)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(wakeWord, style = IosType.title3, color = colors.label)
-                    Text(
-                        line,
-                        style = IosType.subheadline,
-                        color = if (problem) colors.red else colors.secondaryLabel,
-                        maxLines = 3
-                    )
+                    Text("Talos", style = IosType.title3, color = colors.label)
+                    Text(line, style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 3)
                 }
-                Spacer(Modifier.width(10.dp))
-                IosSwitch(checked = enabled, onCheckedChange = onToggle)
+                Icon(Symbols.ChevronRight, null, tint = colors.tertiaryLabel, modifier = Modifier.size(20.dp))
             }
+        }
+        if (!isDefaultAssistant) {
+            row {
+                IosButtonRow(
+                    text = "Mettre Talos sur le bouton power",
+                    icon = Symbols.PowerSettings,
+                    onClick = onMakeDefault
+                )
+            }
+        }
+        row {
+            IosRow(
+                title = "Écoute permanente",
+                subtitle = wakeLine,
+                titleStyle = IosType.body,
+                accessory = IosAccessory.Switch(enabled, onToggle)
+            )
         }
     }
 }

@@ -105,7 +105,17 @@ fun SystemSettingsScreen(
         overlay = { IosToast(message = transferMessage) }
     ) {
         item(key = "talos") {
-            IosSection(separatorInset = 60.dp) {
+            val defaultAssistant = remember(resume) { DefaultAssistant.isHeld(context) }
+            IosSection(separatorInset = 60.dp, footer = "Appui long sur le bouton power : Talos s'ouvre par-dessus n'importe quelle appli, sans rien écouter en arrière-plan.") {
+                row {
+                    IosRow(
+                        title = "Bouton power",
+                        icon = { IosIconTile(Symbols.PowerSettings, colors.indigo) },
+                        value = if (defaultAssistant) "Talos" else "À régler",
+                        accessory = IosAccessory.Chevron,
+                        onClick = { DefaultAssistant.openSettings(context) }
+                    )
+                }
                 row {
                     IosRow(
                         title = "Écoute permanente",
