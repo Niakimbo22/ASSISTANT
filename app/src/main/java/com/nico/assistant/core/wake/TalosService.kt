@@ -302,9 +302,7 @@ class TalosService : Service(), MicArbiter.Holder {
         val status: StateFlow<TalosStatus> = _status.asStateFlow()
 
         /** Le mot à prononcer, tel qu'il s'affiche partout. */
-        fun wordLabel(context: Context): String =
-            Prefs(context).customWakeWord.takeIf { it.isNotBlank() && WakeEngine.customKeywordFile(context).exists() }
-                ?: "Jarvis"
+        fun wordLabel(context: Context): String = WakeWord.from(Prefs(context).wakeWord).label
 
         /**
          * Active l'écoute permanente. À appeler depuis une activité visible : Android

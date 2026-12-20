@@ -206,7 +206,6 @@ private fun AppRoot(
                 TalosService.stop(context)
                 talosEnabled = false
             }
-            prefs.picovoiceKey.isBlank() -> push(Screen.TALOS)
             !Permission.MICRO.isGranted(context) -> {
                 pendingTalosStart = true
                 permissionLauncher.launch(

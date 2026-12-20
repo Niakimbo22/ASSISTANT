@@ -42,18 +42,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_WAKE_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_WAKE_ENABLED, value).apply()
 
-    /** Clé d'accès Picovoice (gratuite, propre à l'utilisateur, jamais dans le dépôt). */
-    var picovoiceKey: String
-        get() = sp.getString(KEY_PICOVOICE, "").orEmpty()
-        set(value) = sp.edit().putString(KEY_PICOVOICE, value.trim()).apply()
-
-    /**
-     * Nom affiché du mot d'activation importé (« Talos »), ou vide : on utilise alors le
-     * mot intégré « Jarvis ». Le fichier lui-même vit dans `filesDir/wake/`.
-     */
-    var customWakeWord: String
-        get() = sp.getString(KEY_WAKE_WORD, "").orEmpty()
-        set(value) = sp.edit().putString(KEY_WAKE_WORD, value.trim()).apply()
+    /** Mot d'activation choisi : nom de l'énum `WakeWord` (HEY_JARVIS par défaut). */
+    var wakeWord: String
+        get() = sp.getString(KEY_WAKE_WORD, "HEY_JARVIS").orEmpty()
+        set(value) = sp.edit().putString(KEY_WAKE_WORD, value).apply()
 
     /** Sensibilité de la détection, 0 (strict) à 1 (laxiste). */
     var wakeSensitivity: Float
@@ -88,8 +80,7 @@ class Prefs(context: Context) {
         private const val KEY_FLOOR = "match_floor"
         private const val KEY_GAP = "match_gap"
         private const val KEY_WAKE_ENABLED = "wake_enabled"
-        private const val KEY_PICOVOICE = "picovoice_key"
-        private const val KEY_WAKE_WORD = "wake_word"
+        private const val KEY_WAKE_WORD = "wake_word_modele"
         private const val KEY_WAKE_SENSITIVITY = "wake_sensitivity"
         private const val KEY_WAKE_CHIME = "wake_chime"
         private const val KEY_SPEAK_REPLIES = "speak_replies"

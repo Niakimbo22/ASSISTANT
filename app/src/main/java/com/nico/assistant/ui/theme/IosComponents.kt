@@ -464,15 +464,18 @@ fun IosSlider(
             },
         contentAlignment = Alignment.CenterStart
     ) {
-        Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(colors.fill.copy(alpha = if (colors.isDark) 0.5f else 1f)))
-        Box(
-            Modifier
-                .padding(start = thumbSize / 2)
-                .fillMaxWidth(fraction * (1f - thumbPx / widthPx).coerceAtLeast(0f))
-                .height(4.dp)
-                .clip(CircleShape)
-                .background(colors.accent)
-        )
+        // Piste et partie active dessinées d'un trait : elles s'arrêtent au centre de la pastille.
+        val track = colors.fill.copy(alpha = if (colors.isDark) 0.55f else 1f)
+        val active = colors.accent
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(thumbSize)) {
+            val y = size.height / 2
+            val stroke = 4.dp.toPx()
+            val startX = thumbPx / 2
+            val endX = size.width - thumbPx / 2
+            val thumbX = startX + fraction * (endX - startX)
+            drawLine(track, androidx.compose.ui.geometry.Offset(startX, y), androidx.compose.ui.geometry.Offset(endX, y), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawLine(active, androidx.compose.ui.geometry.Offset(startX, y), androidx.compose.ui.geometry.Offset(thumbX, y), stroke, androidx.compose.ui.graphics.StrokeCap.Round)
+        }
         Box(
             Modifier
                 .offset { IntOffset((fraction * (widthPx - thumbPx)).roundToInt(), 0) }

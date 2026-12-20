@@ -23,6 +23,12 @@ android {
         targetSdk = 35
         versionCode = numeroBuild
         versionName = "2.$numeroBuild"
+
+        // ONNX Runtime embarque une bibliothèque native par architecture : seul l'ARM 64 bits
+        // (tous les téléphones récents) est gardé, l'APK reste léger.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     // Keystore versionné (comme NCOS) : chaque build est signé par la même clé, condition pour
@@ -56,6 +62,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // Bibliothèques natives compressées dans l'APK (ONNX Runtime pèse 36 Mo décompressé) :
+    // la mise à jour à télécharger reste raisonnable.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildFeatures {
         compose = true
     }
@@ -109,8 +123,8 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
 
-    // Mot d'activation (Talos)
-    implementation(libs.porcupine.android)
+    // Mot d'activation (Talos) : modèles openWakeWord exécutés par ONNX Runtime
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
