@@ -3,6 +3,9 @@ package com.nico.assistant.tts
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.tts.naturelle.VoixNaturelle
+import com.nico.assistant.tts.naturelle.VoixSupertonic
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -37,15 +40,48 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
     }
 
-    /** Prononce [text] ; si le moteur n'est pas prêt, le message est mis en file. */
+    /**
+     * Prononce [text] avec la voix naturelle si elle est téléchargée et choisie, sinon avec la
+     * synthèse d'Android (mise en file si le moteur n'est pas encore prêt).
+     */
     fun speak(text: String) {
         if (text.isBlank()) return
+        val naturelle = voixNaturelle()
+        if (naturelle != null) {
+            if (ready) tts.stop()
+            VoixNaturelle.dire(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix) { speakSystem(text) }
+        } else {
+            speakSystem(text)
+        }
+    }
+
+    /** La synthèse d'Android, toujours disponible : voix de secours. */
+    fun speakSystem(text: String) {
+        if (text.isBlank()) return
+        VoixNaturelle.arreter()
         if (ready) speakNow(text) else pending.add(text)
+    }
+
+    /** La voix naturelle à utiliser, ou `null` pour la synthèse d'Android. */
+    private fun voixNaturelle(): VoixSupertonic? {
+        val choix = ReglagesIa(appContext).voix
+        if (choix == ReglagesIa.VOIX_SYSTEME || !VoixNaturelle.estDisponible(appContext)) return null
+        return runCatching { VoixSupertonic.valueOf(choix) }.getOrDefault(VoixSupertonic.M5)
+    }
+
+    /** Charge la voix naturelle pendant que l'utilisateur parle : la réponse part plus vite. */
+    fun warmUp() {
+        voixNaturelle()?.let { VoixNaturelle.prechauffer(appContext, it) }
+    }
+
+    fun stop() {
+        VoixNaturelle.arreter()
+        if (ready) tts.stop()
     }
 
     /** Vitesse et hauteur réglées pour Talos (Réglages › Intelligence › Voix). */
     fun applyVoice() {
-        val reglages = com.nico.assistant.ia.ReglagesIa(appContext)
+        val reglages = ReglagesIa(appContext)
         tts.setSpeechRate(reglages.vitesseVoix)
         tts.setPitch(reglages.hauteurVoix)
     }
@@ -61,13 +97,13 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     /** Vrai tant qu'une phrase est en cours de lecture ou en attente d'initialisation. */
     val isSpeaking: Boolean
-        get() = pending.isNotEmpty() || (ready && tts.isSpeaking)
+        get() = VoixNaturelle.parle || pending.isNotEmpty() || (ready && tts.isSpeaking)
 
     /**
      * Attend la fin de la phrase en cours (au plus [timeoutMs]) : avant de rouvrir le micro,
      * sinon l'assistant s'entend lui-même.
      */
-    suspend fun awaitSilence(timeoutMs: Long = 8_000) {
+    suspend fun awaitSilence(timeoutMs: Long = 20_000) {
         // Le moteur met un instant à commencer : on lui laisse le temps de démarrer.
         delay(250)
         val start = System.currentTimeMillis()

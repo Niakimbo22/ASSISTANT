@@ -61,6 +61,8 @@ object AssistantSession {
     fun listen(context: Context, fromWakeWord: Boolean = false) {
         init(context)
         job?.cancel()
+        // La voix naturelle se charge pendant qu'on parle : la réponse partira sans attente.
+        TtsManager.shared(appContext).warmUp()
         job = scope.launch {
             MicArbiter.borrow()
             try {

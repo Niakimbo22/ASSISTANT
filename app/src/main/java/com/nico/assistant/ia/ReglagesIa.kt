@@ -100,9 +100,17 @@ class ReglagesIa(context: Context) {
         get() = sp.getBoolean(K_MEMOIRE, true)
         set(value) = sp.edit().putBoolean(K_MEMOIRE, value).apply()
 
+    /**
+     * Voix de Talos : une voix naturelle Supertonic (`M5`…`F5`), ou [VOIX_SYSTEME] pour la
+     * synthèse d'Android. La voix naturelle n'est utilisée qu'une fois téléchargée.
+     */
+    var voix: String
+        get() = sp.getString(K_VOIX, "M5").orEmpty()
+        set(value) = sp.edit().putString(K_VOIX, value).apply()
+
     /** Vitesse de la voix, 0.5 (lente) à 1.8 (rapide). */
     var vitesseVoix: Float
-        get() = sp.getFloat(K_VITESSE, 1.05f)
+        get() = sp.getFloat(K_VITESSE, 1.0f)
         set(value) = sp.edit().putFloat(K_VITESSE, value.coerceIn(0.5f, 1.8f)).apply()
 
     /** Hauteur de la voix, 0.6 (grave) à 1.5 (aiguë). */
@@ -122,6 +130,8 @@ class ReglagesIa(context: Context) {
 
     companion object {
         const val FICHIER = "talos_ia"
+        const val VOIX_SYSTEME = "SYSTEME"
+        private const val K_VOIX = "voix"
         private const val K_CERVEAU = "cerveau"
         private const val K_CLE = "cle_gemini"
         private const val K_MODE = "mode_gemini"

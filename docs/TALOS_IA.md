@@ -48,3 +48,10 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 
 - La clé Gemini est dans `talos_ia.xml`, un fichier exclu de la sauvegarde Google. La mémoire est dans `talos_memoire.xml`.
 - En gratuit, Google peut utiliser les échanges faits avec Gemini : l'accueil le dit.
+
+## Voix naturelle
+
+- **Supertonic 3** (Supertone, licence OpenRAIL-M) tourne sur le téléphone avec ONNX Runtime, déjà présent dans l'app. Environ 400 Mo à télécharger une fois, en Wi-Fi par défaut. Le téléchargement démarre tout seul à l'ouverture de l'accueil. La version des fichiers est figée.
+- **10 voix** (M1 à M5, F1 à F5) ; M5 est la voix par défaut, choisie par Nico. La voix d'Android sert de secours tant que la voix naturelle n'est pas prête, ou en cas d'erreur.
+- **Lecture** : le texte est découpé en phrases. La première se joue pendant que les suivantes se calculent (8 étapes, 44,1 kHz). Le modèle se charge dès que l'écoute commence, et il est libéré après 10 minutes sans parler.
+- L'accueil ne parle plus avec la voix robotique : Talos ne se présente que si sa voix naturelle est déjà là.
