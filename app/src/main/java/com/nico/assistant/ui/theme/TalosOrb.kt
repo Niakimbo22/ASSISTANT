@@ -36,7 +36,7 @@ object OrbColors {
  *
  * @param active `true` quand Talos écoute : l'orbe tourne plus vite et grossit.
  * @param level niveau sonore (RMS du STT, -2 à 10 environ) : l'orbe respire avec la voix.
- * @param idle `true` quand l'écoute permanente est coupée : orbe gris, immobile.
+ * @param idle `true` quand l'écoute permanente est coupée : orbe adouci, mais toujours en couleur.
  */
 @Composable
 fun TalosOrb(
@@ -61,7 +61,9 @@ fun TalosOrb(
     )
     val voice by animateFloatAsState(((level + 2f) / 12f).coerceIn(0f, 1f), IosMotion.snappy(), label = "voix")
     val scale by animateFloatAsState(if (active) 1f + voice * 0.12f else 0.94f + 0.03f * sin(breath * 2 * PI).toFloat(), IosMotion.bouncy(), label = "échelle")
-    val saturation by animateFloatAsState(if (idle) 0f else 1f, label = "couleur")
+    // Au repos, l'orbe garde ses couleurs, simplement adoucies : jamais une boule grise.
+    val saturation by animateFloatAsState(if (idle) 0.75f else 1f, label = "couleur")
+    val glow by animateFloatAsState(if (idle) 0.8f else 1f, label = "éclat")
 
     Canvas(modifier.size(size)) {
         val radius = this.size.minDimension / 2f * scale
@@ -91,7 +93,7 @@ fun TalosOrb(
                     center.y + (sin(angle * 1.3) * orbit).toFloat()
                 )
                 drawCircle(
-                    Brush.radialGradient(listOf(mix(color, saturation).copy(alpha = 0.95f), Color.Transparent), center = c, radius = radius * 0.95f),
+                    Brush.radialGradient(listOf(mix(color, saturation).copy(alpha = 0.95f * glow), Color.Transparent), center = c, radius = radius * 0.95f),
                     radius = radius * 0.95f,
                     center = c,
                     blendMode = BlendMode.Screen
@@ -99,7 +101,7 @@ fun TalosOrb(
             }
             // Cœur lumineux et reflet.
             drawCircle(
-                Brush.radialGradient(listOf(Color.White.copy(alpha = 0.55f + 0.3f * voice), Color.Transparent), center = center, radius = radius * 0.55f),
+                Brush.radialGradient(listOf(Color.White.copy(alpha = (0.55f + 0.3f * voice) * glow), Color.Transparent), center = center, radius = radius * 0.55f),
                 radius = radius * 0.55f,
                 center = center,
                 blendMode = BlendMode.Screen

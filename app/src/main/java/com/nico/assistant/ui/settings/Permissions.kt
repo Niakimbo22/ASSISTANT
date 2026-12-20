@@ -76,7 +76,7 @@ enum class Permission(val title: String, val why: String) {
     }
 }
 
-/** Ouvre une page web (clé Picovoice…). */
+/** Ouvre une page web dans le navigateur. */
 fun openUrl(context: Context, url: String) {
     runCatching {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

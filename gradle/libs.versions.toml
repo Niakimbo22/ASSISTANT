@@ -15,8 +15,8 @@ androidxTestCore = "1.6.1"
 shizuku = "13.1.5"
 # 1.2.2 : dernière version alignée sur Compose 1.7 (la 2.x exige Compose 1.12 et Kotlin 2.4)
 haze = "1.2.2"
-# Détection du mot d'activation, 100 % sur l'appareil (clé gratuite par utilisateur)
-porcupine = "4.0.2"
+# Détection du mot d'activation (modèles openWakeWord), 100 % sur l'appareil
+onnxruntime = "1.32.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -46,8 +46,8 @@ shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref
 # Verre dépoli (liquid glass) : flou d'arrière-plan des barres flottantes
 haze = { group = "dev.chrisbanes.haze", name = "haze", version.ref = "haze" }
 
-# Mot d'activation « Talos »
-porcupine-android = { group = "ai.picovoice", name = "porcupine-android", version.ref = "porcupine" }
+# Mot d'activation « Talos » (openWakeWord, exécuté par ONNX Runtime)
+onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 
 # Tests unitaires JVM
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }

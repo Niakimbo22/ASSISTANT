@@ -197,7 +197,7 @@ class AssistantPipeline(
                 ),
                 repository = repository,
                 speaker = speaker,
-                wakeWords = { listOf(com.nico.assistant.core.wake.TalosService.wordLabel(context), "talos", "jarvis") }
+                wakeWords = { listOf(com.nico.assistant.core.wake.TalosService.wordLabel(context), "hey jarvis", "talos", "jarvis") }
             )
         }
     }

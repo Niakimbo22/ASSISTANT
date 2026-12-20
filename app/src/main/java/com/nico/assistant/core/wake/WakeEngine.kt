@@ -1,43 +1,21 @@
 package com.nico.assistant.core.wake
 
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.annotation.SuppressLint
 import android.content.Context
-import android.net.Uri
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Process
 import android.util.Log
-import ai.picovoice.porcupine.Porcupine
-import ai.picovoice.porcupine.PorcupineActivationException
-import ai.picovoice.porcupine.PorcupineActivationLimitException
-import ai.picovoice.porcupine.PorcupineActivationRefusedException
-import ai.picovoice.porcupine.PorcupineActivationThrottledException
-import ai.picovoice.porcupine.PorcupineException
-import ai.picovoice.porcupine.PorcupineInvalidArgumentException
-import ai.picovoice.porcupine.PorcupineKeyException
-import ai.picovoice.porcupine.PorcupineManager
 import com.nico.assistant.prefs.Prefs
-import java.io.File
+import java.nio.FloatBuffer
 
 /** Ce qui empêche la détection de tourner, dit simplement. */
 sealed interface WakeProblem {
     val message: String
-
-    data object MissingKey : WakeProblem {
-        override val message = "Ajoute ta clé Picovoice pour activer l'écoute."
-    }
-
-    data object InvalidKey : WakeProblem {
-        override val message = "Ta clé Picovoice est refusée. Vérifie-la sur console.picovoice.ai."
-    }
-
-    data object LimitReached : WakeProblem {
-        override val message = "Ta clé Picovoice a atteint sa limite d'appareils ou d'usage."
-    }
-
-    data object Offline : WakeProblem {
-        override val message = "Picovoice doit vérifier ta clé une première fois : connecte-toi à Internet."
-    }
-
-    data object BadKeywordFile : WakeProblem {
-        override val message = "Le fichier du mot d'activation est illisible. Régénère-le pour Android, en français."
-    }
 
     data object MicUnavailable : WakeProblem {
         override val message = "Le micro est indisponible (autorisation refusée, ou une autre appli l'utilise)."
@@ -46,148 +24,251 @@ sealed interface WakeProblem {
     data class Other(override val message: String) : WakeProblem
 }
 
+/** Les mots d'activation livrés avec l'app (modèles openWakeWord dans les assets). */
+enum class WakeWord(val label: String, val asset: String, val hint: String) {
+    HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Le plus fiable, prononcé à l'anglaise"),
+
+    /** Modèle maison, encore en apprentissage : il sera remplacé par mise à jour. */
+    TALOS("Talos", "talos.onnx", "Rate parfois le mot, se réveille parfois pour rien");
+
+    companion object {
+        fun from(name: String?): WakeWord = entries.firstOrNull { it.name == name } ?: HEY_JARVIS
+    }
+}
+
 /**
- * Détection du mot d'activation par Porcupine (Picovoice), 100 % sur le téléphone : l'audio
- * ne quitte jamais l'appareil, seule la clé est vérifiée en ligne de temps en temps.
+ * Détection du mot d'activation avec openWakeWord, 100 % sur le téléphone, sans compte ni
+ * clé : l'audio ne quitte jamais l'appareil.
  *
- * Deux sources de mot :
- * - un fichier `.ppn` importé (« Talos », créé sur console.picovoice.ai, plateforme Android,
- *   langue française) : il faut alors le modèle de langue française, embarqué dans les
- *   assets ;
- * - à défaut, le mot intégré « Jarvis », en anglais.
+ * Toutes les 80 ms (1 280 échantillons à 16 kHz), trois petits modèles ONNX s'enchaînent
+ * ([WakePipeline]). Coût : quelques millisecondes de calcul par bloc, sur un seul cœur.
  */
 class WakeEngine(private val context: Context) {
 
     @Volatile
-    private var manager: PorcupineManager? = null
+    private var thread: Thread? = null
 
-    val isRunning: Boolean get() = manager != null
+    @Volatile
+    private var running = false
+
+    val isRunning: Boolean get() = running
 
     /**
-     * Démarre la détection (appel bloquant : la clé peut être vérifiée en ligne, à faire hors du
-     * fil principal). [onWake] est appelé sur le thread audio : à rebasculer soi-même.
+     * Démarre la détection (appel bloquant le temps de charger les modèles : à faire hors du
+     * fil principal). [onWake] est appelé sur le fil audio : à rebasculer soi-même.
      * Renvoie le problème rencontré, ou `null` si tout tourne.
      */
     @Synchronized
     fun start(onWake: () -> Unit, onError: (WakeProblem) -> Unit): WakeProblem? {
         stop()
         val prefs = Prefs(context)
-        val key = prefs.picovoiceKey
-        if (key.isBlank()) return WakeProblem.MissingKey
+        val word = WakeWord.from(prefs.wakeWord)
+        val threshold = thresholdFor(prefs.wakeSensitivity)
 
-        val keywordFile = customKeywordFile(context).takeIf { it.exists() && prefs.customWakeWord.isNotBlank() }
-        val sensitivity = prefs.wakeSensitivity
-        val errorCallback = { error: PorcupineException ->
-            Log.w(TAG, "Erreur pendant la détection", error)
-            onError(problemOf(error))
+        val pipeline = try {
+            WakePipeline.load(context, word)
+        } catch (error: Exception) {
+            Log.w(TAG, "Chargement des modèles impossible", error)
+            return WakeProblem.Other("Le modèle du mot d'activation est illisible.")
         }
 
-        // Le fichier importé porte sa langue ; on essaie le français, puis l'anglais.
-        val attempts: List<PorcupineManager.Builder.() -> Unit> = if (keywordFile != null) {
-            listOf(
-                { setKeywordPath(keywordFile.absolutePath); setModelPath(frenchModel(context).absolutePath) },
-                { setKeywordPath(keywordFile.absolutePath) }
-            )
-        } else {
-            listOf({ setKeyword(Porcupine.BuiltInKeyword.JARVIS) })
+        val record = try {
+            openMic()
+        } catch (error: SecurityException) {
+            null
+        }
+        if (record == null) {
+            pipeline.close()
+            return WakeProblem.MicUnavailable
         }
 
-        var lastProblem: WakeProblem = WakeProblem.Other("Détection impossible")
-        for (configure in attempts) {
+        running = true
+        val worker = Thread({
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            val chunk = ShortArray(WakePipeline.CHUNK)
+            var refractoryUntil = 0L
             try {
-                val built = PorcupineManager.Builder()
-                    .setAccessKey(key)
-                    .setSensitivity(sensitivity)
-                    .setErrorCallback(errorCallback)
-                    .apply(configure)
-                    .build(context) { onWake() }
-                built.start()
-                manager = built
-                Log.i(TAG, "Détection active (${if (keywordFile != null) "mot importé" else "Jarvis"}, sensibilité $sensitivity)")
-                return null
-            } catch (error: PorcupineInvalidArgumentException) {
-                // Langue du fichier ≠ langue du modèle : on passe à la tentative suivante.
-                Log.i(TAG, "Combinaison mot/modèle refusée : ${error.message}")
-                lastProblem = if (keywordFile != null) WakeProblem.BadKeywordFile else problemOf(error)
-            } catch (error: PorcupineException) {
-                Log.w(TAG, "Démarrage impossible", error)
-                return problemOf(error)
-            } catch (error: SecurityException) {
-                return WakeProblem.MicUnavailable
+                record.startRecording()
+                if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    onError(WakeProblem.MicUnavailable)
+                    return@Thread
+                }
+                while (running) {
+                    var filled = 0
+                    while (filled < chunk.size && running) {
+                        val n = record.read(chunk, filled, chunk.size - filled)
+                        if (n < 0) {
+                            if (running) onError(WakeProblem.MicUnavailable)
+                            return@Thread
+                        }
+                        filled += n
+                    }
+                    if (!running) break
+                    val score = pipeline.push(chunk)
+                    val now = System.currentTimeMillis()
+                    if (score >= threshold && now >= refractoryUntil) {
+                        // Une seule détection par mot prononcé.
+                        refractoryUntil = now + REFRACTORY_MS
+                        Log.i(TAG, "Mot détecté (score ${"%.2f".format(score)})")
+                        onWake()
+                    }
+                }
+            } catch (error: Exception) {
+                Log.w(TAG, "Erreur pendant la détection", error)
+                if (running) onError(WakeProblem.Other("La détection s'est arrêtée."))
+            } finally {
+                runCatching { record.stop() }
+                record.release()
+                pipeline.close()
             }
-        }
-        return lastProblem
+        }, "talos-ecoute")
+        thread = worker
+        worker.start()
+        Log.i(TAG, "Détection active (${word.label}, seuil $threshold)")
+        return null
     }
 
     @Synchronized
     fun stop() {
-        val current = manager ?: return
-        manager = null
-        runCatching { current.stop() }
-        runCatching { current.delete() }
+        running = false
+        val current = thread ?: return
+        thread = null
+        // Le fil sort de sa boucle au bloc suivant (80 ms au plus) et libère le micro.
+        runCatching { current.join(500) }
     }
 
-    private fun problemOf(error: PorcupineException): WakeProblem = when (error) {
-        is PorcupineActivationLimitException -> WakeProblem.LimitReached
-        is PorcupineActivationRefusedException, is PorcupineKeyException -> WakeProblem.InvalidKey
-        is PorcupineActivationThrottledException -> WakeProblem.LimitReached
-        is PorcupineActivationException -> WakeProblem.Offline
-        is PorcupineInvalidArgumentException ->
-            if ((error.message ?: "").contains("access", ignoreCase = true)) WakeProblem.InvalidKey
-            else WakeProblem.BadKeywordFile
-        else -> {
-            val message = error.message.orEmpty()
-            if (message.contains("audio", ignoreCase = true) || message.contains("record", ignoreCase = true)) {
-                WakeProblem.MicUnavailable
-            } else {
-                WakeProblem.Other(message.ifBlank { "Détection impossible" })
-            }
+    @SuppressLint("MissingPermission") // Vérifiée par l'appelant ; une SecurityException est gérée.
+    private fun openMic(): AudioRecord? {
+        val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        if (min <= 0) return null
+        val record = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(min, WakePipeline.CHUNK * 2 * 4)
+        )
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            return null
         }
+        return record
     }
 
     companion object {
         private const val TAG = "NICO_WAKE"
-        private const val FRENCH_MODEL_ASSET = "porcupine_params_fr.pv"
+        const val SAMPLE_RATE = 16_000
+        private const val REFRACTORY_MS = 2_000L
 
-        /** Le fichier `.ppn` importé par l'utilisateur. */
-        fun customKeywordFile(context: Context): File = File(context.filesDir, "wake/mot.ppn")
+        /** Sensibilité (0,1 strict → 0,95 laxiste) → seuil de score du modèle. */
+        fun thresholdFor(sensitivity: Float): Float =
+            (0.85f - 0.7f * sensitivity.coerceIn(0.1f, 0.95f)).coerceIn(0.15f, 0.8f)
+    }
+}
 
-        /**
-         * Copie un `.ppn` choisi dans les fichiers du téléphone. Renvoie `false` si ce n'est
-         * visiblement pas un mot d'activation (vide, ou bien trop gros).
-         */
-        fun importKeyword(context: Context, uri: Uri): Boolean {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
-            if (bytes.size < 512 || bytes.size > 512 * 1024) return false
-            val target = customKeywordFile(context)
-            target.parentFile?.mkdirs()
-            target.writeBytes(bytes)
-            return true
-        }
+/**
+ * Les trois modèles openWakeWord et leurs tampons, à l'identique de la version Python de
+ * référence. Séparé du micro pour être testable : on lui donne des blocs de 1 280
+ * échantillons, il rend un score entre 0 et 1.
+ *
+ * 1. Spectrogramme mel du bloc (+ 480 échantillons de recouvrement), transformé par
+ *    `x / 10 + 2`.
+ * 2. Embedding (96 valeurs) des 76 dernières trames mel.
+ * 3. Score du mot sur les 16 derniers embeddings (≈ 1,3 s de son).
+ */
+class WakePipeline private constructor(
+    private val env: OrtEnvironment,
+    private val mel: OrtSession,
+    private val embedding: OrtSession,
+    private val classifier: OrtSession
+) : AutoCloseable {
 
-        fun removeKeyword(context: Context) {
-            customKeywordFile(context).delete()
-        }
+    /** Derniers échantillons bruts : le bloc courant et son recouvrement. */
+    private val raw = ShortArray(CHUNK + OVERLAP)
 
-        /** Nom proposé à partir du nom de fichier (« Talos_fr_android_v4_0_0.ppn » → « Talos »). */
-        fun suggestedName(fileName: String?): String {
-            val base = fileName.orEmpty().substringAfterLast('/').substringBefore('.')
-            val word = base.substringBefore("_fr_").substringBefore("_en_").substringBefore("_android")
-            return word.replace('_', ' ').replace('-', ' ').trim()
-                .replaceFirstChar { it.uppercase() }
-                .ifBlank { "Talos" }
-        }
+    /** Trames mel (32 valeurs), les plus récentes en fin. */
+    private val melFrames = ArrayDeque<FloatArray>()
 
-        /** Le modèle de langue française, extrait des assets une fois pour toutes. */
-        private fun frenchModel(context: Context): File {
-            val target = File(context.filesDir, "wake/$FRENCH_MODEL_ASSET")
-            if (!target.exists()) {
-                target.parentFile?.mkdirs()
-                context.assets.open(FRENCH_MODEL_ASSET).use { input ->
-                    target.outputStream().use { input.copyTo(it) }
+    /** Embeddings (96 valeurs), les plus récents en fin. */
+    private val features = ArrayDeque<FloatArray>()
+
+    init {
+        repeat(MEL_WINDOW) { melFrames.addLast(FloatArray(MEL_BINS) { 1f }) }
+        repeat(FEATURE_WINDOW) { features.addLast(FloatArray(EMBEDDING_SIZE)) }
+    }
+
+    /** Ajoute 1 280 échantillons et renvoie le score du mot d'activation. */
+    fun push(chunk: ShortArray): Float {
+        require(chunk.size == CHUNK)
+        System.arraycopy(raw, CHUNK, raw, 0, OVERLAP)
+        System.arraycopy(chunk, 0, raw, OVERLAP, CHUNK)
+
+        // 1. Spectrogramme mel.
+        val audio = FloatArray(raw.size) { raw[it].toFloat() }
+        OnnxTensor.createTensor(env, FloatBuffer.wrap(audio), longArrayOf(1, raw.size.toLong())).use { input ->
+            mel.run(mapOf(mel.inputNames.first() to input)).use { out ->
+                val values = (out[0] as OnnxTensor).floatBuffer
+                val frames = values.remaining() / MEL_BINS
+                repeat(frames) {
+                    melFrames.addLast(FloatArray(MEL_BINS) { values.get() / 10f + 2f })
                 }
             }
-            return target
+        }
+        while (melFrames.size > MEL_WINDOW) melFrames.removeFirst()
+
+        // 2. Embedding des 76 dernières trames.
+        val window = FloatArray(MEL_WINDOW * MEL_BINS)
+        melFrames.forEachIndexed { i, frame -> System.arraycopy(frame, 0, window, i * MEL_BINS, MEL_BINS) }
+        OnnxTensor.createTensor(
+            env, FloatBuffer.wrap(window), longArrayOf(1, MEL_WINDOW.toLong(), MEL_BINS.toLong(), 1)
+        ).use { input ->
+            embedding.run(mapOf(embedding.inputNames.first() to input)).use { out ->
+                val values = (out[0] as OnnxTensor).floatBuffer
+                features.addLast(FloatArray(EMBEDDING_SIZE) { values.get() })
+            }
+        }
+        while (features.size > FEATURE_WINDOW) features.removeFirst()
+
+        // 3. Score sur les 16 derniers embeddings.
+        val stacked = FloatArray(FEATURE_WINDOW * EMBEDDING_SIZE)
+        features.forEachIndexed { i, f -> System.arraycopy(f, 0, stacked, i * EMBEDDING_SIZE, EMBEDDING_SIZE) }
+        return OnnxTensor.createTensor(
+            env, FloatBuffer.wrap(stacked), longArrayOf(1, FEATURE_WINDOW.toLong(), EMBEDDING_SIZE.toLong())
+        ).use { input ->
+            classifier.run(mapOf(classifier.inputNames.first() to input)).use { out ->
+                (out[0] as OnnxTensor).floatBuffer.get()
+            }
+        }
+    }
+
+    override fun close() {
+        runCatching { classifier.close() }
+        runCatching { embedding.close() }
+        runCatching { mel.close() }
+    }
+
+    companion object {
+        /** 80 ms à 16 kHz. */
+        const val CHUNK = 1280
+
+        /** Recouvrement de 3 trames (3 × 160 échantillons), comme la référence Python. */
+        private const val OVERLAP = 480
+        private const val MEL_BINS = 32
+        private const val MEL_WINDOW = 76
+        private const val EMBEDDING_SIZE = 96
+        private const val FEATURE_WINDOW = 16
+
+        fun load(context: Context, word: WakeWord): WakePipeline {
+            val env = OrtEnvironment.getEnvironment()
+            fun session(asset: String): OrtSession {
+                val bytes = context.assets.open("wake/$asset").use { it.readBytes() }
+                val options = OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(1)
+                    setInterOpNumThreads(1)
+                }
+                return env.createSession(bytes, options)
+            }
+            return WakePipeline(env, session("melspectrogram.onnx"), session("embedding_model.onnx"), session(word.asset))
         }
     }
 }

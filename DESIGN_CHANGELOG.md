@@ -11,9 +11,11 @@ Branche `claude/talos-refonte-ios`. Remplace la refonte « liquid glass » décr
   éditeur en trois blocs (nom, phrases, actions) avec « Options avancées » fermées par défaut,
   sélecteur d'actions par catégories, réglages, écran d'écoute permanente, historique.
   Les mots variables (`{heure}`) s'affichent comme des mots, jamais avec des accolades.
-- **Talos** (`core/wake/`) : écoute permanente du mot d'activation par Porcupine (Picovoice),
-  dans un service au premier plan ; clé gratuite et fichier `.ppn` importés depuis l'app ;
-  « Jarvis » intégré en attendant. Une seule session d'écoute pour l'app et le service
+- **Talos** (`core/wake/`) : écoute permanente du mot d'activation par openWakeWord (modèles
+  ONNX exécutés sur le téléphone, sans compte ni clé), dans un service au premier plan. Deux
+  mots livrés : « Talos » (modèle entraîné pour l'app, voir `docs/licenses/OPENWAKEWORD.md`)
+  et « Hey Jarvis ». Porcupine a été abandonné : Picovoice n'ouvre plus de compte sans adresse
+  d'entreprise. Une seule session d'écoute pour l'app et le service
   (`core/session/AssistantSession`), le micro passant de l'un à l'autre (`MicArbiter`).
 - **Nouvelles actions** : capture d'écran, gestes système, toucher un texte, écrire du texte.
 - **Mise à jour intégrée** (`maj/`, même système que les apps NCOS) : keystore versionné,
