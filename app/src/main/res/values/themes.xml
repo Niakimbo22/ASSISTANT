@@ -8,4 +8,13 @@
         <item name="android:navigationBarColor">@color/nothing_black</item>
         <item name="android:statusBarColor">@color/nothing_black</item>
     </style>
+
+    <!-- Vue d'assistant : fenêtre transparente, la carte d'écoute flotte sur l'appli en cours. -->
+    <style name="Theme.NicoAssistant.Assist" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Translucent</item>
+    </style>
 </resources>

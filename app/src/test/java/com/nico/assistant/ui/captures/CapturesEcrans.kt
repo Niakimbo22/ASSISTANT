@@ -86,7 +86,9 @@ class CapturesEcrans {
             viewModel = AutomationListViewModel(app),
             talosStatus = TalosStatus.Off,
             talosEnabled = false,
-            wakeWord = "Talos",
+            wakeWord = "Hey Jarvis",
+            isDefaultAssistant = false,
+            onMakeDefault = {},
             listening = false,
             voiceLevel = 0f,
             onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}
@@ -101,7 +103,9 @@ class CapturesEcrans {
                 viewModel = AutomationListViewModel(app),
                 talosStatus = TalosStatus.Listening("Talos"),
                 talosEnabled = true,
-                wakeWord = "Talos",
+                wakeWord = "Hey Jarvis",
+            isDefaultAssistant = false,
+            onMakeDefault = {},
                 listening = false,
                 voiceLevel = 0f,
                 onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}
@@ -117,7 +121,9 @@ class CapturesEcrans {
                 viewModel = AutomationListViewModel(app),
                 talosStatus = TalosStatus.Listening("Talos"),
                 talosEnabled = true,
-                wakeWord = "Talos",
+                wakeWord = "Hey Jarvis",
+            isDefaultAssistant = false,
+            onMakeDefault = {},
                 listening = false,
                 voiceLevel = 0f,
                 onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}

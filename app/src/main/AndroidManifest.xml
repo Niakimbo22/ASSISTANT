@@ -96,6 +96,25 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Talos assistant par défaut : appui long sur le bouton power (ou bouton de casque),
+             la carte d'écoute s'ouvre par-dessus l'appli en cours. -->
+        <activity
+            android:name=".ui.assist.AssistActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="com.nico.assistant.assist"
+            android:theme="@style/Theme.NicoAssistant.Assist">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Talos : détection du mot d'activation, appli fermée et écran éteint. -->
         <service
             android:name=".core.wake.TalosService"

@@ -128,6 +128,8 @@ fun BoxScope.ListeningIsland(
                 .shadow(24.dp, shape)
                 .clip(shape)
                 .background(if (colors.isDark) Color(0xF2241A33) else Color(0xF7FFFFFF))
+                // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
+                .clickable(interactionSource = null, indication = null) {}
                 .semantics { liveRegion = LiveRegionMode.Polite }
         ) { current ->
             Column(Modifier.padding(18.dp)) {

@@ -66,7 +66,6 @@ class TalosService : Service(), MicArbiter.Holder {
     private lateinit var engine: WakeEngine
     private var resumeJob: Job? = null
     private var stateJob: Job? = null
-    private var lineJob: Job? = null
     private var paused = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -99,7 +98,7 @@ class TalosService : Service(), MicArbiter.Holder {
 
     /** Passe au premier plan avec le type « micro ». Faux si Android le refuse. */
     private fun goForeground(): Boolean {
-        val notification = buildNotification(statusText())
+        val notification = buildNotification(problemText())
         return try {
             ServiceCompat.startForeground(
                 this,
@@ -181,7 +180,7 @@ class TalosService : Service(), MicArbiter.Holder {
         }
     }
 
-    /** Le texte de la notification suit ce que fait l'assistant. */
+    /** Suit la session pour savoir quand Talos se rendort (la notification, elle, ne bouge pas). */
     private fun observeSession() {
         if (stateJob?.isActive == true) return
         stateJob = scope.launch {
@@ -192,65 +191,43 @@ class TalosService : Service(), MicArbiter.Holder {
                 if (!awake && _status.value is TalosStatus.Awake) {
                     _status.value = TalosStatus.Listening(wordLabel(this@TalosService))
                 }
-                refreshNotification(sessionLine(state))
-                // Le dernier résultat reste quelques secondes dans la notification, puis s'efface.
-                lineJob?.cancel()
-                if (!awake && state !is AssistantState.Idle) {
-                    lineJob = scope.launch {
-                        delay(RESULT_LINE_MS)
-                        refreshNotification()
-                    }
-                }
             }
         }
     }
 
-    private fun sessionLine(state: AssistantState): String? = when (state) {
-        is AssistantState.Listening -> state.partial.ifBlank { "Je t'écoute…" }
-        is AssistantState.Thinking -> "« ${state.heard} »"
-        is AssistantState.Running -> state.name
-        is AssistantState.Choosing -> "Tu voulais dire " + state.choices.joinToString(" ou ") { it.automation.name } + " ?"
-        is AssistantState.Done -> if (state.report.success) "${state.report.automation.name} : fait" else state.report.feedbackText()
-        is AssistantState.NotUnderstood -> "Pas compris « ${state.heard} »"
-        is AssistantState.Failed -> state.message
-        AssistantState.Idle -> null
-    }
+    /** Seul un problème mérite du texte dans la notification ; sinon elle reste muette. */
+    private fun problemText(): String? = (_status.value as? TalosStatus.Problem)?.problem?.message
 
-    private fun statusText(): String = when (val status = _status.value) {
-        is TalosStatus.Problem -> status.problem.message
-        is TalosStatus.Listening -> "Dis « ${status.word} » pour me parler"
-        is TalosStatus.Awake -> "Je t'écoute…"
-        TalosStatus.Starting, TalosStatus.Off -> "Démarrage de l'écoute…"
-    }
-
-    private fun refreshNotification(sessionLine: String? = null) {
+    private fun refreshNotification() {
         if (!canNotify(this)) return
         val manager = getSystemService(NotificationManager::class.java)
-        manager.notify(NOTIFICATION_ID, buildNotification(sessionLine ?: statusText()))
+        manager.notify(NOTIFICATION_ID, buildNotification(problemText()))
     }
 
-    private fun buildNotification(text: String): Notification {
+    /**
+     * Notification exigée par Android pour tout micro en arrière-plan, réduite au minimum :
+     * catégorie la plus discrète (pas d'icône en haut de l'écran, repliée en bas du volet),
+     * aucun texte tant que tout va bien, masquée sur l'écran verrouillé. L'utilisateur peut
+     * la balayer (Android 13 et plus) : l'écoute continue.
+     */
+    private fun buildNotification(text: String?): Notification {
         val open = PendingIntent.getActivity(
             this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val stop = PendingIntent.getService(
-            this, 1,
-            Intent(this, TalosService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
         return NotificationCompat.Builder(this, CHANNEL_LISTENING)
             .setSmallIcon(R.drawable.ic_stat_talos)
             .setContentTitle(wordLabel(this))
-            .setContentText(text)
-            .setOngoing(true)
+            .apply { if (text != null) setContentText(text) }
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setSilent(true)
             .setShowWhen(false)
+            .setLocalOnly(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .setContentIntent(open)
-            .addAction(0, "Arrêter l'écoute", stop)
             .build()
     }
 
@@ -288,12 +265,13 @@ class TalosService : Service(), MicArbiter.Holder {
 
     companion object {
         private const val TAG = "NICO_WAKE"
-        private const val CHANNEL_LISTENING = "talos_ecoute"
+        /** Nouveau canal : l'importance d'un canal ne se change plus une fois créé. */
+        private const val CHANNEL_LISTENING = "talos_ecoute_discret"
+        private const val OLD_CHANNEL_LISTENING = "talos_ecoute"
         private const val CHANNEL_ALERTS = "talos_alertes"
         private const val NOTIFICATION_ID = 42
         private const val REACTIVATE_ID = 43
         private const val RESUME_DELAY_MS = 300L
-        private const val RESULT_LINE_MS = 6_000L
 
         const val ACTION_STOP = "com.nico.assistant.talos.STOP"
         const val ACTION_RESTART = "com.nico.assistant.talos.RESTART"
@@ -336,10 +314,12 @@ class TalosService : Service(), MicArbiter.Holder {
 
         fun createChannels(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.deleteNotificationChannel(OLD_CHANNEL_LISTENING)
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_LISTENING, "Écoute de Talos", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Indique que Talos attend son mot d'activation."
+                NotificationChannel(CHANNEL_LISTENING, "Écoute de Talos", NotificationManager.IMPORTANCE_MIN).apply {
+                    description = "Obligatoire pour écouter le mot d'activation. Discrète : tu peux la balayer."
                     setShowBadge(false)
+                    lockscreenVisibility = Notification.VISIBILITY_SECRET
                 }
             )
             manager.createNotificationChannel(

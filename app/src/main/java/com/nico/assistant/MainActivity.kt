@@ -48,6 +48,7 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.settings.DefaultAssistant
 import com.nico.assistant.ui.settings.Permission
 import com.nico.assistant.ui.settings.SystemSettingsScreen
 import com.nico.assistant.ui.settings.SystemSettingsViewModel
@@ -69,6 +70,9 @@ class MainActivity : ComponentActivity() {
     /** Posé par la tuile, le widget ou le raccourci : ouvre directement l'écoute. */
     private val listenRequested = mutableStateOf(false)
 
+    /** Phrase non comprise par l'assistant (vue par-dessus une autre appli) : à transformer en raccourci. */
+    private val newShortcutPhrase = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
@@ -86,6 +90,7 @@ class MainActivity : ComponentActivity() {
             NicoAssistantTheme(appearance) {
                 AppRoot(
                     listenRequested = listenRequested,
+                    newShortcutPhrase = newShortcutPhrase,
                     appearance = appearance,
                     onAppearanceChange = {
                         appearance = it
@@ -115,11 +120,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun consume(intent: Intent?) {
-        if (intent?.action == ACTION_LISTEN) listenRequested.value = true
+        when (intent?.action) {
+            ACTION_LISTEN -> listenRequested.value = true
+            ACTION_NEW_SHORTCUT -> newShortcutPhrase.value = intent.getStringExtra(EXTRA_PHRASE)
+        }
     }
 
     companion object {
         const val ACTION_LISTEN = "com.nico.assistant.action.LISTEN"
+        const val ACTION_NEW_SHORTCUT = "com.nico.assistant.action.NEW_SHORTCUT"
+        const val EXTRA_PHRASE = "phrase"
     }
 }
 
@@ -135,6 +145,7 @@ private enum class Screen(val depth: Int) {
 @Composable
 private fun AppRoot(
     listenRequested: MutableState<Boolean>,
+    newShortcutPhrase: MutableState<String?>,
     appearance: Appearance,
     onAppearanceChange: (Appearance) -> Unit
 ) {
@@ -154,6 +165,7 @@ private fun AppRoot(
     // Relu au retour (la notification « Arrêter l'écoute » a pu le changer).
     LaunchedEffect(resume, talosStatus) { talosEnabled = prefs.wakeEnabled }
     val wakeWord = remember(talosStatus, resume) { TalosService.wordLabel(context) }
+    val isDefaultAssistant = remember(resume) { DefaultAssistant.isHeld(context) }
 
     var backStack by remember { mutableStateOf(listOf(Screen.HOME)) }
     val screen = backStack.last()
@@ -198,6 +210,14 @@ private fun AppRoot(
             listenRequested.value = false
             voiceViewModel.listen()
         }
+    }
+
+    // Phrase venue de la vue d'assistant : l'éditeur s'ouvre pré-rempli.
+    LaunchedEffect(newShortcutPhrase.value) {
+        val phrase = newShortcutPhrase.value ?: return@LaunchedEffect
+        newShortcutPhrase.value = null
+        editorViewModel.load(null, initialPhrase = phrase)
+        backStack = listOf(Screen.HOME, Screen.EDITOR)
     }
 
     fun toggleTalos(on: Boolean) {
@@ -255,6 +275,8 @@ private fun AppRoot(
                     talosStatus = talosStatus,
                     talosEnabled = talosEnabled,
                     wakeWord = wakeWord,
+                    isDefaultAssistant = isDefaultAssistant,
+                    onMakeDefault = { DefaultAssistant.openSettings(context) },
                     listening = voiceState is AssistantState.Listening,
                     voiceLevel = (voiceState as? AssistantState.Listening)?.level ?: 0f,
                     onToggleTalos = ::toggleTalos,
