@@ -61,6 +61,9 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+        // LiteRT-LM (IA locale) est compilé en Kotlin 2.2 : on lit ses métadonnées sans exiger
+        // de monter tout le projet (Compose, Room, KSP) d'un coup.
+        freeCompilerArgs += "-Xskip-metadata-version-check"
     }
     // Bibliothèques natives compressées dans l'APK (ONNX Runtime pèse 36 Mo décompressé) :
     // la mise à jour à télécharger reste raisonnable.
@@ -125,6 +128,9 @@ dependencies {
 
     // Mot d'activation (Talos) : modèles openWakeWord exécutés par ONNX Runtime
     implementation(libs.onnxruntime.android)
+
+    // Cerveau local de Talos : Gemma 4 exécuté sur le téléphone (LiteRT-LM)
+    implementation(libs.litertlm.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

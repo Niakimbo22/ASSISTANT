@@ -70,6 +70,7 @@ class AssistActivity : ComponentActivity() {
                         onStop = ::close,
                         onRetry = { AssistantSession.listen(this@AssistActivity) },
                         onChoose = { result, heard -> AssistantSession.choose(result, heard) },
+                        onConfirm = AssistantSession::confirm,
                         onCreateAutomation = { phrase ->
                             AssistantSession.cancel()
                             startActivity(

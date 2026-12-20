@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.pipeline.AssistantState
+import com.nico.assistant.ia.LigneAction
 import com.nico.assistant.ui.theme.ActionIconTile
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBarButton
@@ -77,7 +81,8 @@ fun BoxScope.ListeningIsland(
     onStop: () -> Unit,
     onRetry: () -> Unit,
     onChoose: (MatchResult, String) -> Unit,
-    onCreateAutomation: (String) -> Unit
+    onCreateAutomation: (String) -> Unit,
+    onConfirm: (Boolean) -> Unit = {}
 ) {
     val haptics = rememberHaptics()
 
@@ -89,8 +94,16 @@ fun BoxScope.ListeningIsland(
                 delay(if (state.report.success) 2_400 else 5_000)
                 onStop()
             }
+            is AssistantState.Answered -> {
+                // Une réponse qui enchaîne sur l'écoute reste ; sinon, le temps de l'écouter.
+                if (state.steps.any { !it.ok }) haptics.reject() else haptics.confirm()
+                if (!state.followUp) {
+                    delay((2_500L + state.reply.length * 55L).coerceAtMost(16_000L))
+                    onStop()
+                }
+            }
             is AssistantState.NotUnderstood, is AssistantState.Failed -> haptics.reject()
-            is AssistantState.Choosing -> haptics.tick()
+            is AssistantState.Choosing, is AssistantState.Confirming -> haptics.tick()
             else -> Unit
         }
     }
@@ -134,22 +147,43 @@ fun BoxScope.ListeningIsland(
         ) { current ->
             Column(Modifier.padding(18.dp)) {
                 when (current) {
-                    is AssistantState.Listening -> Line(
-                        orb = { TalosOrb(size = 44.dp, active = true, level = current.level) },
-                        text = current.partial.ifBlank { "Je t'écoute…" },
-                        secondary = current.partial.isBlank(),
-                        onStop = onStop
-                    )
+                    is AssistantState.Listening -> {
+                        current.lastReply?.let { reply ->
+                            Text(reply, style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 3)
+                            Spacer(Modifier.height(12.dp))
+                        }
+                        Line(
+                            orb = { TalosOrb(size = 44.dp, active = true, level = current.level) },
+                            text = current.partial.ifBlank { if (current.lastReply != null) "À toi…" else "Je t'écoute…" },
+                            secondary = current.partial.isBlank(),
+                            onStop = onStop
+                        )
+                    }
                     is AssistantState.Thinking -> Line(
                         orb = { TalosOrb(size = 44.dp, active = true) },
                         text = "« ${current.heard} »",
+                        caption = current.brain?.let { "Talos réfléchit · $it" },
                         onStop = onStop
                     )
                     is AssistantState.Running -> Line(
-                        orb = { TalosOrb(size = 44.dp, active = true) },
+                        orb = {
+                            val type = current.type
+                            if (type != null) ActionIconTile(type, size = 44.dp) else TalosOrb(size = 44.dp, active = true)
+                        },
                         text = current.name,
+                        caption = if (current.type != null) "En cours…" else null,
                         onStop = onStop
                     )
+                    is AssistantState.Answered -> Answer(current, onStop)
+                    is AssistantState.Confirming -> {
+                        Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, onStop = onStop)
+                        Spacer(Modifier.height(12.dp))
+                        Row {
+                            Pill("Non", primary = false, onClick = { onConfirm(false) }, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(10.dp))
+                            Pill("Oui, vas-y", primary = true, onClick = { onConfirm(true) }, modifier = Modifier.weight(1f))
+                        }
+                    }
                     is AssistantState.Choosing -> {
                         Line(orb = { TalosOrb(size = 44.dp) }, text = "Tu voulais dire…", onStop = onStop)
                         Spacer(Modifier.height(10.dp))
@@ -204,19 +238,90 @@ fun BoxScope.ListeningIsland(
 }
 
 @Composable
-private fun Line(orb: @Composable () -> Unit, text: String, onStop: () -> Unit, secondary: Boolean = false) {
+private fun Line(
+    orb: @Composable () -> Unit,
+    text: String,
+    onStop: () -> Unit,
+    secondary: Boolean = false,
+    caption: String? = null
+) {
     val colors = Ios.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         orb()
         Spacer(Modifier.width(14.dp))
-        Text(
-            text,
-            style = IosType.title3,
-            color = if (secondary) colors.secondaryLabel else colors.label,
-            maxLines = 4,
-            modifier = Modifier.weight(1f)
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text,
+                style = IosType.title3,
+                color = if (secondary) colors.secondaryLabel else colors.label,
+                maxLines = 4
+            )
+            if (caption != null) {
+                Text(caption, style = IosType.footnote, color = colors.secondaryLabel, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
         IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Arrêter")
+    }
+}
+
+/**
+ * Réponse de l'IA : le texte (qui défile s'il est long), puis les actions faites, une ligne
+ * chacune, comme dans Siri. En pied, le cerveau qui a répondu, et l'écoute qui reprend.
+ */
+@Composable
+private fun Answer(answer: AssistantState.Answered, onStop: () -> Unit) {
+    val colors = Ios.colors
+    Row(verticalAlignment = Alignment.Top) {
+        TalosOrb(size = 36.dp, active = answer.followUp, modifier = Modifier.padding(top = 2.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            answer.reply,
+            style = if (answer.reply.length < 90) IosType.title3 else IosType.body,
+            color = colors.label,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(max = 260.dp)
+                .verticalScroll(rememberScrollState())
+        )
+        IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Fermer")
+    }
+    if (answer.steps.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        answer.steps.take(5).forEach { StepRow(it) }
+    }
+    Spacer(Modifier.height(10.dp))
+    Text(
+        if (answer.followUp) "${answer.brain} · je t'écoute ensuite" else answer.brain,
+        style = IosType.caption,
+        color = colors.tertiaryLabel
+    )
+}
+
+@Composable
+private fun StepRow(step: LigneAction) {
+    val colors = Ios.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.fill)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val type = step.type
+        if (type != null) ActionIconTile(type, size = 26.dp) else TalosOrb(size = 26.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(step.libelle, style = IosType.subheadline, color = colors.label, maxLines = 1)
+            if (!step.ok) Text(step.detail, style = IosType.footnote, color = colors.red, maxLines = 2)
+        }
+        Icon(
+            if (step.ok) Symbols.CheckCircleFilled else Symbols.WarningFilled,
+            null,
+            tint = if (step.ok) colors.green else colors.orange,
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 

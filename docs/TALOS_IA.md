@@ -1,0 +1,50 @@
+# Talos, vraie IA
+
+Talos comprend n'importe quelle phrase, choisit seul les actions du téléphone, répond à voix haute et garde le fil de la conversation. Les raccourcis restent la voie express.
+
+## Parcours d'une phrase
+
+1. Le micro transcrit la phrase (STT Android, comme avant).
+2. **Voie express** : si un raccourci correspond avec certitude, il part tout de suite, sans IA ni réseau.
+3. Sinon, la phrase part à l'IA (`ia/TalosIa`) :
+   - le cerveau répond avec du texte et/ou des appels d'outils ;
+   - Talos exécute les outils et renvoie les résultats, puis recommence (6 tours au plus) ;
+   - la réponse finale est dite à voix haute et s'affiche sur la carte d'écoute, avec la liste des actions faites.
+4. **Conversation suivie** : le micro se rouvre après la réponse. Un silence ou un « merci » termine l'échange. Le micro ne se rouvre pas après une action qui ouvre une appli ou lance de la musique.
+5. Pendant 5 minutes, la suite va directement à l'IA, qui garde le contexte.
+
+## Les cerveaux (`ia/Cerveau.kt`)
+
+| Choix | Comportement |
+|---|---|
+| Les deux (par défaut) | Gemini d'abord ; si le réseau ou le quota manque, l'IA du téléphone prend le relais |
+| Gemini | API REST gratuite (Google AI Studio). Clé et modèle choisis dans l'accueil. Le modèle est pris dans la liste réelle autorisée par la clé (mode Rapide : Flash-Lite, mode Malin : Flash). Si Google le renomme, Talos le re-détecte |
+| Sur le téléphone | Gemma 4 E2B via LiteRT-LM 0.16.1, environ 2,5 Go téléchargés une fois (version du modèle figée). Utilise le GPU s'il est disponible, sinon le processeur. Libéré de la mémoire après 8 minutes sans usage |
+| Désactivée | Seulement les raccourcis, comme avant |
+
+LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` permet de l'utiliser sans faire monter tout le projet (Compose, Room, KSP). Les versions suivantes exigent Kotlin 2.4.
+
+## Outils (`ia/Outils.kt`)
+
+- Ils sont générés depuis l'`ActionRegistry` : nom `action_<type>`, description, et paramètres tirés du `paramsSchema`. Une nouvelle action du catalogue devient donc utilisable par l'IA sans rien écrire.
+- Ne sont proposées que les actions dont le moyen d'agir est disponible (Shizuku, accessibilité), ou qui ont un repli.
+- Exclues : SPEAK, SHOW_TOAST, WAIT, SEND_INTENT, RUN_AUTOMATION. Les raccourcis passent par `lancer_raccourci`, avec leurs vrais noms.
+- `memoriser` et `oublier` alimentent la mémoire.
+- **Confirmation** (choix de Nico) : seules les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Les appels et SMS partent directement.
+
+## Mémoire et personnalité
+
+- `MemoireTalos` : au plus 60 faits, stockés sur le téléphone, visibles et effaçables dans Réglages › Intelligence. Ils sont injectés dans le prompt.
+- `Personnalite` : Jarvis par défaut (ou Pote, ou Neutre), longueur des réponses, humour, nom à utiliser (« Monsieur » fait passer au vouvoiement). Les réponses sont écrites pour être écoutées : pas de markdown ni d'émojis, et `TalosIa.nettoyer` filtre le reste.
+- Voix : vitesse et hauteur de la synthèse vocale.
+
+## Écrans
+
+- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et peut être revu depuis les réglages. Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, personnalité et voix, récapitulatif avec « Essayer maintenant ».
+- **Réglages › Intelligence** (`ui/ia/ReglagesIaScreen`) : les mêmes sections (`SectionsIa.kt`), plus la mémoire, « Nouvelle conversation » et « Revoir l'accueil ».
+- **Carte d'écoute** : nouveaux états `Thinking(brain)`, `Running(type)`, `Answered` (réponse et actions) et `Confirming` (Oui / Non).
+
+## Fichiers et confidentialité
+
+- La clé Gemini est dans `talos_ia.xml`, un fichier exclu de la sauvegarde Google. La mémoire est dans `talos_memoire.xml`.
+- En gratuit, Google peut utiliser les échanges faits avec Gemini : l'accueil le dit.

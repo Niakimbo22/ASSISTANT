@@ -25,4 +25,6 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
     fun choose(result: MatchResult, heard: String) = AssistantSession.choose(result, heard)
 
     fun reset() = AssistantSession.cancel()
+
+    fun confirm(yes: Boolean) = AssistantSession.confirm(yes)
 }

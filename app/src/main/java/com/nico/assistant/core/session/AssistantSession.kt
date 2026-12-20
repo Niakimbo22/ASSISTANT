@@ -36,7 +36,7 @@ object AssistantSession {
     private lateinit var appContext: Context
 
     private val pipeline: AssistantPipeline by lazy {
-        AssistantPipeline.create(appContext, speaker)
+        AssistantPipeline.create(appContext, speaker, voiceYesNo = ::listenYesNo)
     }
 
     /** Respecte le réglage « Réponses à voix haute ». */
@@ -65,9 +65,16 @@ object AssistantSession {
             MicArbiter.borrow()
             try {
                 pipeline.listenAndRun()
-                val current = pipeline.state.value
+                var current = pipeline.state.value
                 if (fromWakeWord && current is AssistantState.Choosing) {
                     answerByVoice(current)
+                }
+                // Conversation suivie : une fois la réponse dite, le micro se rouvre pour la suite.
+                // Un silence la termine sans bruit.
+                while (current is AssistantState.Answered && current.followUp) {
+                    TtsManager.shared(appContext).awaitSilence(timeoutMs = 60_000)
+                    pipeline.listenAndRun(followUp = true, lastReply = current.reply)
+                    current = pipeline.state.value
                 }
             } finally {
                 MicArbiter.giveBack()
@@ -83,6 +90,25 @@ object AssistantSession {
     fun cancel() {
         job?.cancel()
         if (::appContext.isInitialized) pipeline.cancel()
+    }
+
+    /** Oui / Non aux boutons de la carte, quand l'IA demande confirmation. */
+    fun confirm(yes: Boolean) {
+        if (::appContext.isInitialized) pipeline.answerConfirmation(yes)
+    }
+
+    /** Repart de zéro avec l'IA (elle oublie le fil, pas ce qu'elle a mémorisé). */
+    fun newConversation() {
+        if (::appContext.isInitialized) pipeline.forgetConversation()
+    }
+
+    /** Écoute « oui » ou « non » après une question de l'IA ; `null` si rien de clair. */
+    private suspend fun listenYesNo(): Boolean? {
+        TtsManager.shared(appContext).awaitSilence()
+        val answer = SpeechManager(appContext).listen()
+            .first { it is SpeechEvent.Final || it is SpeechEvent.Failed }
+        val heard = (answer as? SpeechEvent.Final)?.let { listOf(it.best) + it.alternatives } ?: return null
+        return AssistantPipeline.readYesNo(heard)
     }
 
     /**

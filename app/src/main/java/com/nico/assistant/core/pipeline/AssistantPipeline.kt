@@ -14,7 +14,18 @@ import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.repo.AutomationRepository
+import com.nico.assistant.ia.Confirmateur
+import com.nico.assistant.ia.EnvironnementAndroid
+import com.nico.assistant.ia.ErreurCerveau
+import com.nico.assistant.ia.EtapeIa
+import com.nico.assistant.ia.LigneAction
+import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.shizuku.ShizukuManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,14 +33,31 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Où en est l'assistant, du micro au retour vocal (spec §2). */
 sealed interface AssistantState {
     data object Idle : AssistantState
-    data class Listening(val partial: String = "", val level: Float = 0f) : AssistantState
-    data class Thinking(val heard: String) : AssistantState
+    /** @param lastReply réponse précédente de l'IA, gardée à l'écran pendant qu'on enchaîne. */
+    data class Listening(val partial: String = "", val level: Float = 0f, val lastReply: String? = null) : AssistantState
+
+    /** @param brain le cerveau de l'IA qui réfléchit, `null` pour le matching des raccourcis. */
+    data class Thinking(val heard: String, val brain: String? = null) : AssistantState
 
     /** Plusieurs candidates crédibles : on demande plutôt que de deviner (spec §4.4). */
     data class Choosing(val heard: String, val choices: List<MatchResult>) : AssistantState
 
-    data class Running(val name: String) : AssistantState
+    data class Running(val name: String, val type: com.nico.assistant.action.ActionType? = null) : AssistantState
     data class Done(val report: ExecutionReport) : AssistantState
+
+    /**
+     * L'IA a répondu. [followUp] : le micro va se rouvrir pour la suite de la conversation.
+     */
+    data class Answered(
+        val heard: String,
+        val reply: String,
+        val steps: List<LigneAction>,
+        val brain: String,
+        val followUp: Boolean
+    ) : AssistantState
+
+    /** L'IA veut lancer une action sensible : elle attend un oui (bouton ou voix). */
+    data class Confirming(val heard: String, val question: String) : AssistantState
 
     /** C'est ici que le catalogue s'enrichit : on propose de créer l'automatisation manquante. */
     data class NotUnderstood(val heard: String) : AssistantState
@@ -50,28 +78,39 @@ class AssistantPipeline(
     private val speaker: Speaker,
     private val clock: () -> Long = System::currentTimeMillis,
     /** Mots d'activation à retirer en tête de phrase (« Talos, bonne nuit » → « bonne nuit »). */
-    private val wakeWords: () -> List<String> = { emptyList() }
+    private val wakeWords: () -> List<String> = { emptyList() },
+    /** L'IA, quand aucun raccourci ne correspond. `null` : comportement d'avant (raccourcis seuls). */
+    private val ia: TalosIa? = null,
+    /** Écoute un « oui » ou un « non » à voix haute ; `null` : seulement les boutons. */
+    private val voiceYesNo: (suspend () -> Boolean?)? = null
 ) {
+
+    private var pendingConfirmation: CompletableDeferred<Boolean>? = null
 
     private val _state = MutableStateFlow<AssistantState>(AssistantState.Idle)
     val state: StateFlow<AssistantState> = _state.asStateFlow()
 
-    /** Écoute une phrase et va jusqu'au bout de la chaîne. À collecter depuis une coroutine. */
-    suspend fun listenAndRun() {
-        _state.value = AssistantState.Listening()
+    /**
+     * Écoute une phrase et va jusqu'au bout de la chaîne. À collecter depuis une coroutine.
+     *
+     * @param followUp suite d'une conversation avec l'IA : la phrase va droit à l'IA, et un
+     * silence clôt simplement l'échange au lieu d'afficher une erreur.
+     */
+    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null) {
+        _state.value = AssistantState.Listening(lastReply = lastReply)
         speech.listen().collect { event ->
             when (event) {
-                is SpeechEvent.Ready -> _state.value = AssistantState.Listening()
+                is SpeechEvent.Ready -> _state.value = AssistantState.Listening(lastReply = lastReply)
                 is SpeechEvent.Level -> updateLevel(event.rms)
                 is SpeechEvent.Partial -> updatePartial(event.text)
-                is SpeechEvent.Final -> handle(event.best, event.alternatives)
-                is SpeechEvent.Failed -> fail(event.message)
+                is SpeechEvent.Final -> handle(event.best, event.alternatives, followUp)
+                is SpeechEvent.Failed -> if (followUp) _state.value = AssistantState.Idle else fail(event.message)
             }
         }
     }
 
     /** Point d'entrée testable : ce que ferait le pipeline pour une phrase déjà transcrite. */
-    suspend fun handle(rawHeard: String, rawAlternatives: List<String> = emptyList()) {
+    suspend fun handle(rawHeard: String, rawAlternatives: List<String> = emptyList(), followUp: Boolean = false) {
         // Dit d'une traite, le mot d'activation arrive parfois dans la transcription.
         val words = wakeWords()
         val heard = stripWakeWord(rawHeard, words)
@@ -79,10 +118,72 @@ class AssistantPipeline(
         _state.value = AssistantState.Thinking(heard)
         Log.i(TAG, "Entendu « $heard » (+${alternatives.size} alternatives)")
 
+        val brain = ia?.takeIf { it.estPrete }
+        // En pleine conversation, la suite revient à l'IA : elle a le contexte, pas les raccourcis.
+        if (brain != null && (followUp || brain.enConversation)) {
+            val outcome = engine.match(heard, alternatives)
+            if (!followUp && outcome is MatchOutcome.Confident) return execute(outcome.result, heard)
+            return askAi(brain, heard)
+        }
+
+        // La voie rapide : un raccourci sûr part tout de suite, sans IA ni réseau.
         when (val outcome = engine.match(heard, alternatives)) {
             is MatchOutcome.Confident -> execute(outcome.result, heard)
-            is MatchOutcome.Ambiguous -> ask(heard, outcome.top)
-            MatchOutcome.NoMatch -> notUnderstood(heard)
+            is MatchOutcome.Ambiguous -> if (brain != null) askAi(brain, heard) else ask(heard, outcome.top)
+            MatchOutcome.NoMatch -> if (brain != null) askAi(brain, heard) else notUnderstood(heard)
+        }
+    }
+
+    /** Réponse de l'utilisateur à [AssistantState.Confirming], par bouton. */
+    fun answerConfirmation(yes: Boolean) {
+        pendingConfirmation?.complete(yes)
+    }
+
+    /** Oublie le fil de la conversation avec l'IA (« Nouvelle conversation »). */
+    fun forgetConversation() {
+        ia?.oublierConversation()
+    }
+
+    private suspend fun askAi(brain: TalosIa, heard: String) {
+        _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
+        try {
+            val result = brain.traiter(
+                phrase = heard,
+                suivi = { step ->
+                    _state.value = when (step) {
+                        is EtapeIa.Reflechit -> AssistantState.Thinking(heard, step.cerveau)
+                        is EtapeIa.Agit -> AssistantState.Running(step.libelle, step.type)
+                    }
+                },
+                confirmateur = Confirmateur { question -> confirm(heard, question) }
+            )
+            speaker.speak(result.texte)
+            _state.value = AssistantState.Answered(heard, result.texte, result.actions, result.cerveau, result.relancer)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ErreurCerveau) {
+            Log.w(TAG, "IA indisponible : ${e.message}")
+            journalMiss(heard, 0f, "IA : ${e.message}")
+            speaker.speak(e.message ?: "Je n'arrive pas à réfléchir")
+            _state.value = AssistantState.Failed(e.message ?: "L'IA ne répond pas")
+        }
+    }
+
+    /** Demande un oui : boutons de la carte et, si possible, réponse à voix haute. */
+    private suspend fun confirm(heard: String, question: String): Boolean {
+        val answer = CompletableDeferred<Boolean>()
+        pendingConfirmation = answer
+        speaker.speak(question)
+        _state.value = AssistantState.Confirming(heard, question)
+        return try {
+            coroutineScope {
+                val byVoice = voiceYesNo?.let { listen -> launch { listen()?.let { answer.complete(it) } } }
+                val yes = withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { answer.await() } ?: false
+                byVoice?.cancel()
+                yes
+            }
+        } finally {
+            pendingConfirmation = null
         }
     }
 
@@ -92,6 +193,7 @@ class AssistantPipeline(
     }
 
     fun cancel() {
+        pendingConfirmation?.complete(false)
         _state.value = AssistantState.Idle
     }
 
@@ -167,6 +269,21 @@ class AssistantPipeline(
 
     companion object {
         private const val TAG = "NICO_MATCH"
+        private const val CONFIRM_TIMEOUT_MS = 30_000L
+
+        private val YES = setOf("oui", "ouais", "yes", "vas y", "vas-y", "ok", "d'accord", "d accord", "carrément", "exactement", "confirme", "go")
+        private val NO = setOf("non", "nan", "annule", "laisse tomber", "stop", "pas maintenant", "arrête", "surtout pas")
+
+        /** Lit un oui ou un non dans ce qu'a entendu le micro ; `null` si ce n'est ni l'un ni l'autre. */
+        fun readYesNo(heard: List<String>): Boolean? {
+            val phrases = heard.map { it.lowercase().trim().trimEnd('.', '!', ' ') }
+            fun matches(words: Set<String>) = phrases.any { p -> words.any { w -> p == w || p.startsWith("$w ") || p.startsWith("$w,") } }
+            return when {
+                matches(NO) -> false
+                matches(YES) -> true
+                else -> null
+            }
+        }
 
         /**
          * Retire un mot d'activation en tête de [text], avec la ponctuation qui le suit :
@@ -184,20 +301,23 @@ class AssistantPipeline(
         }
 
         /** Câblage standard, tel qu'utilisé par l'app. */
-        fun create(context: Context, speaker: Speaker): AssistantPipeline {
+        fun create(context: Context, speaker: Speaker, voiceYesNo: (suspend () -> Boolean?)? = null): AssistantPipeline {
             val repository = AutomationRepository.from(context)
+            val executor = ActionExecutor(
+                appContext = context.applicationContext,
+                speaker = speaker,
+                repository = repository,
+                shizuku = ShizukuManager.shared()
+            )
             return AssistantPipeline(
                 speech = SpeechManager(context),
                 engine = MatchEngine(repository, MatchThresholds.from(Prefs(context))),
-                executor = ActionExecutor(
-                    appContext = context.applicationContext,
-                    speaker = speaker,
-                    repository = repository,
-                    shizuku = ShizukuManager.shared()
-                ),
+                executor = executor,
                 repository = repository,
                 speaker = speaker,
-                wakeWords = { listOf(com.nico.assistant.core.wake.TalosService.wordLabel(context), "hey jarvis", "talos", "jarvis") }
+                wakeWords = { listOf(com.nico.assistant.core.wake.TalosService.wordLabel(context), "hey jarvis", "talos", "jarvis") },
+                ia = TalosIa(EnvironnementAndroid(context, executor, repository)),
+                voiceYesNo = voiceYesNo
             )
         }
     }

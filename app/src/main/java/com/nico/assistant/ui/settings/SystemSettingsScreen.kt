@@ -63,6 +63,7 @@ fun SystemSettingsScreen(
     onBack: () -> Unit,
     onOpenTalos: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenIa: () -> Unit,
     onRequestPermission: (Permission) -> Unit
 ) {
     val context = LocalContext.current
@@ -106,7 +107,18 @@ fun SystemSettingsScreen(
     ) {
         item(key = "talos") {
             val defaultAssistant = remember(resume) { DefaultAssistant.isHeld(context) }
+            val ia = remember(resume) { com.nico.assistant.ia.ReglagesIa(context) }
             IosSection(separatorInset = 60.dp, footer = "Appui long sur le bouton power : Talos s'ouvre par-dessus n'importe quelle appli, sans rien écouter en arrière-plan.") {
+                row {
+                    IosRow(
+                        title = "Intelligence",
+                        subtitle = "Cerveau, personnalité, mémoire",
+                        icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.purple) },
+                        value = ia.cerveau.titre,
+                        accessory = IosAccessory.Chevron,
+                        onClick = onOpenIa
+                    )
+                }
                 row {
                     IosRow(
                         title = "Bouton power",

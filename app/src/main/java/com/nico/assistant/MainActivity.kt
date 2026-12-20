@@ -41,7 +41,10 @@ import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.maj.PiloteMiseAJour
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuManager
+import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ui.editor.EditorScreen
+import com.nico.assistant.ui.ia.AccueilIaScreen
+import com.nico.assistant.ui.ia.ReglagesIaScreen
 import com.nico.assistant.ui.editor.EditorViewModel
 import com.nico.assistant.ui.list.AutomationListScreen
 import com.nico.assistant.ui.list.AutomationListViewModel
@@ -139,7 +142,10 @@ private enum class Screen(val depth: Int) {
     EDITOR(1),
     SETTINGS(1),
     TALOS(2),
-    LOGS(2)
+    LOGS(2),
+    IA(2),
+    /** Accueil de l'IA : montré une fois après la mise à jour, puis depuis Réglages. */
+    ACCUEIL_IA(3)
 }
 
 @Composable
@@ -167,7 +173,10 @@ private fun AppRoot(
     val wakeWord = remember(talosStatus, resume) { TalosService.wordLabel(context) }
     val isDefaultAssistant = remember(resume) { DefaultAssistant.isHeld(context) }
 
-    var backStack by remember { mutableStateOf(listOf(Screen.HOME)) }
+    // Première ouverture depuis l'arrivée de l'IA : son accueil d'abord.
+    var backStack by remember {
+        mutableStateOf(if (ReglagesIa(context).accueilVu) listOf(Screen.HOME) else listOf(Screen.HOME, Screen.ACCUEIL_IA))
+    }
     val screen = backStack.last()
     fun push(target: Screen) {
         backStack = backStack + target
@@ -310,6 +319,7 @@ private fun AppRoot(
                     onBack = { pop() },
                     onOpenTalos = { push(Screen.TALOS) },
                     onOpenLogs = { push(Screen.LOGS) },
+                    onOpenIa = { push(Screen.IA) },
                     onRequestPermission = ::requestPermission
                 )
 
@@ -319,6 +329,16 @@ private fun AppRoot(
                 )
 
                 Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
+
+                Screen.IA -> ReglagesIaScreen(onBack = { pop() }, onRevoirAccueil = { push(Screen.ACCUEIL_IA) })
+
+                Screen.ACCUEIL_IA -> AccueilIaScreen(
+                    onTerminer = { pop() },
+                    onEssayer = {
+                        pop()
+                        voiceViewModel.listen()
+                    }
+                )
             }
         }
 
@@ -328,6 +348,7 @@ private fun AppRoot(
                 onStop = voiceViewModel::reset,
                 onRetry = voiceViewModel::listen,
                 onChoose = voiceViewModel::choose,
+                onConfirm = voiceViewModel::confirm,
                 // La phrase non reconnue ouvre l'éditeur déjà pré-rempli : le catalogue se
                 // construit à l'usage.
                 onCreateAutomation = { phrase ->

@@ -1,0 +1,95 @@
+package com.nico.assistant.ia
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Ce dont le texte de personnalité a besoin, figé pour être testable. */
+data class ProfilTalos(
+    val appellation: String,
+    val ton: Ton,
+    val longueur: Longueur,
+    val humour: Boolean,
+    val piloter: Boolean,
+    val memoire: Boolean,
+    val souvenirs: List<String>,
+    val maintenant: Long,
+    /** Le cerveau local est petit : on lui parle plus simplement. */
+    val compact: Boolean = false
+)
+
+/**
+ * Le « prompt système » de Talos : qui il est, comment il parle, comment il agit. Tout est
+ * en français, et pensé pour être **écouté** (synthèse vocale), pas lu.
+ */
+object Personnalite {
+
+    fun systeme(p: ProfilTalos): String = buildString {
+        val nom = p.appellation.ifBlank { null }
+        appendLine("Tu es Talos, l'assistant vocal personnel installé sur le téléphone Android de ${nom ?: "l'utilisateur"}.")
+        appendLine(caractere(p.ton, nom, p.humour))
+        appendLine()
+        appendLine("Façon de parler :")
+        appendLine("- Tes réponses sont lues à voix haute. ${p.longueur.consigne}")
+        appendLine("- Français naturel et parlé. Jamais de markdown, de listes à puces, d'émojis, de liens ni de code.")
+        appendLine("- Écris les nombres et les heures comme on les dit (« 14 h 30 », « 5 minutes »).")
+        appendLine("- Ne répète pas la question. Pas de formule creuse du genre « Bien sûr ! Je vais… ».")
+        appendLine("- Si tu ne sais pas ou si l'information est trop récente pour toi, dis-le franchement en une phrase.")
+        appendLine()
+        if (p.piloter) {
+            appendLine("Agir sur le téléphone :")
+            appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission, puis confirme en une phrase courte ce qui a été fait.")
+            appendLine("- Tu peux enchaîner plusieurs outils pour une même demande (« mets un minuteur et lance de la musique »).")
+            appendLine("- Si un paramètre indispensable manque vraiment (à qui envoyer, quel message), pose une seule question courte.")
+            appendLine("- Si un outil échoue, dis simplement ce qui n'a pas marché.")
+            appendLine("- N'invente jamais un résultat : seul le retour d'un outil prouve qu'une action a eu lieu.")
+            appendLine("- Pour une question de culture, de calcul ou de conseil, réponds toi-même sans outil.")
+        } else {
+            appendLine("Tu n'as pas le droit d'agir sur le téléphone : réponds seulement. Si on te demande une action, dis qu'elle est désactivée dans les réglages de Talos.")
+        }
+        if (p.memoire) {
+            appendLine()
+            appendLine("Mémoire :")
+            appendLine("- Quand on t'apprend quelque chose de durable (prénom, goûts, proches, habitudes), retiens-le avec l'outil memoriser, sans l'annoncer longuement.")
+            if (p.souvenirs.isNotEmpty()) {
+                appendLine("- Ce que tu sais déjà (utilise-le seulement quand ça aide) :")
+                p.souvenirs.takeLast(if (p.compact) 15 else 60).forEach { appendLine("  • $it") }
+            }
+        }
+        appendLine()
+        appendLine("Contexte : ${date(p.maintenant)}.")
+    }.trim()
+
+    private fun caractere(ton: Ton, nom: String?, humour: Boolean): String {
+        val qui = nom ?: "l'utilisateur"
+        // « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement.
+        val adresse = if (nom != null && nom.lowercase() in FORMELS) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies $qui"
+        val pointe = if (humour) " Tu glisses parfois une pointe d'humour, toujours brève." else " Tu restes sérieux."
+        return when (ton) {
+            Ton.JARVIS ->
+                "Ton style est celui de Jarvis, le majordome numérique de Tony Stark : calme, élégant, précis, d'une politesse impeccable mais jamais servile. " +
+                    "$adresse, en le nommant de temps en temps, pas à chaque phrase.$pointe"
+            Ton.POTE ->
+                "Tu parles comme un bon pote : détendu, direct, chaleureux. Tu tutoies $qui.$pointe"
+            Ton.NEUTRE ->
+                "Tu es sobre et efficace : tu vas droit au but, sans fioritures. $adresse."
+        }
+    }
+
+    private fun date(maintenant: Long): String =
+        SimpleDateFormat("EEEE d MMMM yyyy, HH 'h' mm", Locale.FRANCE).format(Date(maintenant))
+
+    private val FORMELS = setOf("monsieur", "madame", "sir", "patron", "chef")
+
+    /** Les fins de conversation qui ne demandent pas de rouvrir le micro. */
+    private val FINS = listOf(
+        "merci", "c'est tout", "c est tout", "c'est bon", "rien", "non merci", "laisse tomber",
+        "stop", "arrête", "à plus", "a plus", "bonne nuit", "ciao", "ok merci", "parfait"
+    )
+
+    /** L'utilisateur clôt l'échange : Talos répond mais ne relance pas l'écoute. */
+    fun estUneFin(phrase: String): Boolean {
+        val p = phrase.lowercase().trim().trimEnd('.', '!', ' ')
+        return p.isBlank() || FINS.any { p == it || p.startsWith("$it ") || p.endsWith(" $it") }
+    }
+}
