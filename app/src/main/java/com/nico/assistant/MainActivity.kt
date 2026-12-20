@@ -3,67 +3,66 @@ package com.nico.assistant
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import com.nico.assistant.a11y.MusicAccessibilityService
-import com.nico.assistant.action.Backend
-import com.nico.assistant.core.pipeline.AssistantState
-import com.nico.assistant.shizuku.ShizukuManager
-import com.nico.assistant.ui.theme.LocalHazeState
-import com.nico.assistant.ui.theme.LocalNavAnimatedScope
-import com.nico.assistant.ui.theme.LocalSharedTransitionScope
-import com.nico.assistant.ui.theme.NicoColors
-import com.nico.assistant.ui.theme.NicoMotion
-import com.nico.assistant.ui.voice.ListeningIsland
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.nico.assistant.ui.AssistantViewModel
-import com.nico.assistant.ui.theme.NicoAssistantTheme
-import com.nico.assistant.ui.SettingsScreen
+import com.nico.assistant.a11y.MusicAccessibilityService
+import com.nico.assistant.action.Backend
+import com.nico.assistant.core.pipeline.AssistantState
+import com.nico.assistant.core.session.AssistantSession
+import com.nico.assistant.core.wake.TalosService
+import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.maj.PiloteMiseAJour
+import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.shizuku.ShizukuManager
 import com.nico.assistant.ui.editor.EditorScreen
 import com.nico.assistant.ui.editor.EditorViewModel
 import com.nico.assistant.ui.list.AutomationListScreen
 import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
+import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.settings.Permission
 import com.nico.assistant.ui.settings.SystemSettingsScreen
 import com.nico.assistant.ui.settings.SystemSettingsViewModel
+import com.nico.assistant.ui.settings.TalosSetupScreen
+import com.nico.assistant.ui.settings.rememberResumeCount
+import com.nico.assistant.ui.theme.Appearance
+import com.nico.assistant.ui.theme.IosBackground
+import com.nico.assistant.ui.theme.IosMotion
+import com.nico.assistant.ui.theme.NicoAssistantTheme
+import com.nico.assistant.ui.voice.ListeningIsland
 import com.nico.assistant.ui.voice.VoiceViewModel
 
 /**
- * Activité unique de l'appli (Compose). Elle est lancée par le double-appui sur
- * le bouton power (configuré par l'utilisateur dans Réglages > Système > Gestes).
- * launchMode=singleTask (voir manifeste) pour réutiliser l'instance existante.
+ * Activité unique de l'appli (Compose). Ouverte par l'icône, la tuile, le widget, le raccourci
+ * ou le double-appui sur le bouton power ; launchMode=singleTask pour réutiliser l'instance.
  */
 class MainActivity : ComponentActivity() {
 
@@ -71,26 +70,44 @@ class MainActivity : ComponentActivity() {
     private val listenRequested = mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Bord à bord : le fond animé passe sous les barres système, et chaque écran gère ses
-        // marges (WindowInsets) pour que rien ne soit coupé.
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            // Pas de voile gris derrière la barre de gestes : le verre du dock suffit.
-            window.isNavigationBarContrastEnforced = false
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
+        AssistantSession.init(this)
         consume(intent)
         setContent {
-            NicoAssistantTheme {
-                AppRoot(listenRequested)
+            val prefs = remember { Prefs(this) }
+            var appearance by remember {
+                mutableStateOf(runCatching { Appearance.valueOf(prefs.appearance) }.getOrDefault(Appearance.AUTO))
+            }
+            NicoAssistantTheme(appearance) {
+                AppRoot(
+                    listenRequested = listenRequested,
+                    appearance = appearance,
+                    onAppearanceChange = {
+                        appearance = it
+                        prefs.appearance = it.name
+                    }
+                )
             }
         }
     }
 
-    // launchMode=singleTask : les déclenchements suivants arrivent ici, pas dans onCreate.
+    override fun onResume() {
+        super.onResume()
+        PiloteMiseAJour.verifier(this)
+        PiloteMiseAJour.reprendre(this)
+        // L'app est visible : c'est le moment où Android autorise à rouvrir le micro.
+        if (Prefs(this).wakeEnabled && TalosService.status.value is TalosStatus.Off &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        ) {
+            TalosService.start(this)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -106,36 +123,39 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/**
- * Navigation : une pile d'écrans, animée sur ressort. L'accueil est la liste des
- * automatisations : c'est le catalogue qui remplace les commandes codées en dur de la V1.
- *
- * L'écoute n'est plus un écran : c'est une pastille flottante (façon Dynamic Island) posée
- * au-dessus de n'importe quel écran.
- */
+/** Écrans de l'app ; [depth] donne le sens de l'animation (avant / arrière). */
 private enum class Screen(val depth: Int) {
-    AUTOMATIONS(0),
+    HOME(0),
     EDITOR(1),
-    SYSTEM_SETTINGS(1),
-    LOGS(2),
-    SETTINGS(2)
+    SETTINGS(1),
+    TALOS(2),
+    LOGS(2)
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-private fun AppRoot(listenRequested: MutableState<Boolean>) {
-    val vm: AssistantViewModel = viewModel()
+private fun AppRoot(
+    listenRequested: MutableState<Boolean>,
+    appearance: Appearance,
+    onAppearanceChange: (Appearance) -> Unit
+) {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
     val listViewModel: AutomationListViewModel = viewModel()
     val editorViewModel: EditorViewModel = viewModel()
     val voiceViewModel: VoiceViewModel = viewModel()
-    val systemSettingsViewModel: SystemSettingsViewModel = viewModel()
+    val settingsViewModel: SystemSettingsViewModel = viewModel()
     val logsViewModel: LogsViewModel = viewModel()
 
     val voiceState by voiceViewModel.state.collectAsState()
     val shizukuState by ShizukuManager.shared().state.collectAsState()
-    val context = LocalContext.current
+    val talosStatus by TalosService.status.collectAsState()
+    val resume = rememberResumeCount()
+    var talosEnabled by remember { mutableStateOf(prefs.wakeEnabled) }
+    // Relu au retour (la notification « Arrêter l'écoute » a pu le changer).
+    LaunchedEffect(resume, talosStatus) { talosEnabled = prefs.wakeEnabled }
+    val wakeWord = remember(talosStatus, resume) { TalosService.wordLabel(context) }
 
-    var backStack by remember { mutableStateOf(listOf(Screen.AUTOMATIONS)) }
+    var backStack by remember { mutableStateOf(listOf(Screen.HOME)) }
     val screen = backStack.last()
     fun push(target: Screen) {
         backStack = backStack + target
@@ -143,56 +163,68 @@ private fun AppRoot(listenRequested: MutableState<Boolean>) {
     fun pop() {
         if (backStack.size > 1) backStack = backStack.dropLast(1)
     }
-    fun listen() {
-        voiceViewModel.listen()
-    }
 
-    // Déclenchement externe (tuile, widget, raccourci) : la pastille d'écoute s'ouvre par-dessus.
-    LaunchedEffect(listenRequested.value) {
-        if (listenRequested.value) {
-            listenRequested.value = false
-            listen()
+    // Autorisations « boîte de dialogue » (micro, notifications) ; les autres ouvrent les réglages.
+    var pendingTalosStart by remember { mutableStateOf(false) }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        if (pendingTalosStart && result[Manifest.permission.RECORD_AUDIO] != false &&
+            Permission.MICRO.isGranted(context)
+        ) {
+            TalosService.start(context)
+            talosEnabled = true
+        }
+        pendingTalosStart = false
+    }
+    fun requestPermission(permission: Permission) {
+        val runtime = permission.runtimePermission
+        if (runtime != null && !permission.isGranted(context)) {
+            permissionLauncher.launch(arrayOf(runtime))
+        } else {
+            permission.openSettings(context)
         }
     }
 
-    // On demande d'emblée les permissions runtime nécessaires, avec un motif
-    // implicite (micro pour écouter, contacts + téléphone pour les appels).
-    var permissionsRequested by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        // Si le micro est accordé et que l'écoute auto est active, on écoute.
-        val micGranted = result[Manifest.permission.RECORD_AUDIO] == true
-        if (micGranted && vm.state.autoListen) listen()
+    // Premier lancement : micro et notifications, demandés d'emblée.
+    LaunchedEffect(Unit) {
+        val missing = listOfNotNull(Permission.MICRO, Permission.NOTIFICATIONS)
+            .filterNot { it.isGranted(context) }
+            .mapNotNull { it.runtimePermission }
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
 
-    LaunchedEffect(Unit) {
-        if (!permissionsRequested) {
-            permissionsRequested = true
-            val ctx = vm.getApplication<android.app.Application>()
-            val needed = listOf(
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.READ_CONTACTS,
-                Manifest.permission.CALL_PHONE,
-            )
-            val toRequest = needed.filter {
-                ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
+    // Déclenchement externe (tuile, widget, raccourci) : la carte d'écoute s'ouvre par-dessus.
+    LaunchedEffect(listenRequested.value) {
+        if (listenRequested.value) {
+            listenRequested.value = false
+            voiceViewModel.listen()
+        }
+    }
+
+    fun toggleTalos(on: Boolean) {
+        when {
+            !on -> {
+                TalosService.stop(context)
+                talosEnabled = false
             }
-            if (toRequest.isEmpty()) {
-                // Tout est déjà accordé : écoute auto immédiate si activée.
-                if (vm.state.autoListen) listen()
-            } else {
-                permissionLauncher.launch(toRequest.toTypedArray())
+            prefs.picovoiceKey.isBlank() -> push(Screen.TALOS)
+            !Permission.MICRO.isGranted(context) -> {
+                pendingTalosStart = true
+                permissionLauncher.launch(
+                    listOfNotNull(Permission.MICRO.runtimePermission, Permission.NOTIFICATIONS.runtimePermission).toTypedArray()
+                )
+            }
+            else -> {
+                TalosService.start(context)
+                talosEnabled = true
             }
         }
     }
 
     BackHandler(enabled = backStack.size > 1) { pop() }
-    // Déclaré après : quand la pastille est ouverte, « retour » la ferme d'abord.
     BackHandler(enabled = voiceState !is AssistantState.Idle) { voiceViewModel.reset() }
 
-    // Disponibilité réelle des backends, pour griser les actions impossibles dans le sélecteur.
-    val isBackendAvailable: (Backend) -> Boolean = remember(shizukuState) {
+    // Disponibilité réelle des moyens d'action, pour griser ce qui est impossible.
+    val isBackendAvailable: (Backend) -> Boolean = remember(shizukuState, resume) {
         { backend ->
             when (backend) {
                 Backend.INTENT, Backend.INTERNAL -> true
@@ -202,89 +234,86 @@ private fun AppRoot(listenRequested: MutableState<Boolean>) {
         }
     }
 
-    val rootHaze = remember { HazeState() }
-
-    Box(modifier = Modifier.fillMaxSize().background(NicoColors.Void)) {
-        SharedTransitionLayout(modifier = Modifier.fillMaxSize().hazeSource(rootHaze)) {
-            AnimatedContent(
-                targetState = screen,
-                transitionSpec = {
-                    val forward = targetState.depth > initialState.depth
-                    val backward = targetState.depth < initialState.depth
-                    when {
-                        forward -> (slideInHorizontally(NicoMotion.gentle()) { it / 4 } + fadeIn()) togetherWith
-                            (slideOutHorizontally(NicoMotion.gentle()) { -it / 8 } + fadeOut())
-                        backward -> (slideInHorizontally(NicoMotion.gentle()) { -it / 8 } + fadeIn()) togetherWith
-                            (slideOutHorizontally(NicoMotion.gentle()) { it / 4 } + fadeOut())
-                        else -> fadeIn() togetherWith fadeOut()
-                    }
-                },
-                label = "navigation"
-            ) { current ->
-                CompositionLocalProvider(
-                    LocalSharedTransitionScope provides this@SharedTransitionLayout,
-                    LocalNavAnimatedScope provides this@AnimatedContent
-                ) {
-                when (current) {
-                    Screen.AUTOMATIONS -> AutomationListScreen(
-                        viewModel = listViewModel,
-                        listening = voiceState is AssistantState.Listening,
-                        voiceLevel = (voiceState as? AssistantState.Listening)?.level ?: 0f,
-                        onCreate = {
-                            editorViewModel.load(null)
-                            push(Screen.EDITOR)
-                        },
-                        onEdit = { automation ->
-                            editorViewModel.edit(automation)
-                            push(Screen.EDITOR)
-                        },
-                        onMic = {
-                            if (voiceState is AssistantState.Idle) listen() else voiceViewModel.reset()
-                        },
-                        onOpenSettings = { push(Screen.SYSTEM_SETTINGS) },
-                        onOpenLogs = { push(Screen.LOGS) },
-                    )
-
-                    Screen.EDITOR -> EditorScreen(
-                        viewModel = editorViewModel,
-                        isBackendAvailable = isBackendAvailable,
-                        onBack = { pop() },
-                    )
-
-                    Screen.SYSTEM_SETTINGS -> SystemSettingsScreen(
-                        viewModel = systemSettingsViewModel,
-                        onBack = { pop() },
-                        onOpenLegacySettings = { push(Screen.SETTINGS) },
-                        onOpenLogs = { push(Screen.LOGS) },
-                    )
-
-                    Screen.LOGS -> LogsScreen(
-                        viewModel = logsViewModel,
-                        onBack = { pop() },
-                    )
-
-                    Screen.SETTINGS -> SettingsScreen(
-                        vm = vm,
-                        onBack = { pop() },
-                    )
+    IosBackground {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                val forward = targetState.depth > initialState.depth
+                if (forward) {
+                    (slideInHorizontally(IosMotion.standard()) { it } togetherWith
+                        slideOutHorizontally(IosMotion.standard()) { -it / 3 } + fadeOut())
+                } else {
+                    (slideInHorizontally(IosMotion.standard()) { -it / 3 } + fadeIn() togetherWith
+                        slideOutHorizontally(IosMotion.standard()) { it })
                 }
-                }
+            },
+            label = "navigation",
+            modifier = Modifier.fillMaxSize()
+        ) { current ->
+            when (current) {
+                Screen.HOME -> AutomationListScreen(
+                    viewModel = listViewModel,
+                    talosStatus = talosStatus,
+                    talosEnabled = talosEnabled,
+                    wakeWord = wakeWord,
+                    listening = voiceState is AssistantState.Listening,
+                    voiceLevel = (voiceState as? AssistantState.Listening)?.level ?: 0f,
+                    onToggleTalos = ::toggleTalos,
+                    onOpenTalos = { push(Screen.TALOS) },
+                    onCreate = {
+                        editorViewModel.load(null)
+                        push(Screen.EDITOR)
+                    },
+                    onEdit = { automation ->
+                        editorViewModel.edit(automation)
+                        push(Screen.EDITOR)
+                    },
+                    onMic = {
+                        if (voiceState is AssistantState.Idle) voiceViewModel.listen() else voiceViewModel.reset()
+                    },
+                    onOpenSettings = { push(Screen.SETTINGS) },
+                    topBanner = { BandeauMiseAJour() }
+                )
+
+                Screen.EDITOR -> EditorScreen(
+                    viewModel = editorViewModel,
+                    wakeWord = wakeWord,
+                    isBackendAvailable = isBackendAvailable,
+                    onBack = { pop() }
+                )
+
+                Screen.SETTINGS -> SystemSettingsScreen(
+                    viewModel = settingsViewModel,
+                    appearance = appearance,
+                    onAppearanceChange = onAppearanceChange,
+                    onBack = { pop() },
+                    onOpenTalos = { push(Screen.TALOS) },
+                    onOpenLogs = { push(Screen.LOGS) },
+                    onRequestPermission = ::requestPermission
+                )
+
+                Screen.TALOS -> TalosSetupScreen(
+                    onBack = { pop() },
+                    onRequestPermission = ::requestPermission
+                )
+
+                Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
             }
         }
 
-        CompositionLocalProvider(LocalHazeState provides rootHaze) {
+        Box(Modifier.fillMaxSize()) {
             ListeningIsland(
                 state = voiceState,
                 onStop = voiceViewModel::reset,
-                onRetry = { listen() },
+                onRetry = voiceViewModel::listen,
                 onChoose = voiceViewModel::choose,
-                // C'est comme ça que le catalogue se construit à l'usage : la phrase
-                // non reconnue ouvre l'éditeur déjà pré-rempli.
+                // La phrase non reconnue ouvre l'éditeur déjà pré-rempli : le catalogue se
+                // construit à l'usage.
                 onCreateAutomation = { phrase ->
                     voiceViewModel.reset()
                     editorViewModel.load(null, initialPhrase = phrase)
                     if (screen != Screen.EDITOR) push(Screen.EDITOR)
-                },
+                }
             )
         }
     }

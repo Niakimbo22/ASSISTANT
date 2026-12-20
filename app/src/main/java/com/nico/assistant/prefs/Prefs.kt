@@ -35,6 +35,46 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_GAP, 0.15f)
         set(value) = sp.edit().putFloat(KEY_GAP, value.coerceIn(0f, 0.5f)).apply()
 
+    // --- Talos : écoute permanente du mot d'activation ------------------------
+
+    /** L'utilisateur veut que Talos écoute en permanence (relancé après redémarrage). */
+    var wakeEnabled: Boolean
+        get() = sp.getBoolean(KEY_WAKE_ENABLED, false)
+        set(value) = sp.edit().putBoolean(KEY_WAKE_ENABLED, value).apply()
+
+    /** Clé d'accès Picovoice (gratuite, propre à l'utilisateur, jamais dans le dépôt). */
+    var picovoiceKey: String
+        get() = sp.getString(KEY_PICOVOICE, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_PICOVOICE, value.trim()).apply()
+
+    /**
+     * Nom affiché du mot d'activation importé (« Talos »), ou vide : on utilise alors le
+     * mot intégré « Jarvis ». Le fichier lui-même vit dans `filesDir/wake/`.
+     */
+    var customWakeWord: String
+        get() = sp.getString(KEY_WAKE_WORD, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_WAKE_WORD, value.trim()).apply()
+
+    /** Sensibilité de la détection, 0 (strict) à 1 (laxiste). */
+    var wakeSensitivity: Float
+        get() = sp.getFloat(KEY_WAKE_SENSITIVITY, 0.6f)
+        set(value) = sp.edit().putFloat(KEY_WAKE_SENSITIVITY, value.coerceIn(0.1f, 0.95f)).apply()
+
+    /** Petit son quand Talos se réveille. */
+    var wakeChime: Boolean
+        get() = sp.getBoolean(KEY_WAKE_CHIME, true)
+        set(value) = sp.edit().putBoolean(KEY_WAKE_CHIME, value).apply()
+
+    /** L'assistant répond à voix haute (sinon : seulement à l'écran et en vibrant). */
+    var speakReplies: Boolean
+        get() = sp.getBoolean(KEY_SPEAK_REPLIES, true)
+        set(value) = sp.edit().putBoolean(KEY_SPEAK_REPLIES, value).apply()
+
+    /** Apparence : AUTO, LIGHT ou DARK (nom de l'énum `Appearance`). */
+    var appearance: String
+        get() = sp.getString(KEY_APPEARANCE, "AUTO").orEmpty()
+        set(value) = sp.edit().putString(KEY_APPEARANCE, value).apply()
+
     fun resetThresholds() {
         sp.edit().remove(KEY_CONFIDENT).remove(KEY_FLOOR).remove(KEY_GAP).apply()
     }
@@ -47,5 +87,12 @@ class Prefs(context: Context) {
         private const val KEY_CONFIDENT = "match_confident"
         private const val KEY_FLOOR = "match_floor"
         private const val KEY_GAP = "match_gap"
+        private const val KEY_WAKE_ENABLED = "wake_enabled"
+        private const val KEY_PICOVOICE = "picovoice_key"
+        private const val KEY_WAKE_WORD = "wake_word"
+        private const val KEY_WAKE_SENSITIVITY = "wake_sensitivity"
+        private const val KEY_WAKE_CHIME = "wake_chime"
+        private const val KEY_SPEAK_REPLIES = "speak_replies"
+        private const val KEY_APPEARANCE = "appearance"
     }
 }

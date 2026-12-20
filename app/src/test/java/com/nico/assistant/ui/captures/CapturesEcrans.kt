@@ -1,0 +1,195 @@
+package com.nico.assistant.ui.captures
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.unit.dp
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import org.robolectric.annotation.GraphicsMode
+import androidx.test.core.app.ApplicationProvider
+import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.core.pipeline.AssistantState
+import com.nico.assistant.core.executor.ExecutionReport
+import com.nico.assistant.core.executor.ActionOutcome
+import com.nico.assistant.action.ActionResult
+import com.nico.assistant.ui.voice.ListeningIsland
+import com.nico.assistant.data.repo.AutomationRepository
+import com.nico.assistant.ui.editor.EditorScreen
+import com.nico.assistant.ui.editor.EditorViewModel
+import com.nico.assistant.ui.list.AutomationListScreen
+import com.nico.assistant.ui.list.AutomationListViewModel
+import com.nico.assistant.ui.list.AutomationTemplates
+import com.nico.assistant.ui.settings.TalosSetupScreen
+import com.nico.assistant.ui.theme.Appearance
+import com.nico.assistant.ui.theme.NicoAssistantTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+/**
+ * Captures d'écran des écrans principaux, rendues sur la JVM (Robolectric, rendu natif),
+ * pour relire la refonte sans téléphone. Lancées seulement à la demande :
+ * `./gradlew testDebugUnitTest -Pcaptures --tests '*CapturesEcrans*'` ; les PNG arrivent
+ * dans `app/build/captures/`.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w393dp-h852dp-xhdpi", sdk = [34])
+class CapturesEcrans {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+
+    @Before
+    fun seulementSurDemande() {
+        assumeTrue(System.getProperty("captures") != null)
+    }
+
+    private fun capture(nom: String, appearance: Appearance, content: @Composable () -> Unit) {
+        // Les animations infinies (orbe) empêcheraient l'interface d'être « au repos ».
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NicoAssistantTheme(appearance) { Box(Modifier.fillMaxSize()) { content() } }
+        }
+        compose.mainClock.advanceTimeBy(1_500)
+        val vue = compose.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
+        vue.draw(android.graphics.Canvas(bitmap))
+        val dossier = File("build/captures").apply { mkdirs() }
+        File(dossier, "$nom.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun remplir() = runBlocking {
+        val repo = AutomationRepository.from(app)
+        AutomationTemplates.all().forEach { repo.save(AutomationTemplates.instantiate(it)) }
+    }
+
+    @Test
+    fun accueilVide() = capture("01-accueil-vide-sombre", Appearance.DARK) {
+        AutomationListScreen(
+            viewModel = AutomationListViewModel(app),
+            talosStatus = TalosStatus.Off,
+            talosEnabled = false,
+            wakeWord = "Talos",
+            listening = false,
+            voiceLevel = 0f,
+            onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}
+        )
+    }
+
+    @Test
+    fun accueilSombre() {
+        remplir()
+        capture("02-accueil-sombre", Appearance.DARK) {
+            AutomationListScreen(
+                viewModel = AutomationListViewModel(app),
+                talosStatus = TalosStatus.Listening("Talos"),
+                talosEnabled = true,
+                wakeWord = "Talos",
+                listening = false,
+                voiceLevel = 0f,
+                onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}
+            )
+        }
+    }
+
+    @Test
+    fun accueilClair() {
+        remplir()
+        capture("03-accueil-clair", Appearance.LIGHT) {
+            AutomationListScreen(
+                viewModel = AutomationListViewModel(app),
+                talosStatus = TalosStatus.Listening("Talos"),
+                talosEnabled = true,
+                wakeWord = "Talos",
+                listening = false,
+                voiceLevel = 0f,
+                onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}
+            )
+        }
+    }
+
+    @Test
+    fun editeur() {
+        val vm = EditorViewModel(app)
+        vm.edit(AutomationTemplates.instantiate(AutomationTemplates.all().first()))
+        capture("04-editeur-sombre", Appearance.DARK) {
+            EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {})
+        }
+    }
+
+    @Test
+    fun reglagesTalos() = capture("05-talos-sombre", Appearance.DARK) {
+        TalosSetupScreen(onBack = {}, onRequestPermission = {})
+    }
+
+    @Test
+    fun reglages() = capture("06-reglages-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.settings.SystemSettingsScreen(
+            viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
+            appearance = Appearance.DARK,
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onRequestPermission = {}
+        )
+    }
+
+    @Test
+    fun ecouteEnCours() = capture("07-ecoute-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            ListeningIsland(
+                state = AssistantState.Listening(partial = "allume la lampe", level = 6f),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    @Test
+    fun ecouteTerminee() {
+        val bonneNuit = AutomationTemplates.instantiate(AutomationTemplates.all().first())
+        val rapport = ExecutionReport(bonneNuit, bonneNuit.actions.map { ActionOutcome(it, ActionResult.Success()) })
+        capture("08-resultat-clair", Appearance.LIGHT) {
+            com.nico.assistant.ui.theme.IosBackground {
+                ListeningIsland(
+                    state = AssistantState.Done(rapport),
+                    onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun icone() = capture("09-icone", Appearance.DARK) {
+        androidx.compose.foundation.layout.Row(Modifier.padding(24.dp)) {
+            for (taille in listOf(180, 96, 48)) {
+                Box(
+                    Modifier.size(taille.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape((taille * 0.23f).dp))
+                ) {
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(com.nico.assistant.R.drawable.ic_launcher_background), null,
+                        Modifier.matchParentSize().scale(1.5f)
+                    )
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(com.nico.assistant.R.drawable.ic_launcher_foreground), null,
+                        Modifier.matchParentSize().scale(1.5f)
+                    )
+                }
+                androidx.compose.foundation.layout.Spacer(Modifier.size(24.dp))
+            }
+        }
+    }
+}

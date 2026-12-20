@@ -38,7 +38,7 @@ fun AppIcon(packageName: String, modifier: Modifier = Modifier, size: Dp = 36.dp
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(if (bitmap == null) NicoColors.GlassFill else androidx.compose.ui.graphics.Color.Transparent, shape)
+            .background(if (bitmap == null) Ios.colors.fill else androidx.compose.ui.graphics.Color.Transparent, shape)
     ) {
         bitmap?.let { Image(bitmap = it, contentDescription = null, modifier = Modifier.size(size)) }
     }

@@ -11,6 +11,7 @@ import android.text.TextUtils
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.nico.assistant.core.matching.TextNormalizer as NicoMatcher
 import com.nico.assistant.util.TextUtils as NicoText
 
 /**
@@ -69,6 +70,45 @@ class MusicAccessibilityService : AccessibilityService() {
         super.onDestroy()
         if (instance === this) instance = null
         handler.removeCallbacks(tick)
+    }
+
+    // --- Pilotage de l'écran (actions vocales) --------------------------------
+
+    /** Exécute une action globale (retour, accueil, capture…). */
+    private fun doGlobal(action: Int): Boolean = performGlobalAction(action)
+
+    /** Touche le premier élément de la fenêtre active dont le texte contient [text]. */
+    private fun doTapText(text: String): Boolean {
+        val wanted = NicoMatcher.normalize(text)
+        if (wanted.isEmpty()) return false
+        val root = rootInActiveWindow ?: return false
+        var target: AccessibilityNodeInfo? = null
+        traverse(root) { node ->
+            if (target == null) {
+                val label = "${node.text ?: ""} ${node.contentDescription ?: ""}"
+                if (NicoMatcher.normalize(label).contains(wanted)) target = node
+            }
+        }
+        val clickable = climbToClickable(target ?: return false) ?: return false
+        Log.i(TAG, "Toucher « $text » -> ${describe(clickable)}")
+        return clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    /** Écrit [text] dans le champ ayant le focus de saisie, sinon dans le premier champ éditable. */
+    private fun doTypeText(text: String, submit: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+            ?: findEditable(root)
+            ?: return false
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+        if (submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            field.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
+        return true
     }
 
     /** Démarre (ou redémarre) l'automate pour la requête en attente. */
@@ -359,6 +399,18 @@ class MusicAccessibilityService : AccessibilityService() {
             pendingQuery = q
             instance?.startAutomation()
         }
+
+        /** Action globale (`GLOBAL_ACTION_*`) ; `false` si le service n'est pas connecté. */
+        fun performGlobal(action: Int): Boolean =
+            runCatching { instance?.doGlobal(action) }.getOrNull() ?: false
+
+        /** Touche l'élément affichant [text] ; `false` si introuvable ou service non connecté. */
+        fun tapText(text: String): Boolean =
+            runCatching { instance?.doTapText(text) }.getOrNull() ?: false
+
+        /** Écrit [text] dans le champ actif ; `false` si aucun champ ou service non connecté. */
+        fun typeText(text: String, submit: Boolean): Boolean =
+            runCatching { instance?.doTypeText(text, submit) }.getOrNull() ?: false
 
         /** Le service est-il actuellement actif (connecté) ? */
         fun isRunning(): Boolean = instance != null

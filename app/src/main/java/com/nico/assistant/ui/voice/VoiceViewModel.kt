@@ -2,45 +2,27 @@ package com.nico.assistant.ui.voice
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.matching.MatchResult
-import com.nico.assistant.core.pipeline.AssistantPipeline
 import com.nico.assistant.core.pipeline.AssistantState
-import com.nico.assistant.tts.TtsManager
-import kotlinx.coroutines.Job
+import com.nico.assistant.core.session.AssistantSession
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 
+/**
+ * Pont entre l'écran et la session d'écoute unique du processus ([AssistantSession]) : un
+ * appui sur le micro et le mot d'activation passent par le même pipeline, donc la carte
+ * d'écoute montre aussi ce que fait Talos quand on l'appelle à la voix.
+ */
 class VoiceViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val ttsDelegate = lazy { TtsManager(application) }
-    private val tts by ttsDelegate
-
-    private val pipeline = AssistantPipeline.create(application, Speaker { text -> tts.speak(text) })
-
-    val state: StateFlow<AssistantState> = pipeline.state
-
-    private var session: Job? = null
-
-    fun listen() {
-        session?.cancel()
-        session = viewModelScope.launch { pipeline.listenAndRun() }
+    init {
+        AssistantSession.init(application)
     }
 
-    fun choose(result: MatchResult, heard: String) {
-        session?.cancel()
-        session = viewModelScope.launch { pipeline.confirm(result, heard) }
-    }
+    val state: StateFlow<AssistantState> = AssistantSession.state
 
-    fun reset() {
-        session?.cancel()
-        pipeline.cancel()
-    }
+    fun listen() = AssistantSession.listen(getApplication())
 
-    override fun onCleared() {
-        super.onCleared()
-        session?.cancel()
-        if (ttsDelegate.isInitialized()) tts.shutdown()
-    }
+    fun choose(result: MatchResult, heard: String) = AssistantSession.choose(result, heard)
+
+    fun reset() = AssistantSession.cancel()
 }

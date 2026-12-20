@@ -65,6 +65,7 @@ enum class ActionCategory(val label: String, val accent: Long) {
     COMMUNICATION("Communication", 0xFF3DD68C),
     MEDIA("Média", 0xFFFF5FA2),
     SYSTEME("Système", 0xFFFF9F43),
+    ECRAN("Pilotage de l'écran", 0xFF5E5CE6),
     UTILITAIRES("Utilitaires", 0xFFA78BFA)
 }
 

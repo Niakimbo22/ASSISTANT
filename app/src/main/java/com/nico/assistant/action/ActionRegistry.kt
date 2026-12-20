@@ -1,6 +1,10 @@
 package com.nico.assistant.action
 
 import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.GlobalAction
+import com.nico.assistant.action.impl.TakeScreenshotAction
+import com.nico.assistant.action.impl.TapTextAction
+import com.nico.assistant.action.impl.TypeTextAction
 import com.nico.assistant.action.impl.CopyToClipboardAction
 import com.nico.assistant.action.impl.CreateNoteAction
 import com.nico.assistant.action.impl.LaunchAppAction
@@ -55,6 +59,11 @@ object ActionRegistry {
         PlayMusicSearchAction(),
         // ACCESSIBILITY
         PlayMusicUiAction(),
+        // ACCESSIBILITY — pilotage de l'écran
+        TakeScreenshotAction(),
+        GlobalAction(),
+        TapTextAction(),
+        TypeTextAction(),
         // SHIZUKU, avec repli quand il n'est pas prêt
         ToggleWifiAction(),
         ToggleBluetoothAction(),

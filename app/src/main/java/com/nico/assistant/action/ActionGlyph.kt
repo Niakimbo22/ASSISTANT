@@ -38,5 +38,9 @@ enum class ActionGlyph {
     NOTE,
     COPY,
     NOTIFICATION,
-    AUTOMATION
+    AUTOMATION,
+    SCREENSHOT,
+    GESTURE,
+    TOUCH,
+    KEYBOARD
 }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Config du service d'accessibilité NicoAssistant Music.
+<!-- Config du service d'accessibilité NicoAssistant (nom de classe historique : Music).
      On écoute les changements d'état/contenu des fenêtres pour piloter l'UI
      de l'appli musique, et on demande la récupération du contenu des fenêtres. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"

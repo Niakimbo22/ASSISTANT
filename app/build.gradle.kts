@@ -1,3 +1,10 @@
+/**
+ * Numéro de build injecté par la CI (`NICO_NUMERO_BUILD` = `github.run_number`) : il sert de
+ * versionCode, que la mise à jour intégrée compare pour savoir s'il existe plus récent.
+ * Hors CI, plancher à 1.
+ */
+val numeroBuild: Int = System.getenv("NICO_NUMERO_BUILD")?.toIntOrNull() ?: 1
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -14,11 +21,25 @@ android {
         applicationId = "com.nico.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = numeroBuild
+        versionName = "2.$numeroBuild"
+    }
+
+    // Keystore versionné (comme NCOS) : chaque build est signé par la même clé, condition pour
+    // qu'Android accepte de mettre à jour l'app par-dessus elle-même.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -44,6 +65,13 @@ android {
             // Robolectric a besoin des ressources et du manifest fusionnés pour
             // faire tourner Room sur la JVM, sans appareil ni émulateur.
             isIncludeAndroidResources = true
+            // Captures d'écran à la demande : ./gradlew testDebugUnitTest -Pcaptures
+            all { test ->
+                if (project.hasProperty("captures")) {
+                    test.systemProperty("captures", "1")
+                    test.systemProperty("robolectric.graphicsMode", "NATIVE")
+                }
+            }
         }
     }
 }
@@ -57,6 +85,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.activity.compose)
 
     implementation(platform(libs.androidx.compose.bom))
@@ -80,8 +109,15 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
 
+    // Mot d'activation (Talos)
+    implementation(libs.porcupine.android)
+
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Captures d'écran des écrans sur la JVM (Robolectric, rendu natif) : voir CapturesEcrans.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

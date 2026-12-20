@@ -48,7 +48,9 @@ class AssistantPipeline(
     private val executor: ActionExecutor,
     private val repository: AutomationRepository,
     private val speaker: Speaker,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Mots d'activation à retirer en tête de phrase (« Talos, bonne nuit » → « bonne nuit »). */
+    private val wakeWords: () -> List<String> = { emptyList() }
 ) {
 
     private val _state = MutableStateFlow<AssistantState>(AssistantState.Idle)
@@ -69,7 +71,11 @@ class AssistantPipeline(
     }
 
     /** Point d'entrée testable : ce que ferait le pipeline pour une phrase déjà transcrite. */
-    suspend fun handle(heard: String, alternatives: List<String> = emptyList()) {
+    suspend fun handle(rawHeard: String, rawAlternatives: List<String> = emptyList()) {
+        // Dit d'une traite, le mot d'activation arrive parfois dans la transcription.
+        val words = wakeWords()
+        val heard = stripWakeWord(rawHeard, words)
+        val alternatives = rawAlternatives.map { stripWakeWord(it, words) }
         _state.value = AssistantState.Thinking(heard)
         Log.i(TAG, "Entendu « $heard » (+${alternatives.size} alternatives)")
 
@@ -162,6 +168,21 @@ class AssistantPipeline(
     companion object {
         private const val TAG = "NICO_MATCH"
 
+        /**
+         * Retire un mot d'activation en tête de [text], avec la ponctuation qui le suit :
+         * « Talos, bonne nuit » → « bonne nuit ». Le reste est rendu tel quel.
+         */
+        fun stripWakeWord(text: String, words: List<String>): String {
+            val trimmed = text.trim()
+            for (word in words.filter { it.isNotBlank() }) {
+                val pattern = Regex("^(?:(?:dis|hey|ok|eh)\\s+)?" + Regex.escape(word.trim()) + "(?=[\\s,.!?:;-]|$)[\\s,.!?:;-]*", RegexOption.IGNORE_CASE)
+                val match = pattern.find(trimmed) ?: continue
+                val rest = trimmed.substring(match.range.last + 1).trim()
+                if (rest.isNotEmpty()) return rest
+            }
+            return trimmed
+        }
+
         /** Câblage standard, tel qu'utilisé par l'app. */
         fun create(context: Context, speaker: Speaker): AssistantPipeline {
             val repository = AutomationRepository.from(context)
@@ -175,7 +196,8 @@ class AssistantPipeline(
                     shizuku = ShizukuManager.shared()
                 ),
                 repository = repository,
-                speaker = speaker
+                speaker = speaker,
+                wakeWords = { listOf(com.nico.assistant.core.wake.TalosService.wordLabel(context), "talos", "jarvis") }
             )
         }
     }

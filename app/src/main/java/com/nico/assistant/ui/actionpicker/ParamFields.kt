@@ -1,23 +1,27 @@
 package com.nico.assistant.ui.actionpicker
 
 import android.content.Context
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -29,12 +33,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.drawable.toBitmap
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.apps.AppEntry
@@ -42,26 +54,28 @@ import com.nico.assistant.apps.AppRepository
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.ui.theme.AppIcon
-import com.nico.assistant.ui.theme.FieldLabel
-import com.nico.assistant.ui.theme.GlassChip
-import com.nico.assistant.ui.theme.GlassIconButton
-import com.nico.assistant.ui.theme.GlassSegmentedControl
-import com.nico.assistant.ui.theme.GlassSelectField
-import com.nico.assistant.ui.theme.GlassSheet
-import com.nico.assistant.ui.theme.GlassSheetHeader
-import com.nico.assistant.ui.theme.GlassTextField
-import com.nico.assistant.ui.theme.NicoColors
-import com.nico.assistant.ui.theme.NicoSpacing
-import com.nico.assistant.ui.theme.OptionRow
+import com.nico.assistant.ui.theme.Ios
+import com.nico.assistant.ui.theme.IosAccessory
+import com.nico.assistant.ui.theme.IosMetrics
+import com.nico.assistant.ui.theme.IosPressableRow
+import com.nico.assistant.ui.theme.IosRow
+import com.nico.assistant.ui.theme.IosSearchField
+import com.nico.assistant.ui.theme.IosSection
+import com.nico.assistant.ui.theme.IosSegmented
+import com.nico.assistant.ui.theme.IosSheet
+import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Le champ correspondant à un [ParamSpec]. **Aucun formulaire n'est écrit à la main** :
- * ajouter une action rend son formulaire disponible automatiquement (spec §5.2 et §7.4).
- * Seul le rendu change avec le design system : même boîte de verre pour tous les champs.
+/*
+ * Formulaires générés depuis un schéma (`paramsSchema` des actions, `ConditionSpecs` des
+ * conditions). **Aucun formulaire n'est écrit à la main** (spec §5.2) : ajouter une action
+ * rend son formulaire disponible automatiquement. Seul le rendu change : des sections de
+ * liste groupée, comme dans Raccourcis sur iPhone.
  */
+
+/** Un paramètre = une section : son nom en en-tête, le champ, l'aide en pied. */
 @Composable
 fun ParamField(
     spec: ParamSpec,
@@ -69,138 +83,253 @@ fun ParamField(
     availableSlots: List<String>,
     onValueChange: (String) -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(NicoSpacing.xs)
-    ) {
-        when (spec.type) {
-            ParamType.ENUM -> EnumField(spec, value, onValueChange)
-            ParamType.TOGGLE -> ToggleField(spec, value, onValueChange)
-            ParamType.APP_PICKER -> AppPickerField(spec, value, onValueChange)
-            ParamType.AUTOMATION_PICKER -> AutomationPickerField(spec, value, onValueChange)
-            ParamType.NUMBER, ParamType.DURATION ->
-                PlainTextField(spec, value, KeyboardType.Number, onValueChange)
-            ParamType.URL -> PlainTextField(spec, value, KeyboardType.Uri, onValueChange)
-            else -> PlainTextField(spec, value, KeyboardType.Text, onValueChange)
+    val header = spec.label + if (spec.required) "" else " (facultatif)"
+    val footer = cleanHint(spec.hint)
+    when (spec.type) {
+        ParamType.ENUM -> ChoiceList(header, footer, spec.options, value, onValueChange)
+        ParamType.TOGGLE -> IosSection(header = header, footer = footer) {
+            row {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    IosSegmented(options = ToggleOptions, selected = value, onSelect = onValueChange)
+                }
+            }
         }
+        ParamType.APP_PICKER -> AppPickerField(header, footer, value, spokenSlotOf(availableSlots), onValueChange)
+        ParamType.AUTOMATION_PICKER -> AutomationPickerField(header, value, onValueChange)
+        ParamType.NUMBER, ParamType.DURATION ->
+            TextParam(header, footer, spec, value, KeyboardType.Number, availableSlots, onValueChange)
+        ParamType.URL -> TextParam(header, footer, spec, value, KeyboardType.Uri, availableSlots, onValueChange)
+        else -> TextParam(header, footer, spec, value, KeyboardType.Text, availableSlots, onValueChange)
+    }
+}
 
-        if (spec.acceptsSlots && availableSlots.isNotEmpty()) {
-            SlotChips(availableSlots) { slot ->
-                // Un choix d'app ne se complète pas : le slot remplace la valeur.
-                if (spec.type == ParamType.APP_PICKER) onValueChange("{$slot}") else onValueChange(value + "{$slot}")
+/** Mots variables propres aux phrases (pas l'heure, la date…) : candidats pour « l'app que je nomme ». */
+private val SYSTEM_SLOT_NAMES = setOf("heure", "date", "batterie", "texte")
+
+private fun spokenSlotOf(slots: List<String>): String? = slots.firstOrNull { it !in SYSTEM_SLOT_NAMES }
+
+/** Les aides écrites pour les développeurs (« Accepte les {slots} ») ne s'affichent pas. */
+private fun cleanHint(hint: String?): String? =
+    hint?.takeUnless { it.contains('{') || it.contains("slot", ignoreCase = true) }?.takeIf { it.isNotBlank() }
+
+/** Un champ libre accepte les mots variables ; un menu ou une bascule, non. */
+private val ParamSpec.acceptsSlots: Boolean
+    get() = type in setOf(ParamType.TEXT, ParamType.URL, ParamType.NUMBER, ParamType.DURATION, ParamType.CONTACT_PICKER)
+
+@Composable
+private fun TextParam(
+    header: String,
+    footer: String?,
+    spec: ParamSpec,
+    value: String,
+    keyboard: KeyboardType,
+    availableSlots: List<String>,
+    onValueChange: (String) -> Unit
+) {
+    val colors = Ios.colors
+    val slots = if (spec.acceptsSlots) availableSlots else emptyList()
+    IosSection(header = header, footer = footer) {
+        row {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = IosMetrics.CellMinHeight)
+                    .padding(horizontal = IosMetrics.CellPaddingH, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    textStyle = IosType.body.copy(color = colors.label),
+                    cursorBrush = SolidColor(colors.accent),
+                    visualTransformation = SlotTransformation(colors.accent),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = keyboard,
+                        capitalization = if (keyboard == KeyboardType.Text) KeyboardCapitalization.Sentences else KeyboardCapitalization.None
+                    ),
+                    singleLine = keyboard != KeyboardType.Text,
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        if (value.isEmpty()) {
+                            Text(spec.default?.takeIf { it.isNotBlank() } ?: "Écris ici", style = IosType.body, color = colors.tertiaryLabel)
+                        }
+                        inner()
+                    }
+                )
+            }
+        }
+        if (slots.isNotEmpty()) {
+            row {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Insérer", style = IosType.footnote, color = colors.secondaryLabel)
+                    slots.forEach { slot ->
+                        SlotPill(slotLabel(slot)) { onValueChange(value + "{$slot}") }
+                    }
+                }
             }
         }
     }
 }
 
-/** Un champ libre accepte les slots ; un menu déroulant ou une bascule, non. */
-private val ParamSpec.acceptsSlots: Boolean
-    get() = type in setOf(
-        ParamType.TEXT,
-        ParamType.URL,
-        ParamType.NUMBER,
-        ParamType.DURATION,
-        ParamType.CONTACT_PICKER,
-        ParamType.APP_PICKER
-    )
+/** Nom lisible d'un mot variable : « l'heure », « ce que tu dis », « le contact ». */
+fun slotLabel(slot: String): String = when (slot) {
+    "heure" -> "L'heure"
+    "date" -> "La date"
+    "batterie" -> "La batterie"
+    "texte" -> "Ce que tu dis"
+    else -> slot.replaceFirstChar { it.uppercase() }
+}
 
 @Composable
-private fun PlainTextField(
-    spec: ParamSpec,
-    value: String,
-    keyboard: KeyboardType,
-    onValueChange: (String) -> Unit
+private fun SlotPill(text: String, onClick: () -> Unit) {
+    val colors = Ios.colors
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.accent.copy(alpha = 0.16f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Symbols.Add, null, tint = colors.accent, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(text, style = IosType.footnote.copy(fontWeight = FontWeight.Medium), color = colors.accent)
+    }
+}
+
+/**
+ * Affiche « {heure} » comme une étiquette « heure » colorée, sans accolades : l'utilisateur
+ * voit un mot, pas du code. Le texte stocké, lui, garde la syntaxe que le moteur comprend.
+ */
+class SlotTransformation(private val accent: Color) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val source = text.text
+        val tokens = Regex("\\{([^{}]+)\\}").findAll(source).toList()
+        if (tokens.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+
+        // Correspondances caractère par caractère, construites en même temps que le texte.
+        val toTransformed = IntArray(source.length + 1)
+        val toOriginal = ArrayList<Int>()
+        val out = buildAnnotatedString {
+            var cursor = 0
+            for (token in tokens) {
+                for (i in cursor until token.range.first) {
+                    toTransformed[i] = length
+                    toOriginal += i
+                    append(source[i])
+                }
+                val label = " ${slotLabel(token.groupValues[1]).lowercase()} "
+                val start = length
+                withStyle(SpanStyle(color = accent, background = accent.copy(alpha = 0.16f), fontWeight = FontWeight.Medium)) {
+                    append(label)
+                }
+                for (i in token.range) toTransformed[i] = start
+                repeat(label.length) { toOriginal += token.range.last + 1 }
+                cursor = token.range.last + 1
+            }
+            for (i in cursor until source.length) {
+                toTransformed[i] = length
+                toOriginal += i
+                append(source[i])
+            }
+            toTransformed[source.length] = length
+            toOriginal += source.length
+        }
+        return TransformedText(out, object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int = toTransformed[offset.coerceIn(0, source.length)]
+            override fun transformedToOriginal(offset: Int): Int = toOriginal[offset.coerceIn(0, toOriginal.lastIndex)]
+        })
+    }
+}
+
+/** Liste à coche iOS : une ligne par option. */
+@Composable
+fun ChoiceList(
+    header: String?,
+    footer: String?,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit
 ) {
-    GlassTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = spec.label,
-        required = spec.required,
-        placeholder = spec.default?.takeIf { it.isNotBlank() },
-        supportingText = spec.hint,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard)
-    )
-}
-
-@Composable
-private fun EnumField(spec: ParamSpec, value: String, onValueChange: (String) -> Unit) {
-    val known = spec.options.firstOrNull { it.first == value }?.second
-    GlassSelectField(
-        label = spec.label,
-        display = known ?: value.ifBlank { "À choisir" },
-        placeholder = known == null && value.isBlank(),
-        options = spec.options,
-        selected = value,
-        required = spec.required,
-        supportingText = spec.hint,
-        onPick = onValueChange
-    )
-}
-
-@Composable
-private fun ToggleField(spec: ParamSpec, value: String, onValueChange: (String) -> Unit) {
-    Column {
-        FieldLabel(spec.label, spec.required)
-        GlassSegmentedControl(options = ToggleOptions, selected = value, onSelect = onValueChange)
+    IosSection(header = header, footer = footer) {
+        options.forEach { (value, label) ->
+            row {
+                IosRow(
+                    title = label,
+                    accessory = if (value == selected) IosAccessory.Check else IosAccessory.None,
+                    onClick = { onSelect(value) }
+                )
+            }
+        }
     }
 }
 
 /** Les automatisations existantes, pour la composition (RUN_AUTOMATION). */
 @Composable
-private fun AutomationPickerField(spec: ParamSpec, value: String, onValueChange: (String) -> Unit) {
+private fun AutomationPickerField(header: String, value: String, onValueChange: (String) -> Unit) {
     val context = LocalContext.current
     val automations by remember { AutomationRepository.from(context).observeAll() }
         .collectAsState(initial = emptyList())
-    val current = automations.firstOrNull { it.id == value }
-
-    GlassSelectField(
-        label = spec.label,
-        display = current?.name ?: "À choisir",
-        placeholder = current == null,
-        options = automations.map { it.id to it.name.ifBlank { "Sans nom" } },
-        selected = value,
-        required = spec.required,
-        leadingIcon = Symbols.AccountTreeFilled,
-        onPick = onValueChange
-    )
+    if (automations.isEmpty()) {
+        IosSection(header = header, footer = "Crée d'abord un autre raccourci.") {}
+    } else {
+        ChoiceList(header, null, automations.map { it.id to it.name.ifBlank { "Sans nom" } }, value, onValueChange)
+    }
 }
 
-/**
- * Choix d'app : champ libre (paquet ou slot) + sélecteur des apps réellement installées.
- * Le nom lisible de l'app choisie s'affiche dessous.
- */
+/** Choix d'app parmi celles réellement installées : jamais un paquet codé en dur. */
 @Composable
-private fun AppPickerField(spec: ParamSpec, value: String, onValueChange: (String) -> Unit) {
+private fun AppPickerField(
+    header: String,
+    footer: String?,
+    value: String,
+    spokenSlot: String?,
+    onValueChange: (String) -> Unit
+) {
     val context = LocalContext.current
     var showPicker by remember { mutableStateOf(false) }
-    val resolved = remember(value) { resolveAppLabel(context, value) }
+    val resolved = remember(value) { appLabelOf(context, value) }
+    val spoken = value.startsWith("{")
 
-    GlassTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = spec.label,
-        required = spec.required,
-        placeholder = "Choisis une app",
-        supportingText = when {
-            resolved != null -> "→ $resolved"
-            value.startsWith("{") -> "L'app sera celle que tu nommes à voix haute"
-            else -> spec.hint
-        },
-        trailing = {
-            GlassIconButton(
-                icon = Symbols.AppsFilled,
-                contentDescription = "Choisir dans les apps installées",
-                onClick = { showPicker = true },
-                tint = NicoColors.TextSecondary
-            )
+    IosSection(
+        header = header,
+        footer = if (spoken) "L'app sera celle que tu nommes à voix haute." else footer
+    ) {
+        row {
+            IosPressableRow(onClick = { showPicker = true }) {
+                if (resolved != null) {
+                    AppIcon(value, size = 30.dp)
+                    Spacer(Modifier.width(14.dp))
+                }
+                Text(
+                    when {
+                        resolved != null -> resolved
+                        spoken -> "L'app que je nomme"
+                        value.isNotBlank() -> value
+                        else -> "Choisir une app"
+                    },
+                    style = IosType.body,
+                    color = if (resolved == null && !spoken && value.isBlank()) Ios.colors.accent else Ios.colors.label,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(Symbols.ChevronRight, null, tint = Ios.colors.tertiaryLabel, modifier = Modifier.size(20.dp))
+            }
         }
-    )
+    }
 
     if (showPicker) {
         AppPickerSheet(
             selected = value,
+            spokenSlot = spokenSlot,
             onPick = {
-                onValueChange(it.packageName)
+                onValueChange(it)
                 showPicker = false
             },
             onDismiss = { showPicker = false }
@@ -208,7 +337,8 @@ private fun AppPickerField(spec: ParamSpec, value: String, onValueChange: (Strin
     }
 }
 
-private fun resolveAppLabel(context: Context, pkg: String): String? {
+/** Nom lisible d'une app ; `null` pour un mot variable ou une app absente. */
+fun appLabelOf(context: Context, pkg: String): String? {
     if (pkg.isBlank() || pkg.contains('{')) return null
     return runCatching {
         val pm = context.packageManager
@@ -216,15 +346,13 @@ private fun resolveAppLabel(context: Context, pkg: String): String? {
     }.getOrNull()
 }
 
-/**
- * Les apps réellement installées, jamais un paquet codé en dur : recherche collée en haut,
- * liste avec les vraies icônes, chargées hors du fil principal.
- */
+/** Les apps installées, recherche en haut, vraies icônes. [onPick] reçoit le paquet. */
 @Composable
-private fun AppPickerSheet(
+fun AppPickerSheet(
     selected: String,
-    onPick: (AppEntry) -> Unit,
-    onDismiss: () -> Unit
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+    spokenSlot: String? = null
 ) {
     val context = LocalContext.current
     var search by remember { mutableStateOf("") }
@@ -235,71 +363,51 @@ private fun AppPickerSheet(
         val needle = TextNormalizer.normalize(search)
         apps.orEmpty().filter { needle.isEmpty() || TextNormalizer.normalize(it.label).contains(needle) }
     }
+    val colors = Ios.colors
 
-    GlassSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
-            GlassSheetHeader(title = "Applications installées")
-            GlassTextField(
-                value = search,
-                onValueChange = { search = it },
-                placeholder = "Rechercher une app",
-                leadingIcon = Symbols.Search,
-                modifier = Modifier.padding(horizontal = NicoSpacing.gutter).padding(bottom = NicoSpacing.sm)
-            )
-            if (apps == null) {
-                Text(
-                    "Chargement…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NicoColors.TextSecondary,
-                    modifier = Modifier.padding(NicoSpacing.gutter)
-                )
-            }
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f).navigationBarsPadding(),
-                contentPadding = PaddingValues(horizontal = NicoSpacing.md, vertical = NicoSpacing.xs)
-            ) {
-                items(filtered, key = { it.packageName }) { app ->
-                    OptionRow(
-                        label = app.label,
-                        description = app.packageName,
-                        selected = app.packageName == selected,
-                        onClick = { onPick(app) },
-                        leading = { AppIcon(app.packageName) }
-                    )
+    IosSheet(title = "Applications", onDismiss = onDismiss, fullHeight = true) {
+        IosSearchField(
+            query = search,
+            onQueryChange = { search = it },
+            placeholder = "Rechercher une app",
+            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)
+        )
+        LazyColumn(Modifier.fillMaxWidth().fillMaxHeight()) {
+            if (spokenSlot != null && search.isBlank()) {
+                item {
+                    IosSection(footer = "L'app sera le mot que tu dis à la place de « ${slotLabel(spokenSlot).lowercase()} » dans ta phrase.") {
+                        row {
+                            IosRow(
+                                title = "L'app que je nomme",
+                                icon = { com.nico.assistant.ui.theme.IosIconTile(Symbols.MicFilled, colors.purple) },
+                                accessory = if (selected.startsWith("{")) IosAccessory.Check else IosAccessory.None,
+                                onClick = { onPick("{$spokenSlot}") }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
                 }
             }
+            item {
+                if (apps == null) {
+                    Text("Chargement…", style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(20.dp))
+                }
+            }
+            item {
+                IosSection(separatorInset = 60.dp) {
+                    filtered.forEach { app ->
+                        row {
+                            IosRow(
+                                title = app.label,
+                                icon = { AppIcon(app.packageName, size = 30.dp) },
+                                accessory = if (app.packageName == selected) IosAccessory.Check else IosAccessory.None,
+                                onClick = { onPick(app.packageName) }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
-
-/**
- * Les slots disponibles, cliquables : c'est ce qui rend les variables découvrables
- * sans documentation.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SlotChips(slots: List<String>, onInsert: (String) -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Text(
-            "Insérer",
-            style = MaterialTheme.typography.bodySmall,
-            color = NicoColors.TextTertiary,
-            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 2.dp)
-        )
-        for (slot in slots) {
-            GlassChip(
-                text = "{$slot}",
-                mono = true,
-                accent = SLOT_ACCENT,
-                leadingIcon = Symbols.Add,
-                onClick = { onInsert(slot) }
-            )
-        }
-    }
-}
-
-private val SLOT_ACCENT = NicoColors.Condition

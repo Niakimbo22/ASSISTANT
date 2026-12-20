@@ -53,5 +53,11 @@ enum class ActionType(
     CREATE_NOTE(ActionGlyph.NOTE),
     COPY_TO_CLIPBOARD(ActionGlyph.COPY),
     SHOW_TOAST(ActionGlyph.NOTIFICATION),
-    RUN_AUTOMATION(ActionGlyph.AUTOMATION)
+    RUN_AUTOMATION(ActionGlyph.AUTOMATION),
+
+    // Pilotage de l'écran — ACCESSIBILITY
+    TAKE_SCREENSHOT(ActionGlyph.SCREENSHOT),
+    GLOBAL_ACTION(ActionGlyph.GESTURE),
+    TAP_TEXT(ActionGlyph.TOUCH),
+    TYPE_TEXT(ActionGlyph.KEYBOARD)
 }
