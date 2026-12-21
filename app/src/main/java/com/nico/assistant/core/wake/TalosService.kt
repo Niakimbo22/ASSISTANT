@@ -69,6 +69,13 @@ class TalosService : Service(), MicArbiter.Holder {
     private var stateJob: Job? = null
     private var paused = false
 
+    /** Appel ou autre appli au micro : l'écoute se tait d'elle-même. */
+    private var enPause: RaisonPause? = null
+    private lateinit var garde: GardeMicro
+
+    /** Avant cet instant, un réveil vient sans doute de l'écho de Talos : il est ignoré. */
+    private var sourdJusqua = 0L
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -76,6 +83,17 @@ class TalosService : Service(), MicArbiter.Holder {
         engine = WakeEngine(this)
         AssistantSession.init(this)
         createChannels(this)
+        garde = GardeMicro(this) { raison ->
+            enPause = raison
+            Log.i(TAG, raison?.texte ?: "Micro libre : l'écoute reprend")
+            if (raison != null) {
+                engine.stop()
+            } else if (!paused && !engine.isRunning) {
+                startDetection()
+            }
+            refreshNotification()
+        }
+        garde.demarrer()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -92,7 +110,7 @@ class TalosService : Service(), MicArbiter.Holder {
         }
         if (!goForeground()) return START_NOT_STICKY
         MicArbiter.register(this)
-        if (!engine.isRunning && !paused) startDetection()
+        if (!engine.isRunning && !paused && enPause == null) startDetection()
         observeSession()
         return START_STICKY
     }
@@ -135,8 +153,10 @@ class TalosService : Service(), MicArbiter.Holder {
                     onError = { problem -> scope.launch { fail(problem) } }
                 )
             }
-            if (paused) {
-                // La session a pris le micro entre-temps : on le lui laisse.
+            garde.notreSession = engine.session
+            sourdJusqua = maxOf(sourdJusqua, System.currentTimeMillis() + SOURD_AU_DEPART_MS)
+            if (paused || enPause != null) {
+                // La session (ou un appel) a pris le micro entre-temps : on le lui laisse.
                 engine.stop()
                 return@launch
             }
@@ -153,6 +173,11 @@ class TalosService : Service(), MicArbiter.Holder {
 
     private fun onWake() {
         if (AssistantSession.isBusy) return
+        // Talos qui parle encore, ou l'écho de sa voix juste après : ce n'est pas un appel.
+        if (TtsManager.shared(this).isSpeaking || System.currentTimeMillis() < sourdJusqua) {
+            Log.i(TAG, "Mot ignoré : Talos vient de parler")
+            return
+        }
         Log.i(TAG, "Mot d'activation détecté")
         val prefs = Prefs(this)
         _status.value = TalosStatus.Awake(wordLabel(this))
@@ -179,7 +204,7 @@ class TalosService : Service(), MicArbiter.Holder {
             // On rend le micro une fois la réponse vocale terminée : Talos ne doit pas s'entendre.
             TtsManager.shared(this@TalosService).awaitSilence()
             delay(RESUME_DELAY_MS)
-            if (!paused && !engine.isRunning) startDetection()
+            if (!paused && enPause == null && !engine.isRunning) startDetection()
         }
     }
 
@@ -199,7 +224,7 @@ class TalosService : Service(), MicArbiter.Holder {
     }
 
     /** Seul un problème mérite du texte dans la notification ; sinon elle reste muette. */
-    private fun problemText(): String? = (_status.value as? TalosStatus.Problem)?.problem?.message
+    private fun problemText(): String? = (_status.value as? TalosStatus.Problem)?.problem?.message ?: enPause?.texte
 
     private fun refreshNotification() {
         if (!canNotify(this)) return
@@ -251,6 +276,7 @@ class TalosService : Service(), MicArbiter.Holder {
     }
 
     private fun stopEverything() {
+        garde.arreter()
         MicArbiter.unregister(this)
         engine.stop()
         _status.value = TalosStatus.Off
@@ -259,6 +285,7 @@ class TalosService : Service(), MicArbiter.Holder {
     }
 
     override fun onDestroy() {
+        garde.arreter()
         MicArbiter.unregister(this)
         engine.stop()
         scope.cancel()
@@ -274,7 +301,10 @@ class TalosService : Service(), MicArbiter.Holder {
         private const val CHANNEL_ALERTS = "talos_alertes"
         private const val NOTIFICATION_ID = 42
         private const val REACTIVATE_ID = 43
-        private const val RESUME_DELAY_MS = 300L
+        private const val RESUME_DELAY_MS = 700L
+
+        /** L'écho d'une voix dure un peu : la détection qui repart reste sourde un instant. */
+        private const val SOURD_AU_DEPART_MS = 1_500L
 
         const val ACTION_STOP = "com.nico.assistant.talos.STOP"
         const val ACTION_RESTART = "com.nico.assistant.talos.RESTART"
