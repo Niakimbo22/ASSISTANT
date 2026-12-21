@@ -29,6 +29,15 @@ class TexteOralTest {
     }
 
     @Test
+    fun `une initiale seule se dit comme une lettre`() = verifier(
+        "J'appelle Hugo H ?" to "J'appelle Hugo ache ?",
+        "J'envoie à Lucas B. : « J'arrive » ?" to "J'envoie à Lucas bé : « J'arrive » ?",
+        "Message pour Léo W." to "Message pour Léo double vé.",
+        "Envoie un SMS par GPS, J'arrive. A plus, Y a pas." to "Envoie un SMS par GPS, J'arrive. A plus, Y a pas.",
+        "Le Wi-Fi, la 4G et l'USB-C" to "Le Wi-Fi, la 4G et l'USB-C"
+    )
+
+    @Test
     fun `heures`() = verifier(
         "Il est 14 h 50." to "Il est quatorze heures cinquante.",
         "Réveil à 7h05." to "Réveil à sept heures cinq.",
