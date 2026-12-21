@@ -51,6 +51,7 @@ import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.VoixNaturelle
+import com.nico.assistant.ui.propositions.SectionPropositions
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosBarButton
@@ -65,11 +66,14 @@ import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** Les étapes de l'accueil. Gemini et l'IA locale n'apparaissent que si le cerveau choisi en a besoin. */
-private enum class Etape { BIENVENUE, TOI, CERVEAU, GEMINI, LOCAL, CAPACITES, PERSONNALITE, PRET }
+private enum class Etape { BIENVENUE, TOI, CERVEAU, GEMINI, LOCAL, CAPACITES, PROPOSITIONS, PERSONNALITE, PRET }
 
 /**
  * Accueil de l'IA de Talos, façon Clock : un écran par sujet, un seul bouton pour avancer,
- * et tout est déjà réglé sur des valeurs sensées si on passe. Relançable depuis Réglages.
+ * et tout est déjà réglé sur des valeurs sensées si on passe.
+ *
+ * Rejouable depuis Réglages : le même parcours, avec les réglages du moment. Seul ce qu'on y
+ * change est changé, passer une étape ne touche à rien.
  *
  * @param onEssayer termine l'accueil et ouvre directement l'écoute.
  */
@@ -78,7 +82,10 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
     val context = LocalContext.current
     val reglages = remember { ReglagesIa(context) }
     val haptics = rememberHaptics()
-    var cerveau by remember { mutableStateOf(reglages.cerveau.takeIf { it != ChoixCerveau.AUCUN } ?: ChoixCerveau.LES_DEUX) }
+    val rejoue = remember { reglages.accueilVu }
+    var cerveau by remember {
+        mutableStateOf(reglages.cerveau.takeIf { rejoue || it != ChoixCerveau.AUCUN } ?: ChoixCerveau.LES_DEUX)
+    }
     var cleValide by remember { mutableStateOf(reglages.modeleGemini.isNotBlank()) }
     val modele by ModeleLocal.etat.collectAsState()
 
@@ -96,7 +103,7 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
     val etape = etapes[index.coerceIn(0, etapes.lastIndex)]
 
     fun finir(essai: Boolean) {
-        if (reglages.cerveau == ChoixCerveau.AUCUN) reglages.cerveau = cerveau
+        if (!rejoue && reglages.cerveau == ChoixCerveau.AUCUN) reglages.cerveau = cerveau
         reglages.accueilVu = true
         if (essai) onEssayer() else onTerminer()
     }
@@ -161,14 +168,14 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
                         .padding(bottom = 16.dp)
                 ) {
                     when (courante) {
-                        Etape.BIENVENUE -> Bienvenue()
+                        Etape.BIENVENUE -> Bienvenue(telechargerVoix = !rejoue || reglages.voix != ReglagesIa.VOIX_SYSTEME)
                         Etape.TOI -> {
                             Entete(Symbols.RecordVoiceOverFilled, Ios.colors.pink, "Faisons connaissance", "Je m'adresse à toi comment ?")
                             SectionToi(reglages)
                         }
                         Etape.CERVEAU -> {
                             Entete(Symbols.AutoAwesomeFilled, Ios.colors.purple, "Mon cerveau", "Où je réfléchis. Tu pourras changer quand tu veux.")
-                            SectionCerveau(reglages, avecDesactivee = false) { cerveau = it }
+                            SectionCerveau(reglages, avecDesactivee = rejoue) { cerveau = it }
                         }
                         Etape.GEMINI -> {
                             Entete(Symbols.KeyFilled, Ios.colors.orange, "Brancher Gemini", "Une clé gratuite, une minute : ouvre le lien, crée la clé, copie-la, reviens et touche « Coller ».")
@@ -179,8 +186,12 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
                             SectionModeleLocal()
                         }
                         Etape.CAPACITES -> {
-                            Entete(Symbols.TouchAppFilled, Ios.colors.indigo, "Ce que je peux faire", "Tout est activé. Coupe ce que tu ne veux pas.")
+                            Entete(Symbols.TouchAppFilled, Ios.colors.indigo, "Ce que je peux faire", if (rejoue) "Coupe ce que tu ne veux pas." else "Tout est activé. Coupe ce que tu ne veux pas.")
                             SectionCapacites(reglages)
+                        }
+                        Etape.PROPOSITIONS -> {
+                            Entete(Symbols.NotificationsActiveFilled, Ios.colors.orange, "Je peux proposer", "Tu passes en mode avion ? Je te propose de couper le son. Et je remets tout après.")
+                            SectionPropositions()
                         }
                         Etape.PERSONNALITE -> {
                             Entete(Symbols.Tune, Ios.colors.teal, "Ma personnalité", "Mon caractère et ma voix. Touche « Écouter » pour entendre.")
@@ -217,7 +228,7 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
 }
 
 @Composable
-private fun Bienvenue() {
+private fun Bienvenue(telechargerVoix: Boolean) {
     val context = LocalContext.current
     val colors = Ios.colors
     // L'orbe s'anime, puis Talos se présente à voix haute.
@@ -230,7 +241,7 @@ private fun Bienvenue() {
         runCatching {
             if (VoixNaturelle.estDisponible(context)) {
                 TtsManager.shared(context).speak("Bonjour. Je suis Talos. À partir de maintenant, parle-moi normalement.")
-            } else {
+            } else if (telechargerVoix) {
                 ModeleVoix.telecharger(context, wifiSeulement = true)
             }
         }
@@ -295,8 +306,8 @@ private fun Entete(icone: ImageVector, couleur: Color, titre: String, sousTitre:
 @Composable
 private fun Pret(reglages: ReglagesIa, cleValide: Boolean, modele: ModeleLocal.Etat) {
     val colors = Ios.colors
-    val gemini = reglages.cerveau != ChoixCerveau.LOCAL
-    val local = reglages.cerveau != ChoixCerveau.GEMINI
+    val gemini = reglages.cerveau == ChoixCerveau.GEMINI || reglages.cerveau == ChoixCerveau.LES_DEUX
+    val local = reglages.cerveau == ChoixCerveau.LOCAL || reglages.cerveau == ChoixCerveau.LES_DEUX
     val nom = reglages.appellation.ifBlank { null }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 28.dp),

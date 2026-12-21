@@ -194,6 +194,22 @@ object AssistantSession {
         if (::appContext.isInitialized) pipeline.forgetConversation()
     }
 
+    /**
+     * Écoute « oui » ou « non » hors d'une conversation (propositions de Talos). `null` si rien
+     * de clair, ou si une conversation occupe déjà le micro.
+     */
+    suspend fun ecouterOuiNon(context: Context): Boolean? {
+        init(context)
+        if (isBusy) return null
+        MicArbiter.borrow()
+        return try {
+            listenYesNo()
+        } finally {
+            // Une conversation a pu commencer entre-temps : c'est elle qui rendra le micro.
+            if (!isBusy) MicArbiter.giveBack()
+        }
+    }
+
     /** Écoute « oui » ou « non » après une question de l'IA ; `null` si rien de clair. */
     private suspend fun listenYesNo(): Boolean? {
         TtsManager.shared(appContext).awaitSilence()

@@ -93,8 +93,8 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 
 ## Écrans
 
-- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et peut être revu depuis les réglages. Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, personnalité et voix, récapitulatif avec « Essayer maintenant ».
-- **Réglages › Intelligence** (`ui/ia/ReglagesIaScreen`) : les mêmes sections (`SectionsIa.kt`), plus la mémoire, « Nouvelle conversation » et « Revoir l'accueil ».
+- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et se rejoue depuis Réglages › Pour les curieux (seul ce qu'on y change est changé). Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, propositions, personnalité et voix, récapitulatif avec « Essayer maintenant ».
+- **Réglages › Intelligence** (`ui/ia/ReglagesIaScreen`) : les mêmes sections (`SectionsIa.kt`), plus la mémoire et « Nouvelle conversation ».
 - **Carte d'écoute** : nouveaux états `Thinking(brain)`, `Running(type)`, `Answered` (réponse et actions) et `Confirming` (Oui / Non).
 
 ## Fichiers et confidentialité

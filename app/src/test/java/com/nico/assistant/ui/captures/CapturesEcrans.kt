@@ -157,7 +157,7 @@ class CapturesEcrans {
         com.nico.assistant.ui.settings.SystemSettingsScreen(
             viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
             appearance = Appearance.DARK,
-            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onRequestPermission = {}
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onOpenPropositions = {}, onRejouerAccueil = {}, onRequestPermission = {}
         )
     }
 
@@ -247,7 +247,7 @@ class CapturesEcrans {
 
     @Test
     fun iaReglages() = capture("13-ia-reglages-clair", Appearance.LIGHT) {
-        com.nico.assistant.ui.ia.ReglagesIaScreen(onBack = {}, onRevoirAccueil = {})
+        com.nico.assistant.ui.ia.ReglagesIaScreen(onBack = {})
     }
 
     @Test
@@ -321,6 +321,67 @@ class CapturesEcrans {
                 }
                 androidx.compose.foundation.layout.Spacer(Modifier.size(24.dp))
             }
+        }
+    }
+
+    // --- Propositions ----------------------------------------------------------
+
+    private fun proposition(
+        nom: String, appearance: Appearance, carte: com.nico.assistant.propositions.Carte,
+        agrandie: Boolean = false, ecoute: Boolean = false
+    ) = capture(nom, appearance) {
+        com.nico.assistant.ui.theme.IosBackground {
+            com.nico.assistant.ui.propositions.CarteProposition(
+                carte, agrandie, ecoute, enCours = false, onAgrandir = {}, onRepondre = { _, _, _ -> },
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 40.dp)
+            )
+        }
+    }
+
+    private fun demande(s: com.nico.assistant.propositions.Situation, details: com.nico.assistant.propositions.Details = com.nico.assistant.propositions.Details()) =
+        com.nico.assistant.propositions.Carte.Demande(s, s.possibles.sorted(), s.parDefaut, details)
+
+    @Test
+    fun propositionAvion() = proposition("23-prop-avion-clair", Appearance.LIGHT, demande(com.nico.assistant.propositions.Situation.AVION))
+
+    @Test
+    fun propositionEcoute() = proposition("24-prop-ecoute-sombre", Appearance.DARK, demande(com.nico.assistant.propositions.Situation.CASQUE), ecoute = true)
+
+    @Test
+    fun propositionNuit() = proposition(
+        "25-prop-nuit-agrandie-sombre", Appearance.DARK,
+        demande(com.nico.assistant.propositions.Situation.NUIT, com.nico.assistant.propositions.Details(heure = 6, minute = 45, jours = (1..5).toSet())), agrandie = true
+    )
+
+    @Test
+    fun propositionNuitClaire() = proposition("26-prop-nuit-agrandie-clair", Appearance.LIGHT, demande(com.nico.assistant.propositions.Situation.NUIT), agrandie = true)
+
+    @Test
+    fun propositionFaite() = proposition(
+        "27-prop-fait-sombre", Appearance.DARK,
+        com.nico.assistant.propositions.Carte.Fait(com.nico.assistant.propositions.Situation.AVION, "C'est fait", "Silencieux · Ne pas déranger", annulable = true)
+    )
+
+    @Test
+    fun reglagesPropositions() = capture("28-prop-reglages-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.propositions.PropositionsScreen(onBack = {}, onOuvrirEcoute = {}, onRequestPermission = {})
+    }
+
+    @Test
+    fun reglagesSituation() = capture("29-prop-situation-clair", Appearance.LIGHT) {
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 50.dp)) {
+                com.nico.assistant.ui.propositions.ContenuSituation(
+                    com.nico.assistant.propositions.Situation.NUIT, com.nico.assistant.propositions.ReglagesPropositions(app), onEssayer = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun accueilPropositions() = capture("30-prop-accueil-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) { com.nico.assistant.ui.propositions.SectionPropositions() }
         }
     }
 }

@@ -51,6 +51,7 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.propositions.PropositionsScreen
 import com.nico.assistant.ui.settings.ApprendreVoixScreen
 import com.nico.assistant.ui.settings.DefaultAssistant
 import com.nico.assistant.ui.settings.Permission
@@ -160,9 +161,10 @@ private enum class Screen(val depth: Int) {
     TALOS(2),
     LOGS(2),
     IA(2),
+    PROPOSITIONS(2),
     /** Séance où Talos apprend la voix de l'utilisateur. */
     VOIX(3),
-    /** Accueil de l'IA : montré une fois après la mise à jour, puis depuis Réglages. */
+    /** Accueil de l'IA : montré une fois après la mise à jour, puis rejoué depuis Réglages. */
     ACCUEIL_IA(3)
 }
 
@@ -223,13 +225,14 @@ private fun AppRoot(
         }
     }
 
-    // Premier lancement : ce qu'il faut pour écouter et agir, demandé d'emblée.
-    LaunchedEffect(Unit) {
+    // Premier lancement (ou accueil rejoué) : ce qu'il faut pour écouter et agir, demandé d'emblée.
+    fun demanderLeNecessaire() {
         val missing = listOf(Permission.MICRO, Permission.NOTIFICATIONS, Permission.TELEPHONE)
             .filterNot { it.isGranted(context) }
             .flatMap { it.runtimePermissions }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
+    LaunchedEffect(Unit) { demanderLeNecessaire() }
 
     // Déclenchement externe (tuile, widget, raccourci) : la carte d'écoute s'ouvre par-dessus.
     LaunchedEffect(listenRequested.value) {
@@ -338,6 +341,12 @@ private fun AppRoot(
                     onOpenTalos = { push(Screen.TALOS) },
                     onOpenLogs = { push(Screen.LOGS) },
                     onOpenIa = { push(Screen.IA) },
+                    onOpenPropositions = { push(Screen.PROPOSITIONS) },
+                    // Comme au premier lancement : mêmes demandes, même parcours, retour à l'écran d'accueil.
+                    onRejouerAccueil = {
+                        demanderLeNecessaire()
+                        backStack = listOf(Screen.HOME, Screen.ACCUEIL_IA)
+                    },
                     onRequestPermission = ::requestPermission
                 )
 
@@ -351,7 +360,13 @@ private fun AppRoot(
 
                 Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
 
-                Screen.IA -> ReglagesIaScreen(onBack = { pop() }, onRevoirAccueil = { push(Screen.ACCUEIL_IA) })
+                Screen.IA -> ReglagesIaScreen(onBack = { pop() })
+
+                Screen.PROPOSITIONS -> PropositionsScreen(
+                    onBack = { pop() },
+                    onOuvrirEcoute = { push(Screen.TALOS) },
+                    onRequestPermission = ::requestPermission
+                )
 
                 Screen.ACCUEIL_IA -> AccueilIaScreen(
                     onTerminer = { pop() },

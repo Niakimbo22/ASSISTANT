@@ -12,6 +12,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.nico.assistant.core.matching.TextNormalizer as NicoMatcher
+import com.nico.assistant.propositions.Guetteur
 import com.nico.assistant.util.TextUtils as NicoText
 
 /**
@@ -46,6 +47,7 @@ class MusicAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        Guetteur.brancher(this, HOTE)
         Log.i(TAG, "Service connecté. Requête en attente ? ${pendingQuery != null}")
         // Si une requête a été posée avant la connexion du service, on démarre.
         if (pendingQuery != null) startAutomation()
@@ -68,6 +70,7 @@ class MusicAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        Guetteur.debrancher(HOTE)
         if (instance === this) instance = null
         handler.removeCallbacks(tick)
     }
@@ -369,6 +372,7 @@ class MusicAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "NICO_A11Y"
+        private const val HOTE = "accessibilite"
 
         // Fenêtres de temps (ms) des RETRY.
         private const val FIRST_DELAY_MS = 900L

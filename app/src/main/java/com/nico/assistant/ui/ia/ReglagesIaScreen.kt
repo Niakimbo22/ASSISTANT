@@ -20,7 +20,6 @@ import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.ia.ChoixCerveau
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ui.theme.Ios
-import com.nico.assistant.ui.theme.IosAccessory
 import com.nico.assistant.ui.theme.IosBackButton
 import com.nico.assistant.ui.theme.IosIconTile
 import com.nico.assistant.ui.theme.IosRow
@@ -33,7 +32,7 @@ import com.nico.assistant.ui.theme.TalosOrb
 
 /** Réglages › Intelligence : tout ce que l'accueil propose, sur un seul écran. */
 @Composable
-fun ReglagesIaScreen(onBack: () -> Unit, onRevoirAccueil: () -> Unit) {
+fun ReglagesIaScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val reglages = remember { ReglagesIa(context) }
     val colors = Ios.colors
@@ -114,14 +113,6 @@ fun ReglagesIaScreen(onBack: () -> Unit, onRevoirAccueil: () -> Unit) {
                             AssistantSession.newConversation()
                             conversationOubliee = true
                         }
-                    )
-                }
-                row {
-                    IosRow(
-                        title = "Revoir l'accueil",
-                        icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.purple) },
-                        accessory = IosAccessory.Chevron,
-                        onClick = onRevoirAccueil
                     )
                 }
             }
