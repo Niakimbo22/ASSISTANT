@@ -1,17 +1,30 @@
 # Talos, vraie IA
 
-Talos comprend n'importe quelle phrase, choisit seul les actions du téléphone, répond à voix haute et garde le fil de la conversation. Les raccourcis restent la voie express.
+Talos comprend n'importe quelle phrase, choisit seul les actions du téléphone, répond à voix haute et garde le fil de la conversation. Les demandes simples, elles, se font sur le téléphone, sans IA ni Internet.
 
 ## Parcours d'une phrase
 
 1. Le micro transcrit la phrase (STT Android, comme avant).
-2. **Voie express** : si un raccourci correspond avec certitude, il part tout de suite, sans IA ni réseau.
+2. **Voie express** : un raccourci sûr, puis le **moteur interne** (voir plus bas). Tout de suite, sans IA ni réseau, même en pleine conversation.
 3. Sinon, la phrase part à l'IA (`ia/TalosIa`) :
    - le cerveau répond avec du texte et/ou des appels d'outils ;
    - Talos exécute les outils et renvoie les résultats, puis recommence (6 tours au plus) ;
    - la réponse finale est dite à voix haute et s'affiche sur la carte d'écoute, avec la liste des actions faites.
 4. **Conversation suivie** : le micro se rouvre après la réponse. Un silence ou un « merci » termine l'échange. Le micro ne se rouvre pas après une action qui ouvre une appli ou lance de la musique.
-5. Pendant 5 minutes, la suite va directement à l'IA, qui garde le contexte.
+5. Pendant 5 minutes, l'IA garde le contexte. Elle apprend aussi ce que le téléphone a fait sans elle (`TalosIa.noter`).
+
+## Moteur interne (`core/moteur/`)
+
+Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInterne` comprend le français parlé avec des règles : rien à télécharger, instantané, hors ligne.
+
+- **Couvre** : appeler, SMS, WhatsApp, ouvrir une appli ou les réglages, musique, volume, luminosité, minuteur, réveil, lampe, Wi-Fi, Bluetooth, mode avion, Ne pas déranger, itinéraire, note, capture d'écran, heure, date, batterie.
+- **Règle d'or** : la phrase entière doit être comprise, et le contact ou l'appli doit exister. Un mot de trop (« quand je rentre », « du salon », « pas ») et la phrase va à l'IA. Les pièges connus sont dans `MoteurInterneTest` : en ajouter à chaque raté.
+- **Deux demandes** (« … et coupe le son ») : toutes comprises, ou l'IA s'occupe du tout.
+- **S'il manque quelque chose** (durée, heure, homonyme, message), Talos le demande et comprend la réponse sans l'IA.
+- **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
+- **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
+- **Micro** : se rouvre seulement si une conversation était en cours.
+- À l'écran : « Sur le téléphone ». L'IA locale s'affiche « Gemma ».
 
 ## Les cerveaux (`ia/Cerveau.kt`)
 
@@ -30,7 +43,7 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 - Ne sont proposées que les actions dont le moyen d'agir est disponible (Shizuku, accessibilité), ou qui ont un repli.
 - Exclues : SPEAK, SHOW_TOAST, WAIT, SEND_INTENT, RUN_AUTOMATION. Les raccourcis passent par `lancer_raccourci`, avec leurs vrais noms.
 - `memoriser` et `oublier` alimentent la mémoire.
-- **Confirmation** (choix de Nico) : seules les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Les appels et SMS partent directement.
+- **Confirmation** (choix de Nico) : les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Un SMS est relu, puis envoyé sur « oui », sans ouvrir d'appli. Les appels partent directement si c'est bien Nico.
 
 ## Mémoire et personnalité
 
@@ -69,7 +82,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 
 - **Sur la phrase, pas sur le mot** (`core/voix/QuiParle`) : CAM++ (512 nombres), appris sur les phrases longues de la séance. Mesuré sur 36 vrais lecteurs français, avec 7 phrases d'apprentissage : à 2 s de parole, la bonne personne est reconnue 98 % du temps, une autre est prise pour elle 1,5 % du temps.
 - **Trois réponses** : `TOI` (tout comme avant), `AUTRE` (conversation neuve, sans prénom, ni souvenirs, ni mémorisation), `INCERTAIN` (la conversation en cours continue). Hors `TOI`, un appel, un SMS ou WhatsApp demande un « oui ».
-- **Les raccourcis** partent toujours, quelle que soit la voix.
+- **Les raccourcis et le moteur interne** suivent la même règle : un « oui » pour appeler ou écrire si la voix n'est pas reconnue. Les autres raccourcis partent toujours.
 - **Le son** (`core/voix/MicroPartage`) : Talos tient le micro et passe le son au moteur vocal (`EXTRA_AUDIO_SOURCE`, Android 13+). Tous les moteurs ne l'acceptent pas : la séance se termine par un test, en lui repassant une phrase enregistrée. S'il échoue, l'écoute reste comme avant et la reconnaissance est coupée.
 - **Phrase dite par-dessus Talos** : avec le son partagé, son début est renvoyé au moteur vocal au lieu d'être perdu.
 - Ça personnalise, **ça ne protège pas** : un enregistrement ou une voix proche peut tromper le modèle.

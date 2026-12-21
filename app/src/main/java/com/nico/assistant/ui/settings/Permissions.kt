@@ -25,6 +25,7 @@ enum class Permission(val title: String, val why: String) {
     NOTIFICATIONS("Notifications", "Pour montrer que Talos écoute et te prévenir s'il s'arrête."),
     OVERLAY("S'afficher par-dessus les applis", "Pour les bordures lumineuses et la carte quand tu l'appelles, et pour ouvrir des applis à la voix."),
     BATTERY("Pas de limite de batterie", "Pour qu'Android ne coupe pas l'écoute au bout d'un moment."),
+    TELEPHONE("Contacts, appels et SMS", "Pour « appelle papa » et les messages dictés, sans Internet."),
     ACCESSIBILITY("Pilotage de l'écran", "Pour les captures, les gestes, toucher et écrire à ta place.");
 
     fun isGranted(context: Context): Boolean = when (this) {
@@ -34,15 +35,17 @@ enum class Permission(val title: String, val why: String) {
         OVERLAY -> Settings.canDrawOverlays(context)
         BATTERY -> context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        TELEPHONE -> runtimePermissions.all { granted(context, it) }
         ACCESSIBILITY -> MusicAccessibilityService.isEnabled(context)
     }
 
-    /** Permission « runtime » demandée par une boîte de dialogue Android, si c'en est une. */
-    val runtimePermission: String?
+    /** Permissions « runtime » demandées par une boîte de dialogue Android ; vide si ça se règle ailleurs. */
+    val runtimePermissions: List<String>
         get() = when (this) {
-            MICRO -> Manifest.permission.RECORD_AUDIO
-            NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.POST_NOTIFICATIONS else null
-            else -> null
+            MICRO -> listOf(Manifest.permission.RECORD_AUDIO)
+            NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
+            TELEPHONE -> listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS)
+            else -> emptyList()
         }
 
     /** Ouvre l'écran système où accorder l'autorisation, au plus près de l'app. */
@@ -50,7 +53,7 @@ enum class Permission(val title: String, val why: String) {
     fun openSettings(context: Context) {
         val pkg = Uri.parse("package:${context.packageName}")
         val intent = when (this) {
-            MICRO -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+            MICRO, TELEPHONE -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
             NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             } else {

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
 import android.provider.Settings
+import android.telephony.PhoneNumberUtils
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionCategory
 import com.nico.assistant.action.ActionResult
@@ -15,6 +16,7 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import java.util.Locale
 
 /** Itinéraire Maps. Accepte un slot : « emmène-moi à {destination} ». */
 class NavigateToAction : Action {
@@ -79,20 +81,24 @@ class SetTimerAction : Action {
     )
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
-        val minutes = params[PARAM_DURATION]?.trim()?.toIntOrNull()
+        val secondes = params[PARAM_SECONDS]?.trim()?.toIntOrNull()
+            ?: params[PARAM_DURATION]?.trim()?.toIntOrNull()?.let { it * 60 }
             ?: return ActionResult.Failure("Durée de minuteur invalide")
-        if (minutes <= 0) return ActionResult.Failure("Durée de minuteur invalide")
+        if (secondes <= 0) return ActionResult.Failure("Durée de minuteur invalide")
 
         val intent = Intent(AlarmClock.ACTION_SET_TIMER)
-            .putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
+            .putExtra(AlarmClock.EXTRA_LENGTH, secondes)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .putExtra(AlarmClock.EXTRA_MESSAGE, params[PARAM_MESSAGE].orEmpty())
 
-        return ctx.launch(intent, "Minuteur de $minutes minutes")
+        return ctx.launch(intent, if (secondes % 60 == 0) "Minuteur de ${secondes / 60} minutes" else "Minuteur de $secondes secondes")
     }
 
     companion object {
         const val PARAM_DURATION = "duration"
+
+        /** Durée exacte, réservée au moteur interne. Prioritaire sur les minutes. */
+        const val PARAM_SECONDS = "seconds"
         const val PARAM_MESSAGE = "message"
     }
 }
@@ -212,7 +218,7 @@ class OpenWhatsAppChatAction : Action {
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val number = CallNumberAction.resolveNumber(ctx, params)
             ?: return CallNumberAction.numberFailure(ctx, params)
-        val digits = number.filter { it.isDigit() || it == '+' }.removePrefix("+")
+        val digits = international(number)
         val message = params[PARAM_MESSAGE].orEmpty()
 
         val uri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}")
@@ -221,6 +227,16 @@ class OpenWhatsAppChatAction : Action {
 
     companion object {
         const val PARAM_MESSAGE = "message"
+
+        /** wa.me n'accepte que l'international : « 06 12… » → « 33612… ». */
+        internal fun international(number: String): String {
+            val digits = number.filter { it.isDigit() || it == '+' }
+            if (digits.startsWith("+")) return digits.drop(1)
+            if (digits.startsWith("00")) return digits.drop(2)
+            val pays = Locale.getDefault().country.ifBlank { "FR" }
+            return PhoneNumberUtils.formatNumberToE164(digits, pays)?.removePrefix("+")
+                ?: if (digits.length == 10 && digits.startsWith("0")) "33" + digits.drop(1) else digits
+        }
     }
 }
 

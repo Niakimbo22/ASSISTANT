@@ -1,0 +1,286 @@
+package com.nico.assistant.core.pipeline
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.nico.assistant.action.Action
+import com.nico.assistant.action.ActionCategory
+import com.nico.assistant.action.ActionResult
+import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.Backend
+import com.nico.assistant.action.ParamSpec
+import com.nico.assistant.apps.AppEntry
+import com.nico.assistant.core.executor.ActionExecutor
+import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.core.executor.Speaker
+import com.nico.assistant.core.matching.MatchEngine
+import com.nico.assistant.core.moteur.ContactTel
+import com.nico.assistant.core.moteur.MoteurInterne
+import com.nico.assistant.core.moteur.Repertoire
+import com.nico.assistant.core.stt.SpeechManager
+import com.nico.assistant.core.voix.Locuteur
+import com.nico.assistant.data.db.AppDatabase
+import com.nico.assistant.data.model.ActionSpec
+import com.nico.assistant.data.model.Automation
+import com.nico.assistant.data.repo.AutomationRepository
+import com.nico.assistant.data.seed.SeedAutomations
+import com.nico.assistant.ia.AppelOutil
+import com.nico.assistant.ia.Cerveau
+import com.nico.assistant.ia.EnvironnementIa
+import com.nico.assistant.ia.OutilIa
+import com.nico.assistant.ia.Reponse
+import com.nico.assistant.ia.ResultatOutil
+import com.nico.assistant.ia.SessionCerveau
+import com.nico.assistant.ia.TalosIa
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Qui répond : un raccourci, le moteur interne ou l'IA ? Et ce que Talos en dit. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class PipelineMoteurTest {
+
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var repository: AutomationRepository
+    private val dit = mutableListOf<String>()
+    private val fait = mutableListOf<Pair<ActionType, Map<String, String>>>()
+    private val demandeIa = mutableListOf<String>()
+    private var oui: Boolean? = null
+    private var resultat: (ActionType) -> ActionResult = { ActionResult.Success() }
+
+    @Before
+    fun preparer() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        repository = AutomationRepository(db)
+    }
+
+    @After
+    fun fermer() = db.close()
+
+    private suspend fun livrer() = SeedAutomations.all("app.musique").forEach { repository.save(it) }
+
+    private fun reponse(p: AssistantPipeline) = p.state.value as AssistantState.Answered
+
+    @Test
+    fun `appelle papa ne passe plus par l IA, meme en pleine conversation`() = runTest {
+        livrer()
+        val p = pipeline()
+        p.handle("raconte-moi une blague")
+        assertEquals(1, demandeIa.size)
+
+        p.handle("appelle papa", followUp = true)
+
+        assertEquals(1, demandeIa.size)
+        assertEquals(ActionType.CALL_NUMBER to mapOf("number" to "0611111111"), fait.single())
+        assertEquals("Sur le téléphone", reponse(p).brain)
+        assertEquals("J'appelle Papa.", dit.last())
+        // Pas de micro ouvert pendant l'appel.
+        assertFalse(reponse(p).followUp)
+    }
+
+    @Test
+    fun `appelle-moi Chef va a l IA malgre le raccourci livre`() = runTest {
+        livrer()
+        pipeline().handle("appelle-moi Chef")
+        assertEquals(listOf("appelle-moi Chef"), demandeIa)
+        assertTrue(fait.isEmpty())
+    }
+
+    @Test
+    fun `un minuteur n est pas un titre de chanson`() = runTest {
+        livrer()
+        pipeline().handle("mets un minuteur de dix minutes")
+        assertEquals(ActionType.SET_TIMER, fait.single().first)
+        assertEquals("Minuteur, 10 minutes.", dit.single())
+    }
+
+    @Test
+    fun `eteindre la lampe l eteint, sans rien dire`() = runTest {
+        livrer()
+        val p = pipeline()
+        p.handle("éteins la lampe")
+        assertEquals("off", fait.single().second["state"])
+        assertTrue(dit.isEmpty())
+        assertEquals("Lampe éteinte.", reponse(p).reply)
+        assertFalse("un ordre isolé ferme l'échange", reponse(p).followUp)
+    }
+
+    @Test
+    fun `en pleine conversation, elle continue apres l action`() = runTest {
+        val p = pipeline()
+        p.handle("allume la lampe", followUp = true)
+        assertTrue(reponse(p).followUp)
+    }
+
+    @Test
+    fun `un raccourci cree par l utilisateur passe avant`() = runTest {
+        repository.save(Automation(name = "Ma lampe", phrases = listOf("allume la lampe"), actions = listOf(ActionSpec(type = ActionType.VIBRATE))))
+        pipeline().handle("allume la lampe")
+        assertEquals(ActionType.VIBRATE, fait.single().first)
+    }
+
+    @Test
+    fun `une voix inconnue doit confirmer, moteur comme raccourci`() = runTest {
+        repository.save(
+            Automation(name = "Urgence", phrases = listOf("code rouge"), actions = listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = mapOf("number" to "1"))))
+        )
+        for (phrase in listOf("appelle papa", "code rouge")) {
+            fait.clear()
+            oui = false
+            pipeline().handle(phrase, qui = CompletableDeferred(Locuteur.INCERTAIN))
+            assertTrue(phrase, fait.isEmpty())
+            assertEquals("D'accord, j'annule.", dit.last())
+            oui = true
+            pipeline().handle(phrase, qui = CompletableDeferred(Locuteur.AUTRE))
+            assertEquals(phrase, 1, fait.size)
+        }
+        // Reconnu, rien n'est demandé.
+        dit.clear()
+        pipeline().handle("appelle papa", qui = CompletableDeferred(Locuteur.TOI))
+        assertEquals(listOf("J'appelle Papa."), dit)
+    }
+
+    @Test
+    fun `un sms est relu puis envoye, ou annule`() = runTest {
+        oui = false
+        pipeline().handle("envoie un sms à papa j'arrive")
+        assertEquals("J'envoie à Papa : « J'arrive » ?", dit.first())
+        assertTrue(fait.isEmpty())
+        oui = true
+        pipeline().handle("envoie un sms à papa j'arrive")
+        assertEquals("on", fait.single().second["direct"])
+        assertEquals("Envoyé à Papa.", dit.last())
+    }
+
+    @Test
+    fun `une precision demandee se regle a la phrase suivante`() = runTest {
+        val p = pipeline()
+        p.handle("mets un minuteur et coupe le son")
+        assertEquals(listOf(ActionType.SET_VOLUME), fait.map { it.first })
+        assertEquals("De combien de temps ?", dit.last())
+        assertTrue(reponse(p).followUp)
+        p.handle("cinq minutes", followUp = true)
+        assertEquals("300", fait.last().second["seconds"])
+        assertFalse(reponse(p).followUp)
+        assertTrue(demandeIa.isEmpty())
+    }
+
+    @Test
+    fun `une precision sans rapport repart comme une phrase normale`() = runTest {
+        val p = pipeline()
+        p.handle("mets un minuteur")
+        p.handle("raconte-moi une blague", followUp = true)
+        assertEquals(1, demandeIa.size)
+        // Et la question est oubliée.
+        p.handle("mets un minuteur")
+        p.handle("cinq minutes")
+        assertTrue(fait.isEmpty())
+    }
+
+    @Test
+    fun `l IA sait ce qui vient d etre fait`() = runTest {
+        val p = pipeline()
+        p.handle("mets un minuteur de dix minutes")
+        p.handle("et mets-en un autre", followUp = true)
+        assertTrue(demandeIa.single(), "Minuteur, 10 minutes." in demandeIa.single())
+    }
+
+    @Test
+    fun `un echec ou un ecran ouvert a la place est toujours dit`() = runTest {
+        resultat = { ActionResult.Failure("Pas de lampe sur cet appareil") }
+        pipeline().handle("allume la lampe")
+        assertEquals("Je n'ai pas pu : pas de lampe sur cet appareil.", dit.single())
+        dit.clear()
+        resultat = { ActionResult.Success("Panneau Wifi ouvert") }
+        pipeline().handle("coupe le wifi")
+        assertEquals("Panneau Wifi ouvert : à toi de le changer.", dit.single())
+    }
+
+    @Test
+    fun `sans IA, le moteur marche aussi`() = runTest {
+        val p = pipeline(avecIa = false)
+        p.handle("appelle papa")
+        assertEquals(ActionType.CALL_NUMBER, fait.single().first)
+        p.handle("raconte-moi une blague")
+        assertTrue(p.state.value is AssistantState.NotUnderstood)
+    }
+
+    @Test
+    fun `une demande faite sur le telephone laisse une trace`() = runTest {
+        pipeline().handle("appelle papa")
+        assertEquals("appelle papa", repository.observeLogs().first().single().heardText)
+    }
+
+    @Test
+    fun `oui et non`() {
+        assertEquals(true, AssistantPipeline.readYesNo(listOf("Oui, envoie")))
+        assertEquals(true, AssistantPipeline.readYesNo(listOf("c'est bon")))
+        assertEquals(true, AssistantPipeline.readYesNo(listOf("ok pas de souci")))
+        assertEquals(false, AssistantPipeline.readYesNo(listOf("n'envoie pas")))
+        assertEquals(false, AssistantPipeline.readYesNo(listOf("envoie pas ça")))
+        assertEquals(null, AssistantPipeline.readYesNo(listOf("euh")))
+    }
+
+    // --- Le nécessaire ----------------------------------------------------------
+
+    private val voix = object : Speaker {
+        override fun speak(text: String) { dit += text }
+    }
+
+    private fun pipeline(avecIa: Boolean = true) = AssistantPipeline(
+        speech = SpeechManager(context),
+        engine = MatchEngine(repository),
+        executor = ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse),
+        repository = repository,
+        speaker = voix,
+        ia = if (avecIa) ia else null,
+        voiceYesNo = { oui },
+        moteur = MoteurInterne(object : Repertoire {
+            override fun contacts() = listOf(ContactTel("Papa", "0611111111"))
+            override fun applis() = listOf(AppEntry("YouTube", "app.youtube"))
+            override fun musique() = "app.musique"
+        })
+    )
+
+    private val cerveau = object : Cerveau {
+        override val nom = "Gemini"
+        override suspend fun ouvrir(systeme: String, outils: List<OutilIa>) = object : SessionCerveau {
+            override suspend fun envoyer(texte: String) = Reponse("Réponse de l'IA.").also { demandeIa += texte }
+            override suspend fun rendre(resultats: List<ResultatOutil>) = Reponse("ok")
+        }
+    }
+
+    private val ia by lazy {
+        TalosIa(object : EnvironnementIa {
+            override fun cerveaux() = listOf(cerveau)
+            override suspend fun systeme(compact: Boolean, invite: Boolean) = ""
+            override suspend fun outils(invite: Boolean) = emptyList<OutilIa>()
+            override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String) = ResultatOutil(appel, true, "")
+            override val conversationSuivie = true
+        })
+    }
+
+    private fun fausse(t: ActionType): Action = object : Action {
+        override val type = t
+        override val backend = Backend.INTERNAL
+        override val label = t.name
+        override val category = ActionCategory.UTILITAIRES
+        override val paramsSchema = emptyList<ParamSpec>()
+        override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
+            fait += t to params
+            return resultat(t)
+        }
+    }
+}

@@ -72,7 +72,7 @@ object Personnalite {
     private fun caractere(ton: Ton, nom: String?, humour: Boolean): String {
         val qui = nom ?: "l'utilisateur"
         // « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement.
-        val adresse = if (nom != null && nom.lowercase() in FORMELS) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies $qui"
+        val adresse = if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies $qui"
         val pointe = if (humour) " Tu glisses parfois une pointe d'humour, toujours brève." else " Tu restes sérieux."
         return when (ton) {
             Ton.JARVIS ->
@@ -87,6 +87,9 @@ object Personnalite {
 
     private fun date(maintenant: Long): String =
         SimpleDateFormat("EEEE d MMMM yyyy, HH 'h' mm", Locale.FRANCE).format(Date(maintenant))
+
+    /** « Monsieur » appelle le vouvoiement. */
+    fun vouvoie(nom: String): Boolean = nom.lowercase() in FORMELS
 
     private val FORMELS = setOf("monsieur", "madame", "sir", "patron", "chef")
 

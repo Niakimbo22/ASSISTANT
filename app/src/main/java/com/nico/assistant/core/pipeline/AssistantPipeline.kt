@@ -22,11 +22,26 @@ import com.nico.assistant.ia.EtapeIa
 import com.nico.assistant.ia.LigneAction
 import com.nico.assistant.ia.Parole
 import com.nico.assistant.ia.Personnalite
+import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.TalosIa
+import com.nico.assistant.action.ActionResult
+import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.RunAutomationAction
+import com.nico.assistant.core.executor.SystemSlots
+import com.nico.assistant.core.moteur.Arbitrage
+import com.nico.assistant.core.moteur.Comprehension
+import com.nico.assistant.core.moteur.Instant
+import com.nico.assistant.core.moteur.MoteurInterne
+import com.nico.assistant.core.moteur.Precision
+import com.nico.assistant.core.moteur.RepertoireAndroid
+import com.nico.assistant.core.moteur.StyleReponse
+import com.nico.assistant.data.model.Automation
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
@@ -76,9 +91,9 @@ sealed interface AssistantState {
 }
 
 /**
- * Pipeline complet : micro → matching → conditions → exécution → retour vocal.
+ * Pipeline complet : micro → raccourcis → moteur interne → IA → retour vocal.
  *
- * Aucune commande n'est connue d'ici : le pipeline ne sait qu'interroger le moteur.
+ * Aucune commande n'est connue d'ici : le pipeline ne sait qu'interroger les uns puis les autres.
  */
 class AssistantPipeline(
     private val speech: SpeechManager,
@@ -92,8 +107,17 @@ class AssistantPipeline(
     /** L'IA, quand aucun raccourci ne correspond. `null` : comportement d'avant (raccourcis seuls). */
     private val ia: TalosIa? = null,
     /** Écoute un « oui » ou un « non » à voix haute ; `null` : seulement les boutons. */
-    private val voiceYesNo: (suspend () -> Boolean?)? = null
+    private val voiceYesNo: (suspend () -> Boolean?)? = null,
+    /** Les demandes simples, comprises et faites sur le téléphone. `null` : raccourcis et IA seuls. */
+    private val moteur: MoteurInterne? = null,
+    private val instant: () -> Instant = { Instant(clock(), null) },
+    private val style: () -> StyleReponse = { StyleReponse() }
 ) {
+
+    /** Talos vient de demander une précision ; [conversation] : on discutait déjà avec l'IA. */
+    private data class Attente(val precision: Precision, val conversation: Boolean)
+
+    private var attente: Attente? = null
 
     private var pendingConfirmation: CompletableDeferred<Boolean>? = null
 
@@ -130,6 +154,9 @@ class AssistantPipeline(
         _state.value = AssistantState.Thinking(heard)
         Log.i(TAG, "Entendu « $heard » (+${alternatives.size} alternatives)")
 
+        val enAttente = attente
+        attente = null
+
         // « Stop », « tais-toi » : l'échange s'arrête là, sans rien répondre.
         if (followUp && Personnalite.estUnStop(heard)) {
             speaker.taire()
@@ -137,19 +164,25 @@ class AssistantPipeline(
             return
         }
 
-        val brain = ia?.takeIf { it.estPrete }
-        // En pleine conversation, la suite revient à l'IA : elle a le contexte, pas les raccourcis.
-        if (brain != null && (followUp || brain.enConversation)) {
-            val outcome = engine.match(heard, alternatives)
-            if (!followUp && outcome is MatchOutcome.Confident) return execute(outcome.result, heard)
-            return askAi(brain, heard, qui)
+        if (followUp && enAttente != null) {
+            enAttente.precision.suite(heard)?.let { return agir(it, heard, qui, enAttente.conversation) }
         }
 
-        // La voie rapide : un raccourci sûr part tout de suite, sans IA ni réseau.
-        when (val outcome = engine.match(heard, alternatives)) {
-            is MatchOutcome.Confident -> execute(outcome.result, heard)
-            is MatchOutcome.Ambiguous -> if (brain != null) askAi(brain, heard, qui) else ask(heard, outcome.top)
-            MatchOutcome.NoMatch -> if (brain != null) askAi(brain, heard, qui) else notUnderstood(heard)
+        val brain = ia?.takeIf { it.estPrete }
+        val outcome = engine.match(heard, alternatives)
+        val compris = comprendre(heard, alternatives)
+        val raccourci = (outcome as? MatchOutcome.Confident)?.result
+            ?.takeIf { Arbitrage.raccourciDabord(it, compris, suite = followUp, iaPrete = brain != null) }
+
+        // La voie rapide : un raccourci sûr, puis le moteur interne. Tout de suite, sans IA ni
+        // réseau, même en pleine conversation. Le reste revient à l'IA.
+        if (raccourci != null) return execute(raccourci, heard, qui)
+        if (compris != null) return agir(compris, heard, qui, conversation = followUp)
+        if (brain != null) return askAi(brain, heard, qui)
+        when (outcome) {
+            is MatchOutcome.Confident -> execute(outcome.result, heard, qui)
+            is MatchOutcome.Ambiguous -> ask(heard, outcome.top)
+            MatchOutcome.NoMatch -> notUnderstood(heard)
         }
     }
 
@@ -160,19 +193,127 @@ class AssistantPipeline(
 
     /** À lancer pendant que l'utilisateur parle : la réponse partira plus vite. */
     suspend fun prechauffer() {
+        withContext(Dispatchers.Default) { runCatching { moteur?.prechauffer() } }
         ia?.prechauffer()
     }
 
     /** Oublie le fil de la conversation avec l'IA (« Nouvelle conversation »). */
     fun forgetConversation() {
+        attente = null
         ia?.oublierConversation()
+    }
+
+    private suspend fun comprendre(heard: String, alternatives: List<String>): Comprehension? {
+        val moteur = moteur ?: return null
+        val musique = runCatching { Arbitrage.musique(repository.enabledAutomations()) }.getOrNull()
+        return withContext(Dispatchers.Default) {
+            // Un pépin (carnet d'adresses illisible…) ne doit pas empêcher l'IA de répondre.
+            runCatching { moteur.comprendre(heard, alternatives, instant(), musique) }
+                .onFailure { Log.w(TAG, "Moteur interne en panne", it) }
+                .getOrNull()
+        }
+    }
+
+    /** Fait ce que le moteur interne a compris, puis demande ce qui manque. */
+    private suspend fun agir(compris: Comprehension, heard: String, qui: Deferred<Locuteur?>?, conversation: Boolean) {
+        val etapes = mutableListOf<LigneAction>()
+        val reponses = mutableListOf<String>()
+        val aDire = mutableListOf<String>()
+        var dejaDit = false
+        var toutVaBien = true
+        var ecranQuitte = false
+
+        for (commande in compris.commandes) {
+            val question = commande.toujours ?: commande.siDoute?.takeIf { doute(qui) }
+            if (question != null && !confirm(heard, question)) {
+                etapes += LigneAction(commande.libelle, commande.type, false, "Annulé")
+                reponses += ANNULE
+                aDire += ANNULE
+                toutVaBien = false
+                continue
+            }
+            if (commande.actions.isEmpty()) {
+                reponses += commande.reponse
+                aDire += commande.reponse
+                journal(heard)
+                continue
+            }
+            if (commande.direAvant) {
+                Chrono.premiersMots(SUR_LE_TELEPHONE)
+                speaker.ajouter(commande.reponse)
+                dejaDit = true
+            }
+            // Notre carte n'a rien à faire sur la capture d'écran.
+            _state.value = if (commande.type == ActionType.TAKE_SCREENSHOT) AssistantState.Idle else AssistantState.Running(commande.libelle, commande.type)
+            val rapport = executor.run(
+                Automation(name = commande.libelle, actions = commande.actions),
+                heardText = heard,
+                checkConditions = false
+            )
+            val ok = rapport.succeeded > 0
+            val raison = rapport.errorMessage ?: "ça n'a pas marché"
+            etapes += LigneAction(commande.libelle, commande.type, ok, if (ok) "" else raison)
+            // L'action n'a pas pu aller au bout et a ouvert un écran à la place : le dire.
+            val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli) else null
+            if (commande.type in TalosIa.QUITTENT_L_ECRAN || repli != null) ecranQuitte = true
+            val reponse = if (!ok) "Je n'ai pas pu : ${raison.replaceFirstChar { it.lowercase() }}." else repli ?: commande.reponse
+            reponses += reponse
+            if (!ok || repli != null || (!commande.muette && !commande.direAvant)) aDire += reponse
+            if (!ok || repli != null) toutVaBien = false
+        }
+
+        val faits = reponses.joinToString(" ")
+        compris.question?.let {
+            attente = Attente(it, conversation)
+            reponses += it.question
+            aDire += it.question
+        }
+        if (aDire.isNotEmpty()) {
+            val texte = aDire.joinToString(" ")
+            val simple = toutVaBien && compris.question == null && !dejaDit && etapes.isNotEmpty()
+            Chrono.premiersMots(SUR_LE_TELEPHONE)
+            speaker.ajouter(if (simple) style().habiller(texte) else texte)
+            dejaDit = true
+        }
+        if (dejaDit) speaker.finir()
+        // Un ordre isolé termine l'échange ; en pleine conversation, elle continue.
+        val enchainer = conversation && toutVaBien && !ecranQuitte && ia?.conversationSuivie == true && !Personnalite.estUneFin(heard)
+        _state.value = AssistantState.Answered(
+            heard, reponses.joinToString(" "), etapes, SUR_LE_TELEPHONE,
+            followUp = compris.question != null || enchainer, coupableALaVoix = !ecranQuitte
+        )
+        if (faits.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, faits, quiParle(qui))
+    }
+
+    /** Ce que disent les actions quand elles n'ont pu qu'ouvrir un écran. */
+    private fun repli(message: String): String? = when {
+        message == "Composeur pré-rempli" -> "Le numéro est prêt, appuie pour appeler."
+        message == "SMS pré-rempli" -> "Le message est prêt, appuie sur envoyer."
+        message.startsWith("Autorise ") -> "$message, puis redemande-moi."
+        message.startsWith("Panneau ") || message.startsWith("Réglages ") -> "$message : à toi de le changer."
+        else -> null
+    }
+
+    /** Qui a parlé : calculé pendant la transcription ; s'il tarde, on fait comme dans le doute. */
+    private suspend fun quiParle(qui: Deferred<Locuteur?>?): Locuteur? = qui?.let {
+        withTimeoutOrNull(QUI_MS) { it.await() to true }?.let { r -> r.first } ?: if (it.isCompleted) null else Locuteur.INCERTAIN
+    }
+
+    /** Vrai si la reconnaissance de voix est active et n'a pas reconnu l'utilisateur. */
+    private suspend fun doute(qui: Deferred<Locuteur?>?): Boolean = quiParle(qui).let { it != null && it != Locuteur.TOI }
+
+    /** Le raccourci appelle ou écrit à quelqu'un, lui-même ou par un autre raccourci. */
+    private suspend fun engage(automation: Automation, profondeur: Int = 0): Boolean = automation.actions.any { action ->
+        action.type in Arbitrage.ENGAGENT || (
+            action.type == ActionType.RUN_AUTOMATION && profondeur < 5 &&
+                action.params[RunAutomationAction.PARAM_AUTOMATION_ID]?.let { repository.getById(it) }?.let { engage(it, profondeur + 1) } == true
+            )
     }
 
     private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?) {
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
         var cerveau = brain.cerveauProbable.orEmpty()
-        // Calculé pendant la transcription ; s'il tarde, on fait comme dans le doute.
-        val locuteur = qui?.let { withTimeoutOrNull(QUI_MS) { it.await() to true }?.let { r -> r.first } ?: if (it.isCompleted) null else Locuteur.INCERTAIN }
+        val locuteur = quiParle(qui)
         var ecranQuitte = false
         val dit = StringBuilder()
         val echange = currentCoroutineContext().job
@@ -256,11 +397,17 @@ class AssistantPipeline(
 
     fun cancel() {
         pendingConfirmation?.complete(false)
+        attente = null
         _state.value = AssistantState.Idle
     }
 
-    private suspend fun execute(result: MatchResult, heard: String) {
+    private suspend fun execute(result: MatchResult, heard: String, qui: Deferred<Locuteur?>? = null) {
         val automation = result.automation
+        if (qui != null && engage(automation) && doute(qui) && !confirm(heard, "Je lance « ${automation.name} » ?")) {
+            speaker.speak(ANNULE)
+            _state.value = AssistantState.Answered(heard, ANNULE, emptyList(), SUR_LE_TELEPHONE, followUp = false)
+            return
+        }
         _state.value = AssistantState.Running(automation.name)
         Log.i(TAG, "Exécution de « ${automation.name} » (score ${result.score})")
 
@@ -272,6 +419,7 @@ class AssistantPipeline(
         )
         speaker.speak(report.feedbackText())
         _state.value = AssistantState.Done(report)
+        ia?.takeIf { it.estPrete }?.noter(heard, report.feedbackText(), quiParle(qui))
     }
 
     private fun ask(heard: String, choices: List<MatchResult>) {
@@ -313,6 +461,13 @@ class AssistantPipeline(
         }
     }
 
+    /** Heure, date, batterie : rien n'a été lancé, mais le journal garde la demande. */
+    private suspend fun journal(heard: String) {
+        runCatching {
+            repository.log(ExecutionLogEntity(automationId = null, heardText = heard, matchScore = 1f, success = true, errorMessage = null, timestamp = clock()))
+        }
+    }
+
     /** Un échec de reconnaissance mérite une ligne de journal autant qu'une exécution ratée. */
     private suspend fun journalMiss(heard: String, score: Float, reason: String) {
         runCatching {
@@ -332,17 +487,24 @@ class AssistantPipeline(
     companion object {
         private const val TAG = "NICO_MATCH"
         private const val QUI_MS = 700L
+        private const val ANNULE = "D'accord, j'annule."
+
+        /** Affiché à la place du nom de l'IA quand elle n'a servi à rien. */
+        const val SUR_LE_TELEPHONE = "Sur le téléphone"
         private const val CONFIRM_TIMEOUT_MS = 30_000L
 
-        private val YES = setOf("oui", "ouais", "yes", "vas y", "vas-y", "ok", "d'accord", "d accord", "carrément", "exactement", "confirme", "go")
+        private val YES = setOf("oui", "ouais", "yes", "vas y", "vas-y", "ok", "d'accord", "d accord", "carrément", "exactement", "confirme", "go", "c'est bon", "c'est ça", "envoie", "parfait", "bien sûr")
         private val NO = setOf("non", "nan", "annule", "laisse tomber", "stop", "pas maintenant", "arrête", "surtout pas")
+
+        private val PAS_UN_REFUS = listOf("pourquoi pas", "pas de souci", "pas de problème")
 
         /** Lit un oui ou un non dans ce qu'a entendu le micro ; `null` si ce n'est ni l'un ni l'autre. */
         fun readYesNo(heard: List<String>): Boolean? {
             val phrases = heard.map { it.lowercase().trim().trimEnd('.', '!', ' ') }
             fun matches(words: Set<String>) = phrases.any { p -> words.any { w -> p == w || p.startsWith("$w ") || p.startsWith("$w,") } }
             return when {
-                matches(NO) -> false
+                // « n'envoie pas », « pas ça » : au moindre refus, on ne fait rien.
+                matches(NO) || phrases.any { " pas " in " $it " && PAS_UN_REFUS.none(it::contains) } -> false
                 matches(YES) -> true
                 else -> null
             }
@@ -380,7 +542,10 @@ class AssistantPipeline(
                 speaker = speaker,
                 wakeWords = { listOf(com.nico.assistant.core.wake.TalosService.wordLabel(context), "hey jarvis", "talos", "jarvis") },
                 ia = TalosIa(EnvironnementAndroid(context, executor, repository)),
-                voiceYesNo = voiceYesNo
+                voiceYesNo = voiceYesNo,
+                moteur = MoteurInterne(RepertoireAndroid(context)),
+                instant = { Instant(System.currentTimeMillis(), SystemSlots.current(context)[SystemSlots.BATTERIE]?.toIntOrNull()) },
+                style = { ReglagesIa(context).let { StyleReponse(it.ton, it.appellation) } }
             )
         }
     }

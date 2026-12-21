@@ -1,0 +1,592 @@
+package com.nico.assistant.core.moteur
+
+import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.CreateNoteAction
+import com.nico.assistant.action.impl.LaunchAppAction
+import com.nico.assistant.action.impl.MediaControlAction
+import com.nico.assistant.action.impl.NavigateToAction
+import com.nico.assistant.action.impl.OpenSettingsAction
+import com.nico.assistant.action.impl.OpenWhatsAppChatAction
+import com.nico.assistant.action.impl.PlayMusicSearchAction
+import com.nico.assistant.action.impl.SendSmsAction
+import com.nico.assistant.action.impl.SetAlarmAction
+import com.nico.assistant.action.impl.SetBrightnessAction
+import com.nico.assistant.action.impl.SetTimerAction
+import com.nico.assistant.action.impl.SetVolumeAction
+import com.nico.assistant.action.impl.ToggleTorchAction
+import com.nico.assistant.data.model.ActionSpec
+import java.util.Calendar
+
+/** Une chose à faire, déjà comprise : l'action du catalogue, ses paramètres, et ce qu'on en dira. */
+data class Commande(
+    val libelle: String,
+    val actions: List<ActionSpec> = emptyList(),
+    /** Ce que Talos répond si ça marche. */
+    val reponse: String,
+    /** Le résultat se voit ou s'entend tout seul : réponse à l'écran, sans la dire. */
+    val muette: Boolean = false,
+    /** Question posée si on n'est pas sûr que ce soit l'utilisateur (appel, message). */
+    val siDoute: String? = null,
+    /** Question posée à chaque fois (relire un SMS avant de l'envoyer). */
+    val toujours: String? = null,
+    /** Contient un nom ou un titre libre : la phrase a pu en avaler une autre. */
+    val libre: Boolean = false,
+    /** Dit avant d'agir : pendant un appel, il serait trop tard. */
+    val direAvant: Boolean = false
+) {
+    val type: ActionType? get() = actions.firstOrNull()?.type
+}
+
+/** Il manque une information : Talos la demande, et [suite] comprend la réponse. */
+data class Precision(val question: String, val suite: (String) -> Comprehension?)
+
+/** @param question ce qu'il reste à demander une fois les [commandes] faites */
+data class Comprehension(val commandes: List<Commande>, val question: Precision? = null) {
+    constructor(commande: Commande) : this(listOf(commande))
+    constructor(question: Precision) : this(emptyList(), question)
+}
+
+/** Le téléphone tel qu'il est à l'instant de la demande. */
+data class Instant(val maintenant: Long, val batterie: Int?)
+
+/**
+ * Le moteur de commandes de Talos : comprend les demandes simples sur le téléphone, sans
+ * Internet ni IA, avec des règles de français parlé.
+ *
+ * Une seule règle d'or : **la phrase entière doit être comprise**, et les noms (contact, appli)
+ * doivent exister. Un mot de trop, et c'est à l'IA de voir. « Appelle-moi Chef » ou « allume la
+ * lampe quand je rentre » ne sont donc jamais pour lui.
+ */
+class MoteurInterne(private val repertoire: Repertoire) {
+
+    /** Évite un premier appel lent : lit la liste des applis pendant que l'utilisateur parle. */
+    fun prechauffer() {
+        repertoire.applis()
+    }
+
+    /**
+     * @param alternatives autres transcriptions, essayées seulement quand un nom n'a pas été
+     * retrouvé : « appelle Papin » → « appelle papa »
+     * @param musique appli musique d'un raccourci, à défaut du réglage de l'app
+     */
+    fun comprendre(entendu: String, alternatives: List<String>, instant: Instant, musique: String? = null): Comprehension? {
+        val lecture = Lecture(instant, repertoire.musique() ?: musique)
+        lecture.demande(Phrase.de(entendu))?.let { return it }
+        if (!lecture.nomInconnu) return null
+        return alternatives.firstNotNullOfOrNull { lecture.demande(Phrase.de(it)) }
+    }
+
+    private inner class Lecture(val instant: Instant, val musique: String?) {
+
+        /** Une demande a été reconnue, mais pas le nom qu'elle contient. */
+        var nomInconnu = false
+
+        private val contacts by lazy { repertoire.contacts() }
+        private val applis by lazy { repertoire.applis() }
+
+        fun demande(phrase: Phrase): Comprehension? {
+            val debut = Politesse.sansDebut(phrase)
+            if (debut.vide) return null
+            // Un message ou une note garde tout ce qui suit, « et » et « merci » compris.
+            message(debut)?.let { return it }
+            note(debut)?.let { return it }
+
+            val p = Politesse.sansFin(debut)
+            if (p.vide || negation(p.norme)) return null
+            val entiere = simple(p)
+            if (entiere != null && entiere.commandes.none { it.libre }) return entiere
+            return plusieurs(p) ?: entiere
+        }
+
+        /** « mets un minuteur de 5 minutes et coupe le son ». Il faut tout comprendre, ou rien. */
+        private fun plusieurs(p: Phrase): Comprehension? {
+            for (m in LIAISONS.findAll(p.norme)) {
+                val avant = p.sous(0 until m.range.first)
+                val apres = p.depuis(m.range.last + 1)
+                val a = simple(Politesse.sansFin(avant)) ?: continue
+                val b = demande(apres) ?: elide(avant, apres) ?: continue
+                if (a.question != null && b.question != null) continue
+                return Comprehension(a.commandes + b.commandes, a.question ?: b.question)
+            }
+            return null
+        }
+
+        /** « coupe le wifi et le bluetooth » : le verbe du début vaut pour la suite. */
+        private fun elide(avant: Phrase, apres: Phrase): Comprehension? {
+            val verbe = Politesse.sansDebut(avant).norme.substringBefore(' ')
+            return demande(Phrase.de("$verbe ${apres.brut(ponctuation = true)}"))?.takeIf { it.commandes.firstOrNull()?.libre != true }
+        }
+
+        private fun negation(n: String) = Regex("\\b(?:pas|jamais|sauf|sans)\\b").containsMatchIn(n.replace("ne pas deranger", ""))
+
+        private fun simple(p: Phrase): Comprehension? {
+            val n = p.norme
+            if (n.isEmpty()) return null
+            return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n))?.let(::Comprehension)
+                ?: minuteur(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)?.let(::Comprehension)
+                ?: reglages(n)?.let(::Comprehension) ?: appli(n)?.let(::Comprehension) ?: titre(p)?.let(::Comprehension)
+        }
+
+        // --- Heure, date, batterie ---------------------------------------------
+
+        private fun info(n: String): Commande? = when {
+            HEURE.matches(n) -> {
+                val c = calendrier()
+                Commande("Heure", reponse = "Il est ${Quantites.direHeure(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE))}.")
+            }
+            DATE.matches(n) -> {
+                val c = calendrier()
+                val jour = c.get(Calendar.DAY_OF_MONTH)
+                Commande("Date", reponse = "On est ${JOURS[c.get(Calendar.DAY_OF_WEEK) - 1]} ${if (jour == 1) "1er" else "$jour"} ${MOIS[c.get(Calendar.MONTH)]}.")
+            }
+            BATTERIE.matches(n) -> instant.batterie?.let { Commande("Batterie", reponse = "Batterie à $it %.") }
+            else -> null
+        }
+
+        private fun calendrier() = Calendar.getInstance().apply { timeInMillis = instant.maintenant }
+
+        // --- Lampe, Wi-Fi, Bluetooth, Ne pas déranger, mode avion ----------------
+
+        private fun bascule(n: String): Commande? {
+            val m = BASCULE.matchEntire(n) ?: return null
+            val verbe = m.groupValues[1]
+            val quoi = m.groupValues[2]
+            // Un nom seul (« Bluetooth ») peut répondre à une question de l'IA : il faut un verbe.
+            if (verbe.isEmpty() && "torche" !in quoi) return null
+            val allumer = !Regex(ETEINDRE).matches(verbe)
+            val etat = mapOf(ToggleTorchAction.PARAM_STATE to if (allumer) "on" else "off")
+            fun faire(type: ActionType, nom: String, dit: String, muette: Boolean = false) =
+                Commande(nom, listOf(ActionSpec(type = type, params = etat, critical = true)), dit, muette)
+            return when {
+                Regex(LAMPE).matches(quoi) -> faire(ActionType.TOGGLE_TORCH, "Lampe torche", if (allumer) "Lampe allumée." else "Lampe éteinte.", muette = true)
+                Regex(WIFI).matches(quoi) -> faire(ActionType.TOGGLE_WIFI, "Wi-Fi", if (allumer) "Wi-Fi activé." else "Wi-Fi coupé.")
+                "bluetooth" in quoi || "blue tooth" in quoi -> faire(ActionType.TOGGLE_BLUETOOTH, "Bluetooth", if (allumer) "Bluetooth activé." else "Bluetooth coupé.")
+                "avion" in quoi -> faire(ActionType.TOGGLE_AIRPLANE, "Mode avion", if (allumer) "Mode avion activé." else "Mode avion coupé.")
+                else -> faire(ActionType.TOGGLE_DND, "Ne pas déranger", if (allumer) "Ne pas déranger activé." else "Ne pas déranger coupé.")
+            }
+        }
+
+        // --- Volume et luminosité ------------------------------------------------
+
+        private fun volume(n: String): Commande? {
+            fun regler(niveau: String?, change: String?, dit: String, sortie: String = SetVolumeAction.STREAM_MUSIC) = Commande(
+                "Volume",
+                listOf(
+                    ActionSpec(
+                        type = ActionType.SET_VOLUME,
+                        params = listOfNotNull(
+                            SetVolumeAction.PARAM_STREAM to sortie,
+                            niveau?.let { SetVolumeAction.PARAM_LEVEL to it },
+                            change?.let { SetVolumeAction.PARAM_CHANGE to it }
+                        ).toMap(),
+                        critical = true
+                    )
+                ),
+                dit, muette = true
+            )
+            if (SON_COUPE.matches(n)) return regler(null, SetVolumeAction.MUTE, "Son coupé.")
+            if (SON_REMIS.matches(n)) return regler(null, SetVolumeAction.UNMUTE, "Son remis.")
+            if (SILENCIEUX.matches(n)) return regler("0", null, "Sonnerie coupée.", SetVolumeAction.STREAM_RING)
+            val m = Regex("(?:($PLUS|$MOINS|$REGLER) )?(un peu )?(?:le |la |du )?(?:son|volume|musique)(?: (?:du son|du telephone|de la musique|(?:de la |des |de l )(sonnerie|notifications?|alarme|reveil)))?(?: (.+))?").matchEntire(n)
+            if (m == null) {
+                if (Regex("(?:mets? )?(?:la musique |le son )?(?:un peu )?plus fort").matches(n)) return regler(null, "+15", "Plus fort.")
+                if (Regex("(?:mets? )?(?:la musique |le son )?(?:un peu )?moins fort").matches(n)) return regler(null, "-15", "Moins fort.")
+                return null
+            }
+            val sortie = when (m.groupValues[3]) {
+                "sonnerie" -> SetVolumeAction.STREAM_RING
+                "notification", "notifications" -> SetVolumeAction.STREAM_NOTIFICATION
+                "alarme", "reveil" -> SetVolumeAction.STREAM_ALARM
+                else -> SetVolumeAction.STREAM_MUSIC
+            }
+            val (niveau, change) = ecart(m.groupValues[1], m.groupValues[2] + m.groupValues[4], pas = 15) ?: return null
+            return regler(niveau, change, niveau?.let { "Volume à $it %." } ?: if (change!!.startsWith("+")) "Plus fort." else "Moins fort.", sortie)
+        }
+
+        private fun luminosite(n: String): Commande? {
+            val m = Regex("(?:($PLUS|$MOINS|$REGLER) )?(un peu )?(?:la |de la )?luminosite(?: (?:de l ecran|du telephone|de mon ecran))?(?: (.+))?").matchEntire(n) ?: return null
+            val (niveau, change) = ecart(m.groupValues[1], m.groupValues[2] + m.groupValues[3], pas = 25) ?: return null
+            return Commande(
+                "Luminosité",
+                listOf(
+                    ActionSpec(
+                        type = ActionType.SET_BRIGHTNESS,
+                        params = listOfNotNull(niveau?.let { SetBrightnessAction.PARAM_LEVEL to it }, change?.let { SetBrightnessAction.PARAM_CHANGE to it }).toMap(),
+                        critical = true
+                    )
+                ),
+                niveau?.let { "Luminosité à $it %." } ?: if (change!!.startsWith("+")) "Plus lumineux." else "Moins lumineux.",
+                muette = true
+            )
+        }
+
+        /** « monte », « monte de 20 », « à 30 % » → niveau exact ou écart ; `null` si pas compris. */
+        private fun ecart(verbe: String, reste: String, pas: Int): Pair<String?, String?>? {
+            val suite = reste.trim()
+            val signe = when {
+                Regex(PLUS).matches(verbe) -> "+"
+                Regex(MOINS).matches(verbe) -> "-"
+                else -> null
+            }
+            if (signe != null) {
+                if (suite.isEmpty()) return null to "$signe$pas"
+                if (suite in setOf("un peu", "un petit peu", "legerement")) return null to "$signe${pas / 2 + 1}"
+                if (suite in setOf("beaucoup", "bien", "encore", "encore un peu")) return null to "$signe${if (suite == "encore un peu") pas else pas * 2}"
+                if (suite.startsWith("de ")) return Quantites.niveau(suite.removePrefix("de "))?.let { null to "$signe$it" }
+            }
+            return Quantites.niveau(suite)?.let { "$it" to null }
+        }
+
+        // --- Musique ---------------------------------------------------------------
+
+        private fun lecture(n: String): Commande? {
+            val (commande, dit) = when {
+                PAUSE.matches(n) -> MediaControlAction.COMMAND_PAUSE to "Pause."
+                SUIVANT.matches(n) -> MediaControlAction.COMMAND_NEXT to "Morceau suivant."
+                PRECEDENT.matches(n) -> MediaControlAction.COMMAND_PREVIOUS to "Morceau précédent."
+                REPRENDRE.matches(n) -> MediaControlAction.COMMAND_PLAY to "C'est reparti."
+                else -> return null
+            }
+            return Commande("Musique", listOf(ActionSpec(type = ActionType.MEDIA_CONTROL, params = mapOf(MediaControlAction.PARAM_COMMAND to commande), critical = true)), dit, muette = true)
+        }
+
+        private fun titre(p: Phrase): Commande? {
+            val m = Regex("($METTRE|jou(?:e|er|es)|lanc(?:e|er|es)|ecout(?:e|er)|(?:fais|faire) ecouter)(?: (?:moi|nous))? (.+)").matchEntire(p.norme) ?: return null
+            var quoi = p.sous(m.groups[2]!!.range)
+            var app = musique
+            Regex("^(.+) sur (.+)$").find(quoi.norme)?.let { s ->
+                Noms.appli(s.groupValues[2], applis, strict = true)?.let {
+                    app = it.packageName
+                    quoi = quoi.sous(s.groups[1]!!.range)
+                }
+            }
+            // « la chanson X », « de la musique de X », « du X » : c'est de la musique, à coup sûr.
+            val marque = Regex("^(?:(?:la |une |le |un |l |des |de la |les |ma |mon )?(?:chansons?|musiques?|morceaux?|titres?|albums?|playlists?|sons?)(?: (?:de|d|du|des))?) (?=.)").find(quoi.norme)
+            val du = Regex("^(?:du|des) (?=.)").find(quoi.norme)
+            // « une chanson triste » : le mot « chanson » aide la recherche, il reste.
+            val genre = marque?.let { Regex("^(?:une?|des) \\w+ $").find(it.value) }
+            val titre = quoi.depuis(genre?.value?.let { it.indexOf(' ') + 1 } ?: (marque ?: du)?.let { it.range.last + 1 } ?: 0)
+            val verbe = m.groupValues[1]
+            val t = titre.norme
+            if (PAS_UN_TITRE_FIN.containsMatchIn(t) || Regex("(?:de )?(?:la )?musique").matches(t)) return null
+            if (marque == null) {
+                // « Écoute, papa arrive » : à l'impératif, on parle le plus souvent à Talos.
+                if (verbe == "ecoute" && du == null) return null
+                if (Regex(" en | haut parleur$|\\bdans (?:le|la|les|l|mon|ma|mes) ").containsMatchIn(t)) return null
+                // « lance X » sans appli X ni mot « musique » : trop vague. « mets la table » aussi.
+                if (verbe.startsWith("lanc") || PAS_UN_TITRE.containsMatchIn(t) || t.split(' ').first() in CHOSES) return null
+                if (verbe.startsWith("jou") && Regex("^(?:avec|au|aux|contre|le jeu|cartes?)\\b").containsMatchIn(t)) return null
+            } else if (Regex("^(?:suivant|precedent|forte?|plus|moins)").containsMatchIn(t)) return null
+            val paquet = app ?: return null
+            val nom = titre.brut()
+            val params = mapOf(PlayMusicSearchAction.PARAM_APP to paquet, PlayMusicSearchAction.PARAM_QUERY to nom)
+            return Commande(
+                "Musique",
+                // Comme le raccourci livré : demander à l'appli, puis piloter son écran si besoin.
+                listOf(ActionSpec(type = ActionType.PLAY_MUSIC_SEARCH, params = params), ActionSpec(type = ActionType.PLAY_MUSIC_UI, params = params, delayMsBefore = 800)),
+                "Je mets $nom.", muette = true, libre = true
+            )
+        }
+
+        private fun capture(n: String): Commande? = if (!CAPTURE.matches(n)) null else
+            Commande("Capture d'écran", listOf(ActionSpec(type = ActionType.TAKE_SCREENSHOT, critical = true, delayMsBefore = 700)), "Capture faite.", muette = true)
+
+        // --- Minuteur et réveil ------------------------------------------------------
+
+        private fun minuteur(p: Phrase): Comprehension? {
+            fun regler(secondes: Int, nom: String?): Comprehension = Comprehension(
+                Commande(
+                    "Minuteur",
+                    listOf(
+                        ActionSpec(
+                            type = ActionType.SET_TIMER,
+                            params = mapOf(SetTimerAction.PARAM_SECONDS to "$secondes", SetTimerAction.PARAM_MESSAGE to nom.orEmpty()),
+                            critical = true
+                        )
+                    ),
+                    if (nom == null) "Minuteur, ${Quantites.dire(secondes)}." else "Dans ${Quantites.dire(secondes)} : ${nom.replaceFirstChar { it.lowercase() }}."
+                )
+            )
+            RAPPEL_DANS.matchEntire(p.norme)?.let { m ->
+                // Le premier découpage où la durée se lit en entier : « dans 10 minutes de sortir le plat ».
+                val mots = Regex(" ").findAll(m.groupValues[1]).map { it.range.first }.toList() + m.groupValues[1].length
+                for (coupe in mots.reversed()) {
+                    val secondes = Quantites.duree(m.groupValues[1].substring(0, coupe)) ?: continue
+                    val reste = p.sous(m.groups[1]!!.range).depuis(coupe)
+                    if (reste.vide) return regler(secondes, null)
+                    val texte = Regex("^(?:de|d|que je dois|qu il faut) (.+)$").find(reste.norme) ?: return null
+                    return regler(secondes, reste.sous(texte.groups[1]!!.range).brut())
+                }
+                return null
+            }
+            RAPPEL_DE.matchEntire(p.norme)?.let { m ->
+                val secondes = Quantites.duree(m.groupValues[2]) ?: return@let
+                return regler(secondes, p.sous(m.groups[1]!!.range).brut())
+            }
+            val m = MINUTEUR.matchEntire(p.norme) ?: return null
+            val suite = m.groupValues[1]
+            if (suite.isEmpty()) return Comprehension(Precision("De combien de temps ?") { dit ->
+                val r = Politesse.sansFin(Politesse.sansDebut(Phrase.de(dit))).norme.replace(Regex("^(?:de|d|pour) "), "")
+                (Quantites.duree(r) ?: Quantites.duree("$r minutes"))?.let { regler(it, null) }
+            })
+            Quantites.duree(suite)?.let { return regler(it, null) }
+            val nomme = Regex("(.+?) pour (.+)").matchEntire(suite) ?: return null
+            val secondes = Quantites.duree(nomme.groupValues[1]) ?: return null
+            return regler(secondes, p.sous(m.groups[1]!!.range).sous(nomme.groups[2]!!.range).brut())
+        }
+
+        private fun reveil(n: String): Comprehension? {
+            val m = REVEIL.matchEntire(n) ?: return null
+            val suite = m.groupValues[1]
+            if (suite.isEmpty()) return Comprehension(Precision("Pour quelle heure ?") { dit ->
+                heureDe(Politesse.sansFin(Politesse.sansDebut(Phrase.de(dit))).norme)
+            })
+            return heureDe(suite)
+        }
+
+        private fun heureDe(dit: String): Comprehension? {
+            fun regler(minutes: Int) = Comprehension(
+                Commande(
+                    "Réveil",
+                    listOf(ActionSpec(type = ActionType.SET_ALARM, params = mapOf(SetAlarmAction.PARAM_TIME to "%02d:%02d".format(minutes / 60, minutes % 60)), critical = true)),
+                    "Réveil à ${Quantites.direHeure(minutes)}."
+                )
+            )
+            val c = calendrier()
+            val actuelle = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+            Regex("dans (.+)").matchEntire(dit)?.let { d ->
+                val secondes = Quantites.duree(d.groupValues[1]) ?: return null
+                return regler((actuelle + (secondes + 59) / 60) % 1440)
+            }
+            val quand = Regex("\\bdemain(?: (matin|soir|apres midi))?\\b").find(dit)
+            var texte = if (quand == null) dit else dit.removeRange(quand.range).replace(Regex(" +"), " ").trim()
+            if (quand != null && quand.groupValues[1] in setOf("soir", "apres midi")) texte += " du soir"
+            // « ce soir à 8 heures » se lit comme « 8 heures ce soir ».
+            Regex("^(ce soir|ce matin|cet apres midi) (.+)$").find(texte)?.let { texte = "${it.groupValues[2]} ${it.groupValues[1]}" }
+            val minutes = Quantites.heure(texte.replace(Regex("^(?:(?:a|pour|vers) )+"), "")) ?: return null
+            // Android sonne à la prochaine fois qu'il sera cette heure-là : « demain à 15 h », dit
+            // à 10 h, sonnerait aujourd'hui.
+            if (quand != null && minutes > actuelle && c.get(Calendar.HOUR_OF_DAY) >= 5) {
+                return Comprehension(Commande("Réveil", reponse = "Je ne sais régler un réveil que dans les 24 heures. Redemande-le-moi plus tard."))
+            }
+            return regler(minutes)
+        }
+
+        // --- Appels et messages ---------------------------------------------------------
+
+        private fun appel(p: Phrase): Comprehension? {
+            val m = APPEL.matchEntire(p.norme) ?: return null
+            val qui = p.sous(m.groups[1]!!.range)
+            fun appeler(nom: String, numero: String) = Comprehension(
+                Commande(
+                    "Appeler $nom",
+                    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = mapOf(CallNumberAction.PARAM_NUMBER to numero), critical = true)),
+                    "J'appelle $nom.", siDoute = "J'appelle $nom ?", libre = true, direAvant = true
+                )
+            )
+            numero(qui)?.let { return appeler("le $it", it.filter { c -> c.isDigit() || c == '+' }) }
+            val nom = qui.norme.replace(Regex(" sur son (?:portable|mobile|telephone)$"), "")
+            return destinataire(nom, "J'appelle qui") { appeler(it.nom, it.numero) }
+                ?: URGENCES.entries.firstOrNull { nom.replace(Regex("^(?:le|la|les) "), "") in it.key }?.let { appeler("le ${it.value}", it.value) }
+        }
+
+        private fun numero(qui: Phrase): String? {
+            val brut = qui.brut().replace(Regex("^(?:le |au )", RegexOption.IGNORE_CASE), "").trim()
+            if (brut.any { it.isLetter() }) return null
+            val chiffres = brut.filter { it.isDigit() }
+            return brut.takeIf { (chiffres.length == 10 && chiffres[0] == '0') || chiffres in COURTS || (chiffres.length == 4 && chiffres[0] in "13") }
+        }
+
+        /** Le contact de ce nom ; plusieurs homonymes : on demande lequel ; aucun : pas pour nous. */
+        private fun destinataire(nom: String, question: String, suite: (ContactTel) -> Comprehension?): Comprehension? {
+            val tous = contacts
+            if (tous == null) {
+                if (nom.split(' ').size > 3 || Regex("^(?:moi|toi|lui|elle|un|une|ca)\\b").containsMatchIn(nom)) return null
+                return Comprehension(Commande("Contacts", reponse = "Il me faut l'accès à tes contacts. Ouvre mes réglages, Autorisations, puis « Contacts, appels et SMS »."))
+            }
+            val trouves = Noms.contacts(nom, tous)
+            return when (trouves.size) {
+                0 -> null.also { nomInconnu = true }
+                1 -> suite(trouves.first())
+                in 2..4 -> Comprehension(Precision("$question : ${trouves.dropLast(1).joinToString(", ") { it.nom }} ou ${trouves.last().nom} ?") { dit ->
+                    val r = Phrase.normer(dit)
+                    val choisi = if (Regex("(?:le |la )?(?:premier|premiere)").matches(r)) trouves.first()
+                    // « Martin » suffit pour choisir entre Jean Dupont et Jean Martin.
+                    else trouves.filter { c -> Phrase.normer(c.nom).split(' ').any { it !in nom.split(' ') && it in r.split(' ') } }.singleOrNull()
+                        ?: Noms.contacts(r, trouves).singleOrNull()
+                    choisi?.let(suite)
+                })
+                else -> null
+            }
+        }
+
+        private fun message(p: Phrase): Comprehension? {
+            val m = MESSAGE.find(p.norme) ?: return null
+            var whatsapp = "whatsapp" in m.value
+            var suite = p.depuis(m.range.last + 1)
+            // « sur WhatsApp » peut suivre le nom ou finir la phrase.
+            val mots = suite.norme.split(' ')
+            for (taille in minOf(4, mots.size) downTo 1) {
+                val nom = mots.take(taille).joinToString(" ")
+                if (contacts != null && Noms.contacts(nom, contacts!!).isEmpty()) continue
+                if (contacts == null && taille > 1) continue
+                var reste = suite.depuis(nom.length)
+                Regex("^(?:sur|par|avec) (whatsapp|sms|message|texto)(?: |$)").find(reste.norme)?.let {
+                    whatsapp = whatsapp || it.groupValues[1] == "whatsapp"
+                    reste = reste.depuis(it.range.last + 1)
+                }
+                Regex("(?:^| )sur whatsapp$").find(reste.norme)?.let {
+                    whatsapp = true
+                    reste = reste.sous(0 until it.range.first)
+                }
+                val lien = Regex("^(?:et )?(?:(?:pour )?(?:lui dire|dis lui|en lui disant|en disant|disant|dire)(?: (que|qu))?|(que|qu)|avec (?:le message|ecrit)|le message) (?=.)").find(reste.norme)
+                val rapporte = lien != null && (lien.groupValues[1].isNotEmpty() || lien.groupValues[2].isNotEmpty())
+                val texte = reste.depuis(lien?.let { it.range.last + 1 } ?: 0)
+                val dis = m.groupValues[1].isNotEmpty()
+                // « dis à papa » demande un « que » ; « dis à maman que je l'aime » demande de
+                // retourner la phrase : l'IA sait faire.
+                if (dis && !rapporte) return null
+                // Deux destinataires : l'IA enverra deux messages.
+                if (texte.norme.startsWith("et a ")) return null
+                if (rapporte && RETOURNER.containsMatchIn(texte.norme)) return null
+                if (Politesse.sansFin(texte).vide) {
+                    return destinataire(nom, "À qui") { c -> Comprehension(Precision("Je lui écris quoi ?") { dit -> envoyer(c, dit.trim(), whatsapp) }) }
+                }
+                return destinataire(nom, "À qui") { envoyer(it, texte.brut(ponctuation = true), whatsapp) }
+            }
+            nomInconnu = true
+            return null
+        }
+
+        private fun envoyer(contact: ContactTel, texte: String, whatsapp: Boolean): Comprehension? {
+            if (texte.isBlank()) return null
+            val message = texte.replaceFirstChar { it.uppercase() }
+            return Comprehension(
+                if (whatsapp) Commande(
+                    "WhatsApp à ${contact.nom}",
+                    listOf(ActionSpec(type = ActionType.OPEN_WHATSAPP_CHAT, params = mapOf(CallNumberAction.PARAM_NUMBER to contact.numero, OpenWhatsAppChatAction.PARAM_MESSAGE to message), critical = true)),
+                    "Message prêt pour ${contact.nom}, tu n'as plus qu'à l'envoyer.", siDoute = "J'écris à ${contact.nom} sur WhatsApp ?"
+                ) else Commande(
+                    "SMS à ${contact.nom}",
+                    listOf(
+                        ActionSpec(
+                            type = ActionType.SEND_SMS,
+                            params = mapOf(CallNumberAction.PARAM_NUMBER to contact.numero, SendSmsAction.PARAM_MESSAGE to message, SendSmsAction.PARAM_DIRECT to "on"),
+                            critical = true
+                        )
+                    ),
+                    "Envoyé à ${contact.nom}.", toujours = "J'envoie à ${contact.nom} : « $message » ?"
+                )
+            )
+        }
+
+        // --- Le reste -----------------------------------------------------------------------
+
+        private fun note(p: Phrase): Comprehension? {
+            fun noter(texte: String) = Comprehension(
+                Commande("Note", listOf(ActionSpec(type = ActionType.CREATE_NOTE, params = mapOf(CreateNoteAction.PARAM_TEXT to texte.replaceFirstChar { it.uppercase() }), critical = true)), "Choisis où ranger la note.")
+            )
+            val m = NOTE.find(p.norme) ?: return null
+            val texte = p.depuis(m.range.last + 1)
+            if (Politesse.sansFin(texte).vide) {
+                // « note » tout seul, ou « note ça », ne dit pas quoi noter.
+                return if (m.value.trim() == "note") null else Comprehension(Precision("Je note quoi ?") { dit -> dit.trim().takeIf { it.isNotEmpty() }?.let(::noter) })
+            }
+            if (Regex("^(?:ca|cela|ceci|moi|sur|le devoir|mon|ce que|de|du|des|d)\\b").containsMatchIn(texte.norme)) return null
+            return noter(texte.brut(ponctuation = true))
+        }
+
+        private fun itineraire(p: Phrase): Commande? {
+            val m = ITINERAIRE.matchEntire(p.norme) ?: return null
+            val lieu = p.sous(m.groups[1]!!.range)
+            // « chez moi », « à la maison » : seule l'IA peut savoir où c'est.
+            if (Regex("^(?:la |ma )?(?:maison|boulot|travail|voyage|vacances|reve|bateau)\\b|^(?:chez|mon|ma) ").containsMatchIn(lieu.norme)) return null
+            return Commande(
+                "Itinéraire",
+                listOf(ActionSpec(type = ActionType.NAVIGATE_TO, params = mapOf(NavigateToAction.PARAM_DESTINATION to lieu.brut()), critical = true)),
+                "C'est parti pour ${lieu.brut()}.", libre = true
+            )
+        }
+
+        private fun reglages(n: String): Commande? {
+            val m = Regex("$OUVRIR (?:les |mes )?(?:reglages|parametres)(?: (?:du |de la |de l |des |d )?(telephone|wi ?fi|bluetooth|batterie|applis?|applications?|son|ecran|affichage|accessibilite))?").matchEntire(n) ?: return null
+            val ecran = when (m.groupValues[1].replace(" ", "")) {
+                "wifi" -> "wifi"
+                "bluetooth" -> "bluetooth"
+                "batterie" -> "batterie"
+                "appli", "applis", "application", "applications" -> "apps"
+                "son" -> "son"
+                "ecran", "affichage" -> "ecran"
+                "accessibilite" -> "accessibilite"
+                else -> "general"
+            }
+            return Commande("Réglages", listOf(ActionSpec(type = ActionType.OPEN_SETTINGS, params = mapOf(OpenSettingsAction.PARAM_SCREEN to ecran), critical = true)), "J'ouvre les réglages.", muette = true)
+        }
+
+        private fun appli(n: String): Commande? {
+            val m = Regex("($OUVRIR|$METTRE|va sur|aller sur|vas sur)(?: moi)? (?:(?:l |une )?(?:appli|application|app) )?(.+)").matchEntire(n) ?: return null
+            val app = Noms.appli(m.groupValues[2], applis, strict = !Regex(OUVRIR).matches(m.groupValues[1]))
+            if (app == null) {
+                nomInconnu = true
+                return null
+            }
+            return Commande("Ouvrir ${app.label}", listOf(ActionSpec(type = ActionType.LAUNCH_APP, params = mapOf(LaunchAppAction.PARAM_PACKAGE to app.packageName), critical = true)), "J'ouvre ${app.label}.", muette = true, libre = true)
+        }
+    }
+
+    private companion object {
+        val LIAISONS = Regex(" (?:et puis|et ensuite|et apres|puis|ensuite|et) ")
+
+        const val METTRE = "(?:re)?(?:mets?|mettre|mettes)"
+        const val OUVRIR = "(?:ouvr(?:e|es|ir)|lanc(?:e|es|er)|demarr(?:e|es|er))"
+        const val ALLUMER = "(?:r?allum(?:e|es|er|ez)|(?:re)?activ(?:e|es|er|ez)|$METTRE|(?:passe|passer) en|ouvre)"
+        const val ETEINDRE = "(?:etein(?:s|t|dre|gnes?)|desactiv(?:e|es|er|ez)|coup(?:e|es|er|ez)|arret(?:e|es|er|ez)|enlev(?:e|es|er)|retir(?:e|es|er)|ferm(?:e|es|er)|quitt(?:e|er))"
+        const val PLUS = "(?:(?:re)?mont(?:e|es|er|ez)|augment(?:e|es|er|ez)|hauss(?:e|er))"
+        const val MOINS = "(?:(?:re)?baiss(?:e|es|er|ez)|diminu(?:e|es|er)|redui(?:s|re|t))"
+        const val REGLER = "(?:$METTRE|regl(?:e|er|es)|pass(?:e|er))"
+
+        const val LAMPE = "(?:(?:la |ma |le )?(?:lampe(?: (?:torche|de poche|du telephone))?|torche|flash|lumiere(?: du telephone)?))"
+        const val WIFI = "(?:(?:le )?wi ?fi)"
+        val BASCULE = Regex("(?:($ETEINDRE|$ALLUMER) )?($LAMPE|$WIFI|(?:le )?blue ?tooth|(?:le )?mode avion|(?:le )?(?:mode )?ne pas deranger)")
+
+        val HEURE = Regex("(?:(?:c est )?quelle heure(?: il est| est il| est ce qu il est)?|il est quelle heure|(?:c est quoi |donne(?: moi)? |dis moi |me donner |donner |dire )?l heure(?: qu il est)?|(?:dis moi |me dire |dire )quelle heure il est|(?:tu as|t as) l heure)")
+        val DATE = Regex("(?:(?:on est|nous sommes) (?:quel jour|le combien)|quel jour (?:on est|sommes nous|est on|est ce qu on est|on est aujourd hui|sommes nous aujourd hui)|(?:quelle est |c est quoi |donne(?: moi)? )?(?:la )?date(?: d aujourd hui| du jour)|(?:quelle est|c est quoi|donne(?: moi)?) la date|quelle date (?:on est|sommes nous)|on est quel jour aujourd hui|on est le combien aujourd hui|le combien on est)")
+        val BATTERIE = Regex("(?:(?:il (?:me|te) reste |j ai |tu as |t as )?combien (?:de |d )?(?:batterie|charge)(?: il (?:me|te) reste| j ai| reste t il| tu as)?|(?:quel est |c est quoi |donne(?: moi)? )?(?:le |mon |ton )?(?:niveau|pourcentage|etat) (?:de (?:la |ma |ta )?)?batterie|combien il (?:me|te) reste de batterie|(?:il me |il te )?reste combien de batterie)")
+        val JOURS = listOf("dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi")
+        val MOIS = listOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
+
+        val SON_COUPE = Regex("(?:(?:$ETEINDRE|mute) (?:le (?:son|volume)(?: du telephone)?)|$METTRE (?:le son )?(?:en |sur )?(?:muet|sourdine|mute)|mute)")
+        val SON_REMIS = Regex("(?:(?:remets?|remettre|reactiv(?:e|er)|rallum(?:e|er)|retabli(?:s|r)) le (?:son|volume))")
+        val SILENCIEUX = Regex("(?:(?:$METTRE|passe|passer|active|activer) (?:(?:le|mon) (?:telephone|portable) )?(?:en |le )?(?:mode )?(?:silencieux|vibreur)|mode (?:silencieux|vibreur)|coup(?:e|er) la sonnerie)")
+
+        const val SON = "(?:la |le |ma |cette |ce )?(?:musique|chanson|morceau|son|lecture|video|podcast|titre|piste)"
+        val PAUSE = Regex("(?:pause|$METTRE (?:$SON )?(?:en |sur )?pause|$METTRE (?:en )?pause (?:a )?$SON|(?:stop|stoppe|stopper|arret(?:e|er|es)|coup(?:e|er|es)) (?:la |ma |cette )?(?:musique|chanson|lecture|video)|pause $SON)")
+        val SUIVANT = Regex("(?:(?:$METTRE |pass(?:e|er)(?: a)? |lance )?(?:la |le |au |a la |une? )?(?:musique|chanson|morceau|titre|piste) (?:suivante?|d apres)|pass(?:e|er) (?:la |cette |ce |le )(?:musique|chanson|morceau|titre)|(?:chang(?:e|er)|zapp?e) (?:de |la |cette )?(?:musique|chanson|morceau)|$METTRE (?:une )?autre (?:musique|chanson))")
+        val PRECEDENT = Regex("(?:$METTRE |pass(?:e|er) a |reviens a |revenir a |retourne a )?(?:la |le |au )?(?:musique|chanson|morceau|titre|piste) (?:precedente?|d avant)")
+        val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|er)|continu(?:e|er)|remets?|remettre) (?:la )?(?:musique|chanson|lecture|video)|$METTRE (?:moi )?(?:(?:de )?la musique|un peu de musique|du son)|lanc(?:e|er) (?:de )?la musique|jou(?:e|er) de la musique|mets? play)")
+
+        val CAPTURE = Regex("(?:(?:fai(?:s|re)|prend(?:s|re))(?: moi)? (?:une )?)?(?:capture(?: d ecran| de l ecran| l ecran)?|screen ?shot|screen)")
+
+        val MINUTEUR = Regex("(?:(?:$METTRE|lanc(?:e|es|er)|demarr(?:e|er)|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|fai(?:s|re)|activ(?:e|er)|ajout(?:e|er)|prepar(?:e|er))(?: moi)? )?(?:un |le |une |mon )?(?:nouveau )?(?:minuteurs?|time?u?r|minuterie|compte a rebours)(?: (?:de |d |pour |a |sur |dans )?(.+))?")
+        val RAPPEL_DANS = Regex("(?:rappel(?:le|ler|les)|previen(?:s|nes)|prevenir|alert(?:e|er)|averti(?:s|r))(?: moi)? dans (.+)")
+        val RAPPEL_DE = Regex("(?:rappel(?:le|ler|les)|previen(?:s|nes)|prevenir)(?: moi)? (?:de |d )(.+) dans (.+)")
+        val REVEIL = Regex("(?:reveill(?:e|er|es)(?: moi)?|(?:$METTRE|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|activ(?:e|er)|ajout(?:e|er)|fai(?:s|re)|lanc(?:e|er))(?: moi)? (?:un |le |mon |une |l )(?:reveil|alarme)|(?:reveil|alarme))(?: (.+))?")
+
+        val APPEL = Regex("(?:r?appel(?:le|les|er|ez)?|telephon(?:e|er|es) a|(?:pass(?:e|er)|donne(?:r)?) (?:un )?(?:petit )?(?:coup de (?:fil|telephone|tel)|appel) a|contact(?:e|er|es)|join(?:s|dre|dres)|compos(?:e|er)|(?:lanc(?:e|er)|fai(?:s|re)) un appel (?:a|avec|vers)) (.+)")
+        val COURTS = setOf("15", "17", "18", "112", "114", "115", "119", "3114", "3919")
+        val URGENCES = mapOf(setOf("pompiers", "pompier") to "18", setOf("samu") to "15", setOf("police", "gendarmes", "gendarmerie") to "17", setOf("urgences", "secours") to "112")
+
+        val MESSAGE = Regex("^(?:(?:envo(?:ie|yer|ies)|ecri(?:s|re|ves)|redige)(?: (?:un |le )?(?:sms|message|texto|mms|whatsapp|message whatsapp))? (?:a|au) |(?:repon(?:ds|dre)|(d(?:is|ire|ises))|previen(?:s|nes)|prevenir)(?: a)? (?=\\S+ .*\\bqu?e?\\b)|(?:repon(?:ds|dre)) a )")
+        val RETOURNER = Regex("\\b(?:(?:je|on|tu|nous) (?:l|la|le|lui)|il|elle|son|sa|ses)\\b")
+
+        val NOTE = Regex("^(?:not(?:e|er)(?: que| qu)?|(?:pren(?:ds|dre)|fai(?:s|re)|ecri(?:s|re)|cre(?:e|er)|ajout(?:e|er)|ouvre) (?:en note|une (?:nouvelle )?note|note)(?: (?:que|qu|disant|pour dire|avec|de))?|nouvelle note)(?: |$)")
+        val ITINERAIRE = Regex("(?:(?:(?:lanc(?:e|er)|$METTRE|donne(?: moi)?|calcul(?:e|er)|ouvre|demarre) )?(?:l |un |le |la )?(?:itineraire|trajet|gps|navigation|route) (?:vers|pour(?: aller (?:a|au|aux))?|jusqu (?:a|au)|a|au|en direction de)|(?:emmen(?:e|er)|amen(?:e|er)|condui(?:s|re)|guid(?:e|er))(?: moi)? (?:jusqu (?:a|au)|a|au|aux|vers|en)) (.+)")
+
+        /** Débuts qui ne sont jamais un titre : « mets-toi », « mets à jour », « mets-en un autre ». */
+        val PAS_UN_TITRE = Regex("^(?:toi|vous|en|y|a|au|aux|dans|sur|sous|un|une|le|la|les|l|mon|ma|mes|ton|ta|tes|son|sa|ses|fin|ca|cela|ceci|ce|cet|cette|ces|tout|rien|autre|comme|juste|que|qu|si|mieux|bien|plus|moins|encore|je|j|tu|t|il|elle|on|c|voila|non|oui|euh|moi|quoi|quelque|n importe|bon|attends|\\d+)\\b")
+        /** Une condition ou un horaire : l'IA doit s'en occuper. */
+        val PAS_UN_TITRE_FIN = Regex("\\b(?:quand|parce|mais|demain|si tu|a jour|dans \\d+|dans (?:une?|deux|trois|cinq|dix|quinze|vingt|trente) (?:minutes?|heures?))\\b| a \\d+ (?:h|heures?)\\b")
+        val CHOSES = setOf("chauffage", "clim", "mode", "sel", "sucre", "temps", "sens", "sous", "minuteur", "timer", "reveil", "alarme", "volume", "lumiere", "luminosite", "jeu", "jour", "partage", "wifi", "bluetooth", "pression", "gaz", "ordre", "accent", "pause", "eau", "essence")
+    }
+}
