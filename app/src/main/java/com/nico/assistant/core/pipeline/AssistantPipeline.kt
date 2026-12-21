@@ -223,7 +223,20 @@ class AssistantPipeline(
         var toutVaBien = true
         var ecranQuitte = false
 
+        var prive = false
+
         for (commande in compris.commandes) {
+            if (commande.actions.any(Arbitrage::litDesMessages)) {
+                // Choix de Nico : ses messages ne se lisent pas à la voix de quelqu'un d'autre.
+                if (quiParle(qui) == Locuteur.AUTRE) {
+                    etapes += LigneAction(commande.libelle, commande.type, false, "Refusé")
+                    reponses += PAS_A_TOI
+                    aDire += PAS_A_TOI
+                    toutVaBien = false
+                    continue
+                }
+                prive = true
+            }
             val question = commande.confirmation
             if (question != null && !confirm(heard, question)) {
                 etapes += LigneAction(commande.libelle, commande.type, false, "Annulé")
@@ -254,6 +267,15 @@ class AssistantPipeline(
             val ok = rapport.succeeded > 0
             val raison = rapport.errorMessage ?: "ça n'a pas marché"
             etapes += LigneAction(commande.libelle, commande.type, ok, if (ok) "" else raison)
+            if (commande.type?.repond == true) {
+                // L'appli a répondu par une phrase : c'est elle qu'on dit.
+                val dit = if (ok) (rapport.outcomes.firstOrNull()?.result as? ActionResult.Success)?.message.orEmpty().ifBlank { commande.reponse } else raison
+                if (commande.type in TalosIa.QUITTENT_L_ECRAN) ecranQuitte = true
+                reponses += dit
+                if (!ok || !commande.muette) aDire += dit
+                if (!ok) toutVaBien = false
+                continue
+            }
             // L'action n'a pas pu aller au bout et a ouvert un écran à la place : le dire.
             val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli) else null
             if (commande.type in TalosIa.QUITTENT_L_ECRAN || repli != null) ecranQuitte = true
@@ -271,7 +293,7 @@ class AssistantPipeline(
         }
         if (aDire.isNotEmpty()) {
             val texte = aDire.joinToString(" ")
-            val simple = toutVaBien && compris.question == null && !dejaDit && etapes.isNotEmpty()
+            val simple = toutVaBien && compris.commandes.none { it.type?.repond == true } && compris.question == null && !dejaDit && etapes.isNotEmpty()
             Chrono.premiersMots(SUR_LE_TELEPHONE)
             speaker.ajouter(if (simple) style().habiller(texte) else texte)
             dejaDit = true
@@ -283,7 +305,8 @@ class AssistantPipeline(
             heard, reponses.joinToString(" "), etapes, SUR_LE_TELEPHONE,
             followUp = compris.question != null || enchainer, coupableALaVoix = !ecranQuitte
         )
-        if (faits.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, faits, quiParle(qui))
+        // Le contenu des messages reste sur le téléphone : l'IA sait seulement qu'ils ont été lus.
+        if (faits.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else faits, quiParle(qui))
     }
 
     /** Ce que disent les actions quand elles n'ont pu qu'ouvrir un écran. */
@@ -393,6 +416,12 @@ class AssistantPipeline(
 
     private suspend fun execute(result: MatchResult, heard: String, qui: Deferred<Locuteur?>? = null) {
         val automation = result.automation
+        val prive = Arbitrage.litDesMessages(automation, repository::getById)
+        if (prive && quiParle(qui) == Locuteur.AUTRE) {
+            speaker.speak(PAS_A_TOI)
+            _state.value = AssistantState.Answered(heard, PAS_A_TOI, emptyList(), SUR_LE_TELEPHONE, followUp = false)
+            return
+        }
         val engagement = Arbitrage.engagement(automation, repository::getById)
         if (engagement != null && !confirm(heard, Arbitrage.question(automation, engagement, result.slots))) {
             speaker.speak(ANNULE)
@@ -410,7 +439,7 @@ class AssistantPipeline(
         )
         speaker.speak(report.feedbackText())
         _state.value = AssistantState.Done(report)
-        ia?.takeIf { it.estPrete }?.noter(heard, report.feedbackText(), quiParle(qui))
+        ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else report.feedbackText(), quiParle(qui))
     }
 
     private fun ask(heard: String, choices: List<MatchResult>) {
@@ -479,6 +508,8 @@ class AssistantPipeline(
         private const val TAG = "NICO_MATCH"
         private const val QUI_MS = 700L
         private const val ANNULE = "D'accord, j'annule."
+        private const val PAS_A_TOI = "Je ne lis ces messages qu'à leur propriétaire."
+        private const val MESSAGES_LUS = "Messages lus à voix haute."
 
         /** Affiché à la place du nom de l'IA quand elle n'a servi à rien. */
         const val SUR_LE_TELEPHONE = "Sur le téléphone"

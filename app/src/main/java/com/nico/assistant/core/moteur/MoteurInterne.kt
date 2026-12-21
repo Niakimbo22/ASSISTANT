@@ -6,6 +6,7 @@ import com.nico.assistant.action.impl.CreateNoteAction
 import com.nico.assistant.action.impl.LaunchAppAction
 import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.NavigateToAction
+import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.OpenSettingsAction
 import com.nico.assistant.action.impl.OpenWhatsAppChatAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
@@ -17,6 +18,7 @@ import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.ToggleTorchAction
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.data.model.ActionSpec
+import com.nico.assistant.ncos.AppNcos
 import java.util.Calendar
 
 /** Une chose à faire, déjà comprise : l'action du catalogue, ses paramètres, et ce qu'on en dira. */
@@ -125,9 +127,22 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private fun simple(p: Phrase): Comprehension? {
             val n = p.norme
             if (n.isEmpty()) return null
+            ncos(p)?.let { return it }
             return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)?.let(::Comprehension)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n)?.let(::Comprehension) ?: titre(p)?.let(::Comprehension)
+        }
+
+        /** Appels, messages, météo, alarmes : les applis NC.OS raccordées à Talos. */
+        private fun ncos(p: Phrase): Comprehension? {
+            val pretes = repertoire.ncos()
+            if (pretes.isEmpty()) return null
+            PhrasesNcos.comprendre(p, pretes, instant.maintenant)?.let { return Comprehension(it) }
+            if (AppNcos.PING !in pretes) return null
+            val (nom, commande) = PhrasesNcos.versContact(p) ?: return null
+            return destinataire(nom, if (commande == NcosMessagesAction.VIDEO) "J'appelle qui" else "Les messages de qui") {
+                Comprehension(PhrasesNcos.messageDe(it, commande))
+            }
         }
 
         // --- Heure, date, batterie ---------------------------------------------

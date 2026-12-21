@@ -51,6 +51,7 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.ncos.NcosScreen
 import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
 import com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen
 import com.nico.assistant.ui.propositions.PropositionsScreen
@@ -164,6 +165,7 @@ private enum class Screen(val depth: Int) {
     LOGS(2),
     IA(2),
     PROPOSITIONS(2),
+    NCOS(2),
     /** « Quoi de neuf », une fois après une mise à jour, puis depuis Réglages. */
     NOUVEAUTES(2),
     /** Séance où Talos apprend la voix de l'utilisateur. */
@@ -347,6 +349,7 @@ private fun AppRoot(
                     onOpenTalos = { push(Screen.TALOS) },
                     onOpenLogs = { push(Screen.LOGS) },
                     onOpenIa = { push(Screen.IA) },
+                    onOpenNcos = { push(Screen.NCOS) },
                     onVoirNouveautes = { push(Screen.NOUVEAUTES) },
                     onOpenPropositions = { push(Screen.PROPOSITIONS) },
                     // Comme au premier lancement : mêmes demandes, même parcours, retour à l'écran d'accueil.
@@ -368,6 +371,8 @@ private fun AppRoot(
                 Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
 
                 Screen.IA -> ReglagesIaScreen(onBack = { pop() })
+
+                Screen.NCOS -> NcosScreen(onBack = { pop() })
 
                 Screen.NOUVEAUTES -> {
                     val deja = remember { !QuoiDeNeuf.aMontrer(context, premiereFois = false) }

@@ -59,5 +59,18 @@ enum class ActionType(
     TAKE_SCREENSHOT(ActionGlyph.SCREENSHOT),
     GLOBAL_ACTION(ActionGlyph.GESTURE),
     TAP_TEXT(ActionGlyph.TOUCH),
-    TYPE_TEXT(ActionGlyph.KEYBOARD)
+    TYPE_TEXT(ActionGlyph.KEYBOARD),
+
+    // Applis NC.OS, par leur pont Talos — INTENT
+    NCOS_APPELS(ActionGlyph.CALL),
+    NCOS_MESSAGES(ActionGlyph.CHAT),
+    NCOS_METEO(ActionGlyph.WEATHER),
+    NCOS_HORLOGE(ActionGlyph.ALARM);
+
+    /** Son résultat est une phrase à dire telle quelle, réussite ou non. */
+    val repond: Boolean get() = this in REPONDENT
+
+    companion object {
+        private val REPONDENT = setOf(NCOS_APPELS, NCOS_MESSAGES, NCOS_METEO, NCOS_HORLOGE)
+    }
 }

@@ -51,6 +51,9 @@ import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.VoixNaturelle
+import com.nico.assistant.ncos.AppNcos
+import com.nico.assistant.ncos.ClientNcos
+import com.nico.assistant.ui.ncos.SectionNcos
 import com.nico.assistant.ui.propositions.SectionPropositions
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackground
@@ -66,7 +69,7 @@ import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** Les étapes de l'accueil. Gemini et l'IA locale n'apparaissent que si le cerveau choisi en a besoin. */
-private enum class Etape { BIENVENUE, TOI, CERVEAU, GEMINI, LOCAL, CAPACITES, PROPOSITIONS, PERSONNALITE, PRET }
+private enum class Etape { BIENVENUE, TOI, CERVEAU, GEMINI, LOCAL, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
 
 /**
  * Accueil de l'IA de Talos, façon Clock : un écran par sujet, un seul bouton pour avancer,
@@ -89,11 +92,14 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
     var cleValide by remember { mutableStateOf(reglages.modeleGemini.isNotBlank()) }
     val modele by ModeleLocal.etat.collectAsState()
 
+    // Sans aucune appli de la suite, l'étape n'aurait rien à montrer.
+    val ncos = remember { AppNcos.entries.any { ClientNcos.installee(context, it) } }
     val etapes = remember(cerveau) {
         Etape.entries.filter {
             when (it) {
                 Etape.GEMINI -> cerveau == ChoixCerveau.GEMINI || cerveau == ChoixCerveau.LES_DEUX
                 Etape.LOCAL -> cerveau == ChoixCerveau.LOCAL || cerveau == ChoixCerveau.LES_DEUX
+                Etape.NCOS -> ncos
                 else -> true
             }
         }
@@ -192,6 +198,10 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
                         Etape.PROPOSITIONS -> {
                             Entete(Symbols.NotificationsActiveFilled, Ios.colors.orange, "Je peux proposer", "Tu passes en mode avion ? Je te propose de couper le son. Et je remets tout après.")
                             SectionPropositions()
+                        }
+                        Etape.NCOS -> {
+                            Entete(Symbols.AppsFilled, Ios.colors.teal, "Tes applis NC.OS", "Raccorde-moi pour que je décroche, lise tes messages ou te dise la météo.")
+                            SectionNcos()
                         }
                         Etape.PERSONNALITE -> {
                             Entete(Symbols.Tune, Ios.colors.teal, "Ma personnalité", "Mon caractère et ma voix. Touche « Écouter » pour entendre.")

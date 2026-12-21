@@ -157,7 +157,7 @@ class CapturesEcrans {
         com.nico.assistant.ui.settings.SystemSettingsScreen(
             viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
             appearance = Appearance.DARK,
-            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onOpenPropositions = {}, onVoirNouveautes = {}, onRejouerAccueil = {}, onRequestPermission = {}
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onOpenPropositions = {}, onVoirNouveautes = {}, onOpenNcos = {}, onRejouerAccueil = {}, onRequestPermission = {}
         )
     }
 
@@ -396,4 +396,20 @@ class CapturesEcrans {
 
     @Test
     fun quoiDeNeufFini() = capture("34-neuf-fini", Appearance.DARK, plusMs = 9_000) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
+
+    @Test
+    fun ncos() = capture("35-ncos-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) {
+                com.nico.assistant.ui.ncos.ListeNcos(
+                    mapOf(
+                        com.nico.assistant.ncos.AppNcos.DIAL to com.nico.assistant.ncos.EtatNcos.PRETE,
+                        com.nico.assistant.ncos.AppNcos.PING to com.nico.assistant.ncos.EtatNcos.A_AUTORISER,
+                        com.nico.assistant.ncos.AppNcos.BRUME to com.nico.assistant.ncos.EtatNcos.A_METTRE_A_JOUR,
+                        com.nico.assistant.ncos.AppNcos.CLOCK to com.nico.assistant.ncos.EtatNcos.ABSENTE
+                    )
+                ) { _, _ -> }
+            }
+        }
+    }
 }

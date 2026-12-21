@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import com.nico.assistant.action.Action
@@ -14,6 +15,9 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.ncos.AppNcos
+import com.nico.assistant.ncos.ClientNcos
+import com.nico.assistant.ncos.RetourNcos
 import com.nico.assistant.util.ContactResolver
 
 /**
@@ -133,12 +137,28 @@ class SendSmsAction : Action {
         )
     )
 
+    /** Ping peut démarrer à froid. */
+    override fun timeoutMs(params: Map<String, String>): Long = 20_000L
+
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val message = params.required(PARAM_MESSAGE) ?: return ActionResult.Failure("Message vide")
         val number = CallNumberAction.resolveNumber(ctx, params)
             ?: return CallNumberAction.numberFailure(ctx, params)
 
         val direct = params[PARAM_DIRECT]?.trim()?.lowercase().orEmpty() in TOGGLE_ON_VALUES
+        // Par Ping quand il est raccordé : le message part de la bonne SIM et sa bulle montre son état.
+        if (direct && AppNcos.PING in ClientNcos.pretes(ctx.context)) {
+            val parametres = Bundle().apply {
+                putString(ClientNcos.NUMERO, number)
+                putString(ClientNcos.MESSAGE, message)
+            }
+            when (val r = ClientNcos.demander(ctx.context, AppNcos.PING, "envoyer", parametres)) {
+                is RetourNcos.Reponse -> if (r.ok) return ActionResult.Success("SMS envoyé")
+                // Peut-être parti : le renvoyer autrement ferait un doublon.
+                RetourNcos.SansReponse -> return ActionResult.Failure("Ping n'a pas confirmé l'envoi, vérifie avant de recommencer.")
+                is RetourNcos.Impossible -> Unit
+            }
+        }
         if (direct && ctx.context.hasPermission(Manifest.permission.SEND_SMS)) {
             val sent = sendDirectly(ctx, number, message)
             if (sent is ActionResult.Success) return sent

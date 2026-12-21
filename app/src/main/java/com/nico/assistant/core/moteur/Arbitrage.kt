@@ -6,6 +6,7 @@ import com.nico.assistant.core.matching.SlotExtractor
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
 import com.nico.assistant.action.impl.RunAutomationAction
 import com.nico.assistant.core.executor.SlotResolver
@@ -59,12 +60,24 @@ internal object Arbitrage {
      * L'action par laquelle ce raccourci appelle ou écrit à quelqu'un, lui-même ou par un autre
      * raccourci qu'il lance.
      */
-    suspend fun engagement(a: Automation, parId: suspend (String) -> Automation?, profondeur: Int = 0): ActionSpec? {
+    suspend fun engagement(a: Automation, parId: suspend (String) -> Automation?): ActionSpec? =
+        chercher(a, parId) { it.type in ENGAGENT || it.commandeMessages == NcosMessagesAction.VIDEO }
+
+    /** Ce raccourci dit le contenu de messages privés, lui-même ou par un autre qu'il lance. */
+    suspend fun litDesMessages(a: Automation, parId: suspend (String) -> Automation?): Boolean =
+        chercher(a, parId, 0, ::litDesMessages) != null
+
+    fun litDesMessages(action: ActionSpec): Boolean = action.commandeMessages in NcosMessagesAction.LISENT
+
+    private val ActionSpec.commandeMessages: String?
+        get() = if (type != ActionType.NCOS_MESSAGES) null else params[NcosMessagesAction.PARAM_COMMAND]?.takeIf { it.isNotBlank() } ?: NcosMessagesAction.NON_LUS
+
+    private suspend fun chercher(a: Automation, parId: suspend (String) -> Automation?, profondeur: Int = 0, voulue: (ActionSpec) -> Boolean): ActionSpec? {
         for (action in a.actions) {
-            if (action.type in ENGAGENT) return action
+            if (voulue(action)) return action
             if (action.type == ActionType.RUN_AUTOMATION && profondeur < 5) {
                 val autre = action.params[RunAutomationAction.PARAM_AUTOMATION_ID]?.let { parId(it) } ?: continue
-                engagement(autre, parId, profondeur + 1)?.let { return it }
+                chercher(autre, parId, profondeur + 1, voulue)?.let { return it }
             }
         }
         return null

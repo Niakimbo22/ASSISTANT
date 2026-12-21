@@ -14,6 +14,7 @@ import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.matching.MatchEngine
+import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.ContactTel
 import com.nico.assistant.core.moteur.MoteurInterne
 import com.nico.assistant.core.moteur.Repertoire
@@ -26,7 +27,9 @@ import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.data.seed.SeedAutomations
 import com.nico.assistant.ia.AppelOutil
 import com.nico.assistant.ia.Cerveau
+import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.EnvironnementIa
+import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ia.OutilIa
 import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
@@ -57,6 +60,7 @@ class PipelineMoteurTest {
     private val fait = mutableListOf<Pair<ActionType, Map<String, String>>>()
     private val demandeIa = mutableListOf<String>()
     private var oui: Boolean? = true
+    private var ncos: Set<AppNcos> = emptySet()
     private var resultat: (ActionType) -> ActionResult = { ActionResult.Success() }
 
     @Before
@@ -210,6 +214,66 @@ class PipelineMoteurTest {
         assertEquals("Panneau Wifi ouvert : à toi de le changer.", dit.single())
     }
 
+    // --- Messages de Ping ---------------------------------------------------------
+
+    private val secret = "Papa : le code est 1234."
+    private val raccourciMessages = Automation(
+        id = "lecture", name = "Courrier", phrases = listOf("ouvre le courrier"),
+        actions = listOf(ActionSpec(type = ActionType.NCOS_MESSAGES, params = mapOf("command" to "lire_nouveaux")))
+    )
+
+    private fun lireDesMessages() {
+        ncos = AppNcos.entries.toSet()
+        resultat = { if (it == ActionType.NCOS_MESSAGES) ActionResult.Success(secret) else ActionResult.Success() }
+    }
+
+    @Test
+    fun `les messages sont lus tels quels, et l IA n en voit pas le contenu`() = runTest {
+        lireDesMessages()
+        val p = pipeline()
+        p.handle("lis mes messages", qui = CompletableDeferred(Locuteur.TOI))
+        assertEquals(secret, dit.single())
+        p.handle("raconte-moi une blague", followUp = true)
+        assertFalse(demandeIa.single(), "1234" in demandeIa.single())
+    }
+
+    @Test
+    fun `pas de lecture a la voix de quelqu un d autre`() = runTest {
+        lireDesMessages()
+        pipeline().handle("lis mes messages", qui = CompletableDeferred(Locuteur.AUTRE))
+        assertTrue(fait.isEmpty())
+        assertEquals("Je ne lis ces messages qu'à leur propriétaire.", dit.single())
+    }
+
+    @Test
+    fun `un raccourci qui lit les messages suit les memes regles, meme imbrique`() = runTest {
+        lireDesMessages()
+        repository.save(raccourciMessages)
+        val dehors = Automation(
+            id = "dehors", name = "Matinée", phrases = listOf("lance la matinée"),
+            actions = listOf(ActionSpec(type = ActionType.RUN_AUTOMATION, params = mapOf("automationId" to "lecture")))
+        )
+        assertTrue(Arbitrage.litDesMessages(dehors, repository::getById))
+        val p = pipeline()
+        p.handle("ouvre le courrier", qui = CompletableDeferred(Locuteur.AUTRE))
+        assertTrue(fait.isEmpty())
+        p.handle("ouvre le courrier", qui = CompletableDeferred(Locuteur.TOI))
+        assertEquals(secret, dit.last())
+        p.handle("raconte-moi une blague", followUp = true)
+        assertFalse(demandeIa.single(), "1234" in demandeIa.single())
+    }
+
+    @Test
+    fun `l IA ne voit ni l outil des messages ni les raccourcis qui les lisent`() = runTest {
+        repository.save(raccourciMessages)
+        repository.save(Automation(id = "lampe", name = "Lumière", phrases = listOf("lumière"), actions = listOf(ActionSpec(type = ActionType.OPEN_URL))))
+        val env = EnvironnementAndroid(context, ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse), repository)
+        val outils = env.outils(false).toString()
+        assertTrue(outils, "Lumière" in outils)
+        assertFalse(outils, "Courrier" in outils)
+        assertFalse(outils, "ncos_messages" in outils.lowercase())
+    }
+
     @Test
     fun `sans IA, le moteur marche aussi`() = runTest {
         val p = pipeline(avecIa = false)
@@ -253,6 +317,7 @@ class PipelineMoteurTest {
             override fun contacts() = listOf(ContactTel("Papa", "0611111111"))
             override fun applis() = listOf(AppEntry("YouTube", "app.youtube"))
             override fun musique() = "app.musique"
+            override fun ncos() = ncos
         })
     )
 
