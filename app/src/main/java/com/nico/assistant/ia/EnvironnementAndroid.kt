@@ -35,7 +35,7 @@ class EnvironnementAndroid(
     override val conversationSuivie: Boolean get() = reglages.conversation
 
     override fun cerveaux(): List<Cerveau> {
-        val gemini = if (reglages.geminiPossible) CerveauGemini(reglages.cleGemini, modeleGemini()) else null
+        val gemini = if (reglages.geminiPossible) CerveauGemini(reglages.cleGemini, modeleGemini(), secours = reglages.modeGemini.ordre) else null
         val local = if (reglages.localVoulu && ModeleLocal.estPret(app)) CerveauLocal(app) else null
         return when (reglages.cerveau) {
             ChoixCerveau.AUCUN -> emptyList()

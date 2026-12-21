@@ -39,6 +39,8 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 
 LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` permet de l'utiliser sans faire monter tout le projet (Compose, Room, KSP). Les versions suivantes exigent Kotlin 2.4.
 
+**Panne de Gemini** (`CerveauGemini`) : surcharge (5xx), quota (429) ou modèle retiré (404), le modèle suivant de `ModeGemini.ordre` prend la suite dans la même conversation. Le modèle en panne est évité 1 min, 5 min ou 24 h. Le journal de l'app note le code et le modèle. « Vérifier » dans les réglages pose une vraie question : une clé peut être bonne sans qu'aucun modèle ne réponde.
+
 ## Outils (`ia/Outils.kt`)
 
 - Ils sont générés depuis l'`ActionRegistry` : nom `action_<type>`, description, et paramètres tirés du `paramsSchema`. Une nouvelle action du catalogue devient donc utilisable par l'IA sans rien écrire.
