@@ -5,38 +5,48 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
+import com.nico.assistant.core.pipeline.Chrono
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * La voix naturelle de Talos. Le texte est découpé en phrases : la première se joue pendant
- * que les suivantes se calculent, pour répondre vite. Une nouvelle phrase coupe la précédente,
- * comme `QUEUE_FLUSH` de la synthèse Android.
+ * que les suivantes se calculent, pour répondre vite. [dire] coupe ce qui précède, comme
+ * `QUEUE_FLUSH` de la synthèse Android ; [ajouter] enchaîne, comme `QUEUE_ADD`.
  */
 object VoixNaturelle {
 
     private const val TAG = "NICO_VOIX"
     private const val GARDE_MS = 10 * 60_000L
+    private const val ETAPES = 8
+    private const val ETAPES_VITE = 5
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val verrou = Mutex()
     private var moteur: MoteurSupertonic? = null
     private var style: Pair<VoixSupertonic, StyleVoix>? = null
-    private var lecture: Job? = null
     private var liberation: Job? = null
 
-    /** Numéro de la phrase en cours : une lecture coupée ne doit pas annoncer la fin de la suivante. */
+    /** La prise de parole à laquelle on peut encore ajouter des phrases. */
+    private var lecture: Lecture? = null
+
+    /** Celle qu'on entend (elle peut être déjà close, et finir de se jouer). */
     @Volatile
-    private var generation = 0
+    private var audible: Lecture? = null
+    private val niveaux = NiveauxJoues()
 
     private val _erreur = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -51,65 +61,159 @@ object VoixNaturelle {
     fun estDisponible(context: Context): Boolean = ModeleVoix.estPret(context)
 
     /**
-     * @param surEchec appelé si la voix naturelle n'a pas pu parler (modèle abîmé, mémoire) :
-     * l'appelant se rabat alors sur la synthèse Android.
+     * Une prise de parole : des phrases qui arrivent au fil de l'eau, dites à la suite. Elle
+     * reste ouverte (micro fermé, donc) jusqu'à [finir], même si la phrase suivante tarde.
      */
-    fun dire(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, surEchec: () -> Unit) {
-        val app = context.applicationContext
+    private class Lecture(val surEchec: (String) -> Unit) {
+        val phrases = Channel<String>(Channel.UNLIMITED)
+
+        /** Phrases reçues mais pas encore jouées, à confier à la voix de secours en cas de panne. */
+        val restantes = ConcurrentLinkedQueue<String>()
+        var job: Job? = null
+
+        @Volatile
+        var piste: AudioTrack? = null
+
+        @Volatile
+        var enPanne = false
+    }
+
+    /** Coupe ce qui est en cours et dit [texte]. */
+    fun dire(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit) {
         arreter()
+        ajouter(context, texte, voix, vitesse, surEchec)
+        finir()
+    }
+
+    /**
+     * Ajoute [texte] à la suite, en ouvrant une prise de parole si besoin.
+     *
+     * @param surEchec appelé si la voix naturelle n'a pas pu parler (modèle abîmé, mémoire), avec
+     * tout ce qui n'a pas été dit : l'appelant se rabat alors sur la synthèse Android.
+     */
+    @Synchronized
+    fun ajouter(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit) {
         if (texte.isBlank()) return
-        val numero = ++generation
+        val l = lecture ?: ouvrir(context.applicationContext, voix, vitesse, surEchec)
+        if (l.enPanne) return surEchec(texte)
+        TexteSupertonic.morceaux(texte).forEach {
+            l.restantes += it
+            l.phrases.trySend(it)
+        }
+    }
+
+    /** Plus rien à ajouter : la lecture se termine d'elle-même. */
+    @Synchronized
+    fun finir() {
+        lecture?.phrases?.close()
+        lecture = null
+    }
+
+    private fun ouvrir(app: Context, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit): Lecture {
+        // Une prise de parole terminée mais encore audible ne se mélange pas à la nouvelle.
+        audible?.let(::couper)
+        val l = Lecture(surEchec)
+        lecture = l
+        audible = l
         parle = true
-        lecture = scope.launch {
-            var piste: AudioTrack? = null
+        l.job = scope.launch {
             try {
-                val (m, s) = preparer(app, voix)
-                val morceaux = TexteSupertonic.morceaux(texte)
-                val file = Channel<FloatArray>(capacity = 2)
-                // Le calcul avance pendant que la lecture joue le morceau précédent.
-                launch(Dispatchers.Default) {
-                    try {
-                        morceaux.forEach { file.send(m.synthetiser(it, s, vitesse = 1.05f * vitesse)) }
-                    } finally {
-                        file.close()
-                    }
-                }
-                val p = piste(m.frequence).also { piste = it }
-                p.play()
-                var ecrits = 0L
-                val pause = FloatArray(m.frequence * 15 / 100)
-                var premier = true
-                for (onde in file) {
-                    if (!premier) {
-                        p.write(pause, 0, pause.size, AudioTrack.WRITE_BLOCKING)
-                        ecrits += pause.size
-                    }
-                    premier = false
-                    p.write(onde, 0, onde.size, AudioTrack.WRITE_BLOCKING)
-                    ecrits += onde.size
-                }
-                // Laisser la fin se jouer avant d'annoncer le silence.
-                while (isActive && p.playbackHeadPosition < ecrits) delay(40)
+                lire(l, app, voix, vitesse)
                 _erreur.value = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Log.e(TAG, "Voix naturelle indisponible", e)
                 _erreur.value = "${e::class.simpleName} : ${e.message.orEmpty().take(160)}"
-                surEchec()
+                l.enPanne = true
+                val reste = generateSequence { l.restantes.poll() }.joinToString(" ")
+                if (reste.isNotBlank()) surEchec(reste)
             } finally {
-                piste?.let { runCatching { it.pause(); it.flush(); it.release() } }
-                if (generation == numero) parle = false
+                l.piste?.let { runCatching { it.pause(); it.flush() }; runCatching { it.release() } }
+                l.piste = null
+                synchronized(this@VoixNaturelle) {
+                    // Une lecture coupée ne doit pas annoncer la fin de la suivante.
+                    if (audible === l) {
+                        audible = null
+                        parle = false
+                    }
+                }
                 garder()
             }
         }
+        return l
     }
 
+    private suspend fun lire(l: Lecture, app: Context, voix: VoixSupertonic, vitesse: Float) = coroutineScope {
+        val (m, s) = preparer(app, voix)
+        val ondes = Channel<Pair<String, FloatArray>>(capacity = 2)
+        // Le calcul avance pendant que la lecture joue le morceau précédent.
+        launch(Dispatchers.Default) {
+            try {
+                var premier = true
+                for (morceau in l.phrases) {
+                    // La première phrase fixe le temps de réaction : un peu moins de passes de finition.
+                    val etapes = if (premier) ETAPES_VITE else ETAPES
+                    premier = false
+                    ondes.send(morceau to m.synthetiser(morceau, s, vitesse = 1.05f * vitesse, etapes = etapes))
+                }
+            } finally {
+                ondes.close()
+            }
+        }
+        val p = piste(m.frequence).also { l.piste = it }
+        niveaux.vider(m.frequence)
+        p.play()
+        val pause = FloatArray(m.frequence * 15 / 100)
+        var premier = true
+        for ((morceau, onde) in ondes) {
+            if (premier) Chrono.premierSon() else ecrire(p, pause)
+            premier = false
+            ecrire(p, onde)
+            l.restantes.remove(morceau)
+        }
+        // Laisser la fin se jouer avant d'annoncer le silence.
+        while (isActive && p.playbackHeadPosition < niveaux.ecrits) delay(20)
+    }
+
+    /** Écrit par petits blocs : une coupure se fait aussitôt, pas à la fin de la phrase. */
+    private suspend fun ecrire(p: AudioTrack, onde: FloatArray) {
+        val bloc = p.sampleRate / 25
+        var i = 0
+        while (i < onde.size) {
+            currentCoroutineContext().ensureActive()
+            val n = p.write(onde, i, minOf(bloc, onde.size - i), AudioTrack.WRITE_BLOCKING)
+            if (n < 0) throw IllegalStateException("AudioTrack : erreur $n")
+            // Piste mise en pause par une coupure : l'annulation arrive juste après.
+            if (n == 0) delay(5)
+            niveaux.ajouter(onde, i, n)
+            i += n
+        }
+    }
+
+    /** Tait Talos immédiatement. */
+    @Synchronized
     fun arreter() {
-        lecture?.cancel()
         lecture = null
-        generation++
+        audible?.let(::couper)
+        audible = null
         parle = false
+    }
+
+    private fun couper(l: Lecture) {
+        l.phrases.close()
+        l.job?.cancel()
+        l.piste?.let { runCatching { it.pause(); it.flush() } }
+    }
+
+    /**
+     * Volume (0..1) de ce que le haut-parleur joue en ce moment, au plus fort des [fenetreMs]
+     * dernières millisecondes : pour distinguer l'écho de Talos d'une vraie voix.
+     */
+    fun volumeJoue(fenetreMs: Int = 300): Float {
+        val p = audible?.piste ?: return 0f
+        val tete = runCatching { p.playbackHeadPosition }.getOrDefault(0)
+        return niveaux.maximum(tete.toLong(), fenetreMs)
     }
 
     /** Charge le modèle à l'avance (ouverture de la carte d'écoute) : la réponse part plus vite. */

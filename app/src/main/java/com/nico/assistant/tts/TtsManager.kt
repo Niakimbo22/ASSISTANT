@@ -3,6 +3,7 @@ package com.nico.assistant.tts
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.util.Log
+import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.tts.naturelle.VoixSupertonic
@@ -33,7 +34,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             ready = true
             applyVoice()
             // On vide la file des messages accumulés pendant l'init.
-            pending.forEach { speakNow(it) }
+            pending.forEach { speakNow(it, TextToSpeech.QUEUE_ADD) }
             pending.clear()
         } else {
             Log.e(TAG, "Échec d'initialisation de la TTS (status=$status)")
@@ -49,10 +50,27 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         val naturelle = voixNaturelle()
         if (naturelle != null) {
             if (ready) tts.stop()
-            VoixNaturelle.dire(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix) { speakSystem(text) }
+            VoixNaturelle.dire(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, ::addSystem)
         } else {
             speakSystem(text)
         }
+    }
+
+    /** Ajoute une phrase à la suite de ce qui se dit déjà ; terminer par [finir]. */
+    fun ajouter(text: String) {
+        if (text.isBlank()) return
+        val naturelle = voixNaturelle()
+        if (naturelle != null) {
+            VoixNaturelle.ajouter(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, ::addSystem)
+        } else {
+            addSystem(text)
+        }
+    }
+
+    fun finir() = VoixNaturelle.finir()
+
+    private fun addSystem(text: String) {
+        if (ready) speakNow(text, TextToSpeech.QUEUE_ADD) else pending.add(text)
     }
 
     /** La synthèse d'Android, toujours disponible : voix de secours. */
@@ -76,6 +94,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     fun stop() {
         VoixNaturelle.arreter()
+        pending.clear()
         if (ready) tts.stop()
     }
 
@@ -86,8 +105,9 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         tts.setPitch(reglages.hauteurVoix)
     }
 
-    private fun speakNow(text: String) {
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nico_${System.currentTimeMillis()}")
+    private fun speakNow(text: String, mode: Int = TextToSpeech.QUEUE_FLUSH) {
+        Chrono.premierSon()
+        tts.speak(text, mode, null, "nico_${System.currentTimeMillis()}")
     }
 
     fun shutdown() {
@@ -104,10 +124,20 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
      * sinon l'assistant s'entend lui-même.
      */
     suspend fun awaitSilence(timeoutMs: Long = 20_000) {
-        // Le moteur met un instant à commencer : on lui laisse le temps de démarrer.
-        delay(250)
+        // La synthèse d'Android met un instant à commencer ; la voix naturelle s'annonce tout de suite.
+        if (!VoixNaturelle.parle) delay(250)
         val start = System.currentTimeMillis()
-        while (isSpeaking && System.currentTimeMillis() - start < timeoutMs) delay(100)
+        while (isSpeaking && System.currentTimeMillis() - start < timeoutMs) delay(40)
+    }
+
+    /**
+     * Volume que joue le haut-parleur en ce moment (0..1). La synthèse d'Android ne le dit pas :
+     * on la suppose alors constante.
+     */
+    fun volumeJoue(): Float = when {
+        VoixNaturelle.parle -> VoixNaturelle.volumeJoue()
+        isSpeaking -> 0.1f
+        else -> 0f
     }
 
     companion object {

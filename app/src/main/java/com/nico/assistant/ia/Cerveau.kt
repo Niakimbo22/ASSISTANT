@@ -10,6 +10,9 @@ interface Cerveau {
 
     /** Ouvre une conversation : [systeme] fixe la personnalité, [outils] ce que l'IA peut faire. */
     suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau
+
+    /** Prépare ce qui peut l'être pendant que l'utilisateur parle (connexion…). Ne lève jamais. */
+    suspend fun prechauffer() = Unit
 }
 
 /** Une conversation en cours. Elle garde son historique : c'est ce qui donne le fil. */
@@ -19,6 +22,16 @@ interface SessionCerveau : AutoCloseable {
 
     /** Les résultats des outils que l'IA a demandés au tour précédent. */
     suspend fun rendre(resultats: List<ResultatOutil>): Reponse
+
+    /**
+     * Comme [envoyer], en livrant le texte au fil de l'eau à [surTexte] : la première phrase peut
+     * être dite pendant que la suite s'écrit. Par défaut, tout arrive d'un bloc.
+     */
+    suspend fun envoyer(texte: String, surTexte: (String) -> Unit): Reponse =
+        envoyer(texte).also { if (it.texte.isNotBlank()) surTexte(it.texte) }
+
+    suspend fun rendre(resultats: List<ResultatOutil>, surTexte: (String) -> Unit): Reponse =
+        rendre(resultats).also { if (it.texte.isNotBlank()) surTexte(it.texte) }
 
     override fun close() = Unit
 }

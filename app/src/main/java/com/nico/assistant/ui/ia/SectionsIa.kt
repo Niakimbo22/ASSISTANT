@@ -36,6 +36,9 @@ import com.nico.assistant.ia.ErreurCerveau
 import com.nico.assistant.ia.Longueur
 import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ia.ModeGemini
+import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.core.stt.Reactivite
+import com.nico.assistant.ia.ModeInterruption
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.Ton
 import com.nico.assistant.ia.gemini.CerveauGemini
@@ -313,6 +316,53 @@ fun SectionCapacites(reglages: ReglagesIa) {
         }
     }
 }
+
+/** Le rythme de la conversation : quand il répond, et comment on le coupe. */
+@Composable
+fun SectionRythme(reglages: ReglagesIa) {
+    val colors = Ios.colors
+    var reactivite by remember { mutableStateOf(Reactivite.de(reglages.reactivite)) }
+    var interruption by remember { mutableStateOf(reglages.interruption) }
+    val temps by Chrono.dernier.collectAsState()
+    IosSection(
+        header = "Rythme",
+        footer = temps?.let {
+            "Dernière réponse en ${secondes(it.total)} : écoute ${secondes(it.ecoute)}, ${it.nomCerveau} ${secondes(it.cerveau)}, voix ${secondes(it.voix)}."
+        } ?: "Après ta prochaine question à Talos, son temps de réponse s'affichera ici."
+    ) {
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Vitesse de réponse", style = IosType.body, color = colors.label, modifier = Modifier.padding(bottom = 8.dp))
+                IosSegmented(
+                    options = Reactivite.entries.map { it to it.titre },
+                    selected = reactivite,
+                    onSelect = { reactivite = it; reglages.reactivite = it.name }
+                )
+                Text(
+                    when (reactivite) {
+                        Reactivite.RAPIDE -> "Il répond après 0,7 s de silence."
+                        Reactivite.NORMALE -> "Il répond après 1,1 s : tu peux chercher tes mots."
+                        Reactivite.PATIENTE -> "Android décide quand tu as fini. Le plus lent."
+                    },
+                    style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        }
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text("Lui couper la parole", style = IosType.body, color = colors.label, modifier = Modifier.padding(bottom = 8.dp))
+                IosSegmented(
+                    options = ModeInterruption.entries.map { it to it.titre },
+                    selected = interruption,
+                    onSelect = { interruption = it; reglages.interruption = it }
+                )
+                Text(interruption.detail, style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
+
+private fun secondes(ms: Long): String = String.format(Locale.FRANCE, "%.1f s", ms / 1000.0)
 
 /** Comment Talos t'appelle. */
 @Composable

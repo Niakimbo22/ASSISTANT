@@ -334,6 +334,44 @@ class TalosIaTest {
         }
     }
 
+    private class Carnet : Parole {
+        val phrases = mutableListOf<String>()
+        var annulations = 0
+        override fun phrase(texte: String) { phrases += texte }
+        override fun annuler() { annulations++ }
+    }
+
+    @Test
+    fun `la reponse est livree phrase par phrase`() = runTest {
+        val carnet = Carnet()
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Il fait **beau**. Profites-en ! 😀")))))
+        val r = TalosIa(env).traiter("météo", parole = carnet)
+        assertEquals(listOf("Il fait beau.", "Profites-en !"), carnet.phrases)
+        assertTrue(r.dejaDit)
+    }
+
+    @Test
+    fun `une conclusion par defaut n est pas annoncee comme deja dite`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("")))))
+        assertFalse(TalosIa(env).traiter("minuteur").dejaDit)
+    }
+
+    @Test
+    fun `apres un repli on revient a Gemini des que possible, sans perdre le fil`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(ErreurCerveau("hors ligne", ErreurCerveau.Type.RESEAU), txt("Me revoilà.")))
+        val local = FauxCerveau("Sur le téléphone", listOf(txt("Je suis lent."), txt("Toujours lent.")))
+        var t = 1_000L
+        val talos = TalosIa(FauxEnv(listOf(gemini, local)), horloge = { t })
+        assertEquals("Sur le téléphone", talos.traiter("un").cerveau)
+        // Juste après la panne, inutile d'insister.
+        t += 5_000
+        assertEquals("Sur le téléphone", talos.traiter("deux").cerveau)
+        t += TalosIa.REPRISE_MS
+        val r = talos.traiter("trois")
+        assertEquals("Gemini", r.cerveau)
+        assertTrue(gemini.systemeRecu!!.contains("Je suis lent."))
+    }
+
     @Test
     fun `nettoyer retire le markdown les puces et les emojis`() {
         assertEquals("Voilà", TalosIa.nettoyer("**Voilà**"))

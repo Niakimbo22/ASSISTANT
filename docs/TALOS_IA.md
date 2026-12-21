@@ -38,6 +38,25 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 - `Personnalite` : Jarvis par défaut (ou Pote, ou Neutre), longueur des réponses, humour, nom à utiliser (« Monsieur » fait passer au vouvoiement). Les réponses sont écrites pour être écoutées : pas de markdown ni d'émojis, et `TalosIa.nettoyer` filtre le reste.
 - Voix : vitesse et hauteur de la synthèse vocale.
 
+## Rapidité
+
+Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `core/pipeline/Chrono` (journal `NICO_IA`, et affiché dans Réglages › Intelligence › Rythme).
+
+- **Fin de parole** (`core/stt/FinDeParole`) : plus de mot nouveau et micro retombé au bruit de fond pendant 0,7 s (réglable) → on conclut, sans attendre la marge d'Android.
+- **Gemini en flux** (`streamGenerateContent`, SSE) : `DecoupeurPhrases` sort chaque phrase dès qu'elle est complète, et la voix la dit pendant que la suite s'écrit. Réflexion interne au minimum (`thinkingConfig`), avec repli si le modèle le refuse.
+- **Connexion** : gardée ouverte d'une question à l'autre, et ouverte dès que l'écoute commence.
+- **Voix** : première phrase en 5 étapes, les suivantes en 8.
+- **Repli sur Gemma** : après une panne, Gemini est redemandé au bout de 30 s (5 min pour un quota), avec les derniers échanges en rappel. Avant, Gemma restait en place jusqu'à la fin de la conversation.
+
+## Couper la parole
+
+Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, ou **Toucher** (toucher la carte marche toujours).
+
+- `core/interruption/EcouteInterruption` ouvre le micro pendant que Talos parle (`VOICE_COMMUNICATION` + annulation d'écho). Rien n'est enregistré.
+- `DetecteurInterruption` compare le volume du micro à ce que le haut-parleur joue vraiment (`VoixNaturelle.volumeJoue`) : il apprend l'écho de Talos et ne réagit qu'à une voix (Silero VAD) qui le dépasse nettement.
+- Coupé, Talos se tait aussitôt et réécoute. Gemini garde dans le fil ce qui avait été dit. « Stop » ou « tais-toi » referme l'échange.
+- Pas de coupure à la voix quand Talos vient de lancer de la musique ou une appli : leurs voix le couperaient.
+
 ## Écrans
 
 - **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et peut être revu depuis les réglages. Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, personnalité et voix, récapitulatif avec « Essayer maintenant ».

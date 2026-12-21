@@ -26,5 +26,9 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reset() = AssistantSession.cancel()
 
+    fun ranger() = AssistantSession.ranger()
+
+    fun interrompre() = AssistantSession.interrompre()
+
     fun confirm(yes: Boolean) = AssistantSession.confirm(yes)
 }
