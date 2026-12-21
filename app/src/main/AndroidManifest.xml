@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Vérification de la clé Picovoice, et mise à jour intégrée (GitHub Releases). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Fichiers annexes de la voix naturelle téléchargés sans notification (seul le gros fichier en montre une). -->
+    <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Ouvrir une appli à la voix alors que NicoAssistant est en arrière-plan : Android ne

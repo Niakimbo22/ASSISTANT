@@ -82,10 +82,22 @@ object ModeleVoix {
         val app = context.applicationContext
         if (estPret(app) || ids(app).isNotEmpty()) return rafraichir(app)
         temporaire(app).deleteRecursively()
+        try {
+            lancer(app, wifiSeulement)
+        } catch (e: Exception) {
+            // Un refus d'Android (autorisation, stockage) ne doit jamais faire planter l'app.
+            android.util.Log.e("NICO_VOIX", "Téléchargement de la voix impossible", e)
+            annuler(app)
+            _etat.value = Etat.Erreur("Téléchargement impossible : ${e.message ?: "erreur inconnue"}")
+        }
+    }
+
+    private fun lancer(app: Context, wifiSeulement: Boolean) {
         val gestionnaire = app.getSystemService(DownloadManager::class.java)
-        val ids = FICHIERS.map { chemin ->
+        val ids = mutableListOf<Long>()
+        FICHIERS.forEach { chemin ->
             val cible = File(temporaire(app), chemin).apply { parentFile?.mkdirs() }
-            gestionnaire.enqueue(
+            ids += gestionnaire.enqueue(
                 DownloadManager.Request(Uri.parse(BASE + chemin))
                     .setTitle("Voix de Talos")
                     .setDescription("Voix naturelle · $TAILLE_ANNONCEE")
@@ -97,8 +109,9 @@ object ModeleVoix {
                     .setAllowedOverMetered(!wifiSeulement)
                     .setAllowedOverRoaming(false)
             )
+            // Enregistré au fur et à mesure : en cas d'échec, annuler() retire ceux déjà lancés.
+            prefs(app).edit().putString(K_IDS, ids.joinToString(",")).apply()
         }
-        prefs(app).edit().putString(K_IDS, ids.joinToString(",")).apply()
         _etat.value = Etat.EnCours(0, 0, enPause = false)
         suivre(app)
     }
