@@ -19,7 +19,7 @@ NOUVELLES = ["Talos", "Talos, il est quelle heure ?", "Talos, allume la lampe du
 N = 14
 
 
-def apprendre(P, Q, tours=250, retenue=0.02, pas=2.0):
+def apprendre(P, Q, tours=60, retenue=0.6, pas=2.0):
     """La même descente de gradient que l'app."""
     X = np.concatenate([P, Q])
     m, e = X.mean(0), 1 / (np.sqrt(X.var(0) + 1e-3) * np.sqrt(X.shape[1]))
@@ -92,8 +92,8 @@ def main(chemin, autres):
                     Q.append(F[k + 20::3])
         P, Q = (np.concatenate(z).reshape(-1, 1536) for z in (P, Q))
         voix.append((P, Q))
-    for retenue in (0.02, 0.2):
-        for tours in (120, 250, 500):
+    for retenue in (0.2, 0.6):
+        for tours in (60, 120):
             soi, autre, rejet = [], [], []
             for i, (P, Q) in enumerate(voix):
                 s = apprendre(P, np.concatenate([Q, autres]), tours, retenue)
@@ -101,13 +101,13 @@ def main(chemin, autres):
                 for ligne in F_essais:
                     for j in range(N):
                         F = ligne[j]
-                        haut = np.nonzero(modele(F) >= 0.4)[0]
+                        haut = np.nonzero(modele(F) >= 0.6)[0]
                         if len(haut) < 2:
                             continue
                         ok = s(F[haut].reshape(-1, 1536)).max() >= 0.5
                         (soi if i == j else autre).append(ok)
             print(f"retenue {retenue} tours {tours} | reconnaît la bonne voix {np.mean(soi):.1%} | accepte une autre {np.mean(autre):.1%} | faux réveils écartés {np.mean(rejet):.1%}", flush=True)
-    print("détection du modèle seul sur ces essais :", np.mean([np.sum(modele(l[j]) >= 0.4) >= 2 for l in F_essais for j in range(N)]))
+    print("détection du modèle seul sur ces essais :", np.mean([np.sum(modele(l[j]) >= 0.6) >= 2 for l in F_essais for j in range(N)]))
 
 
 class FixeUn:

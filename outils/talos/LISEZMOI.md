@@ -17,3 +17,17 @@ contenant `models/` (melspectrogram.onnx, embedding_model.onnx), `voices/` (voix
 **Écouter ou transcrire les clips avant d'entraîner.** La première version avait plus de la moitié
 de positifs inutilisables : les voix Piper fr_FR-mls et fr_FR-gilles inventent des phrases entières
 quand on leur donne un mot isolé.
+
+`verifier_flux.py` rejoue le calcul exact de l'app, bloc par bloc.
+
+## Résultats (21/12/2026)
+
+| | Seuil | « Talos » entendus (Supertonic / LibriTTS et tom) | Faux réveils/h, français lu | Conversation anglaise |
+|---|---|---|---|---|
+| Ancien modèle | 0,5 | 62 % / 53 % | 20,3 | 6,2 |
+| Nouveau | 0,5 | 98 % / 91 % | 2,6 | 0,6 |
+| Nouveau, réglage par défaut | 0,8 | 97 % / 88 % | 1,1 | 0,6 |
+
+Mesuré sur des voix de synthèse réservées et des enregistrements jamais entraînés, pas sur téléphone.
+Avec la voix apprise (14 personnes simulées) : 99 % des appels de la bonne personne passent, 99 % des
+sons les plus trompeurs sont écartés, mais 95 % des « Talos » d'une autre personne passent aussi.
