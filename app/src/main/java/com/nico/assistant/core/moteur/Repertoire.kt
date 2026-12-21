@@ -9,7 +9,13 @@ import com.nico.assistant.core.matching.FuzzyMatcher
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.util.ContactResolver
 
-data class ContactTel(val nom: String, val numero: String)
+data class ContactTel(val nom: String, val numero: String) {
+    /** Le même numéro, écrit avec ou sans indicatif. */
+    val cle: String get() = numero.filter { it.isDigit() }.takeLast(9)
+
+    /** « 06 11 22 33 44 », pour vérifier d'un coup d'œil. */
+    val lisible: String get() = numero.filter { it.isDigit() }.let { if (it.length == 10) it.chunked(2).joinToString(" ") else numero }
+}
 
 /** Ce que le moteur doit savoir du téléphone pour être sûr d'une demande. */
 interface Repertoire {
@@ -41,20 +47,22 @@ class RepertoireAndroid(context: Context) : Repertoire {
 
     override fun contacts(): List<ContactTel>? {
         if (!ContactResolver.hasPermission(app)) return null
-        val colonnes = arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.IS_SUPER_PRIMARY)
-        // Plusieurs numéros pour un nom : celui choisi par défaut, sinon le mobile.
-        val meilleurs = LinkedHashMap<String, Pair<Int, String>>()
+        val colonnes = arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.IS_SUPER_PRIMARY, Phone.CONTACT_ID)
+        // Plusieurs numéros pour une personne : celui choisi par défaut, sinon le mobile. Deux
+        // personnes du même nom restent deux contacts.
+        val meilleurs = LinkedHashMap<Long, Pair<Int, ContactTel>>()
         runCatching {
             app.contentResolver.query(Phone.CONTENT_URI, colonnes, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val nom = c.getString(0) ?: continue
                     val numero = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
                     val rang = if (c.getInt(3) != 0) 2 else if (c.getInt(2) == Phone.TYPE_MOBILE) 1 else 0
-                    if (rang > (meilleurs[nom]?.first ?: -1)) meilleurs[nom] = rang to numero
+                    val id = c.getLong(4)
+                    if (rang > (meilleurs[id]?.first ?: -1)) meilleurs[id] = rang to ContactTel(nom, numero)
                 }
             }
         }
-        return meilleurs.map { (nom, n) -> ContactTel(nom, n.second) }
+        return meilleurs.values.map { it.second }
     }
 }
 
@@ -101,13 +109,16 @@ internal object Noms {
         .replace(Regex("(?<=..)(?:e|h|s|t|x|z|d)+$"), "")
 
     /** @return un seul contact, plusieurs homonymes, ou aucun */
-    fun contacts(nom: String, tous: List<ContactTel>): List<ContactTel> {
+    fun contacts(nom: String, tous: List<ContactTel>): List<ContactTel> =
+        chercher(nom, tous).distinctBy { Phrase.normer(it.nom) to it.cle }
+
+    private fun chercher(nom: String, tous: List<ContactTel>): List<ContactTel> {
         val court = sansArticle(nom)
         if (court.isEmpty() || Regex("^(?:moi|toi|lui|elle|eux|ca|un|une|quelqu un)\\b").containsMatchIn(court)) return emptyList()
         val normes = tous.map { Phrase.normer(it.nom) to it }.filter { it.first.isNotEmpty() }
 
         val exacts = normes.filter { it.first == nom || sansArticle(it.first) == court }
-        if (exacts.isNotEmpty()) return exacts.distinctBy { it.first }.map { it.second }
+        if (exacts.isNotEmpty()) return exacts.map { it.second }
 
         PROCHES.filter { court in it }.forEach { groupe ->
             val memes = normes.filter { it.first in groupe || sansArticle(it.first) in groupe }

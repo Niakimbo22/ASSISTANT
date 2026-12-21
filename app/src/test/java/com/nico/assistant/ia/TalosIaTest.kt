@@ -1,6 +1,7 @@
 package com.nico.assistant.ia
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.voix.Locuteur
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -67,6 +68,10 @@ class TalosIaTest {
             return resultat(appel)
         }
 
+        override suspend fun verifier(appel: AppelOutil, outil: OutilIa?) =
+            if (outil?.type != ActionType.SEND_SMS) null
+            else Verification(Question("J'envoie à ${appel.arguments["contact"]} : « ${appel.arguments["message"]} » ?"), appel.copy(arguments = appel.arguments + ("direct" to "on")))
+
         override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
             reparations++
             return reparation
@@ -129,7 +134,7 @@ class TalosIaTest {
         val cerveau = FauxCerveau("Gemini", listOf(appels(SHELL), txt("D'accord, j'annule.")))
         val env = FauxEnv(listOf(cerveau))
         var question = ""
-        val r = TalosIa(env).traiter("lance ls", confirmateur = { question = it; false })
+        val r = TalosIa(env).traiter("lance ls", confirmateur = { question = it.texte; false })
 
         assertTrue(env.executes.isEmpty())
         assertTrue(question.contains("Commande"))
@@ -392,12 +397,12 @@ class TalosIaTest {
     }
 
     @Test
-    fun `un SMS est relu, puis envoye sur un oui`() = runTest {
+    fun `ce que le telephone demande de verifier attend un oui`() = runTest {
         val sms = AppelOutil("action_send_sms", mapOf("contact" to "Papa", "message" to "J'arrive"))
         for (qui in listOf(Locuteur.TOI, null, Locuteur.INCERTAIN, Locuteur.AUTRE)) {
             val demandes = mutableListOf<String>()
             val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(sms), txt("Fait.")))))
-            TalosIa(env).traiter("envoie", confirmateur = { demandes += it; true }, qui = qui)
+            TalosIa(env).traiter("envoie", confirmateur = { demandes += it.texte; true }, qui = qui)
             assertEquals("$qui", listOf("J'envoie à Papa : « J'arrive » ?"), demandes)
             assertEquals("on", env.executes.single().arguments["direct"])
         }

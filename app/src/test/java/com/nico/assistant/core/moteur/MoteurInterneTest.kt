@@ -98,6 +98,40 @@ class MoteurInterneTest {
     }
 
     @Test
+    fun `tout appel et tout message se confirment, avec le nom du carnet`() {
+        fun question(phrase: String) = comprendre(phrase)!!.commandes.single().confirmation!!
+        assertEquals(Question("J'appelle Papa ?", "06 11 11 11 11"), question("appelle mon père"))
+        assertEquals("J'appelle Papa en haut-parleur ?", question("appelle papa en haut-parleur").texte)
+        assertEquals("J'écris à Papa sur WhatsApp : « Coucou » ?", question("envoie un whatsapp à papa coucou").texte)
+        // Pas de « Maman » tout court : la question montre que c'est celle de quelqu'un d'autre.
+        telephone.contacts = listOf(ContactTel("Maman Lucas", "0699999999"))
+        assertEquals("J'envoie à Maman Lucas : « J'arrive » ?", question("envoie un message à maman j'arrive").texte)
+    }
+
+    @Test
+    fun `en haut-parleur, quelle que soit la tournure`() = verifier(
+        "appelle papa en haut-parleur" to "CALL_NUMBER 0611111111 on",
+        "tu peux appeler papa sur haut-parleur s'il te plaît" to "CALL_NUMBER 0611111111 on",
+        "appelle papa avec le haut-parleur" to "CALL_NUMBER 0611111111 on",
+        "appelle papa et mets le haut-parleur" to "CALL_NUMBER 0611111111 on",
+        "appelle en haut-parleur papa" to "CALL_NUMBER 0611111111 on",
+        "appelle le 06 12 34 56 78 en haut parleur" to "CALL_NUMBER 0612345678 on",
+        "appelle en haut-parleur" to "IA"
+    )
+
+    @Test
+    fun `deux contacts du meme nom ne sont jamais confondus`() {
+        telephone.contacts = listOf(ContactTel("Maman", "0622222222"), ContactTel("maman", "0699999947"), ContactTel("Maman", "+33622222222"))
+        val c = comprendre("envoie un message à maman j'arrive")!!
+        assertTrue(c.commandes.isEmpty())
+        assertEquals("Tu as 2 contacts Maman. Celui qui finit par 22 ou 47 ?", c.question!!.question)
+        assertEquals("SEND_SMS 0699999947 J'arrive", resume(c.question!!.suite("47")))
+        assertEquals("SEND_SMS 0622222222 J'arrive", resume(c.question!!.suite("celui qui finit par vingt-deux")))
+        assertEquals("SEND_SMS 0699999947 J'arrive", resume(c.question!!.suite("le deuxième")))
+        assertNull(c.question!!.suite("maman"))
+    }
+
+    @Test
     fun `une autre transcription rattrape un nom mal entendu`() {
         assertEquals("CALL_NUMBER 0611111111", resume(comprendre("appelle Papin", "appelle papa")))
         // Mais elle ne transforme pas une question en appel.
@@ -133,7 +167,7 @@ class MoteurInterneTest {
     @Test
     fun `un sms est toujours relu`() {
         val c = comprendre("envoie un sms à papa j'arrive")!!.commandes.single()
-        assertEquals("J'envoie à Papa : « J'arrive » ?", c.toujours)
+        assertEquals(Question("J'envoie à Papa : « J'arrive » ?", "06 11 11 11 11"), c.confirmation)
         assertEquals("on", c.actions.single().params["direct"])
     }
 

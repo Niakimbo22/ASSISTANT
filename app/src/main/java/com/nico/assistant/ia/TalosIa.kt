@@ -2,9 +2,7 @@ package com.nico.assistant.ia
 
 import android.util.Log
 import com.nico.assistant.action.ActionType
-import com.nico.assistant.action.impl.CallNumberAction
-import com.nico.assistant.action.impl.SendSmsAction
-import com.nico.assistant.core.moteur.Arbitrage
+import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.voix.Locuteur
 import kotlinx.coroutines.CancellationException
@@ -30,12 +28,15 @@ data class ResultatIa(
 
 /** Demande un « oui » avant une action sensible. Faux = refusé ou sans réponse. */
 fun interface Confirmateur {
-    suspend fun confirmer(question: String): Boolean
+    suspend fun confirmer(question: Question): Boolean
 
     companion object {
         val REFUSE = Confirmateur { false }
     }
 }
+
+/** Ce qu'il faut demander avant une action, et l'action à lancer si c'est oui. */
+data class Verification(val question: Question, val appel: AppelOutil)
 
 /** Ce dont l'agent a besoin du monde extérieur. Une version Android, des versions de test. */
 interface EnvironnementIa {
@@ -46,6 +47,12 @@ interface EnvironnementIa {
     suspend fun systeme(compact: Boolean, invite: Boolean = false): String
 
     suspend fun outils(invite: Boolean = false): List<OutilIa>
+
+    /**
+     * Pour un appel, un message ou un raccourci qui en contient : la question à poser, avec le vrai
+     * nom du contact. `null` : rien à vérifier, ou contact introuvable (l'action le dira).
+     */
+    suspend fun verifier(appel: AppelOutil, outil: OutilIa?): Verification? = null
 
     /** Exécute un outil (sans confirmation : l'agent s'en charge avant). */
     suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil
@@ -86,9 +93,6 @@ class TalosIa(
     /** La conversation en cours est menée par quelqu'un d'autre que l'utilisateur. */
     var avecInvite = false
         private set
-
-    /** Pas sûr que ce soit l'utilisateur : on demande avant d'appeler ou d'écrire en son nom. */
-    private var prudent = false
 
     val estPrete: Boolean get() = env.cerveaux().isNotEmpty()
 
@@ -162,7 +166,6 @@ class TalosIa(
             oublierFil()
             avecInvite = invite
         }
-        prudent = qui != null && qui != Locuteur.TOI
 
         // La conversation garde son cerveau, sauf s'il n'était qu'un remplaçant : l'IA du
         // téléphone est bien plus lente, on revient à Gemini dès qu'il a une chance de répondre.
@@ -273,31 +276,33 @@ class TalosIa(
     ) { "- Lui : « ${it.phrase} ». Toi : « ${it.resultat} »" }
 
     private suspend fun lancer(
-        appel: AppelOutil,
+        demande: AppelOutil,
         phrase: String,
         suivi: (EtapeIa) -> Unit,
         confirmateur: Confirmateur,
         lignes: MutableList<LigneAction>
     ): ResultatOutil {
+        var appel = demande
         val outil = outilsSession.firstOrNull { it.nom == appel.nom }
         val libelle = outil?.libelle ?: appel.nom
         suivi(EtapeIa.Agit(libelle, outil?.type))
 
-        val sms = outil?.type == ActionType.SEND_SMS
-        if (outil != null && (sms || outil.aConfirmer || (prudent && outil.type in Arbitrage.ENGAGENT))) {
-            // Un SMS est relu en entier, puis envoyé sur « oui » (choix de Nico).
-            val ok = confirmateur.confirmer(if (sms) relire(appel) else {
-                val detail = appel.arguments.values.filterNotNull().joinToString(" ").take(80)
-                "Je lance « $libelle »${if (detail.isNotBlank()) " : $detail" else ""} ?"
-            })
-            if (!ok) {
-                lignes += LigneAction(libelle, outil.type, false, "Annulé")
+        // Rien ne part vers quelqu'un sans un « oui » (choix de Nico).
+        val verification = env.verifier(appel, outil)
+        val question = verification?.question ?: if (outil?.aConfirmer == true) {
+            val detail = appel.arguments.values.filterNotNull().joinToString(" ").take(80)
+            Question("Je lance « $libelle »${if (detail.isNotBlank()) " : $detail" else ""} ?")
+        } else null
+        if (question != null) {
+            if (verification != null) appel = verification.appel
+            if (!confirmateur.confirmer(question)) {
+                lignes += LigneAction(libelle, outil?.type, false, "Annulé")
                 return ResultatOutil(appel, false, "L'utilisateur a refusé, ne réessaie pas.")
             }
         }
 
         val resultat = try {
-            env.executer(if (sms) appel.copy(arguments = appel.arguments + (SendSmsAction.PARAM_DIRECT to "on")) else appel, outil, phrase)
+            env.executer(appel, outil, phrase)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -308,11 +313,6 @@ class TalosIa(
             lignes += LigneAction(libelle, outil?.type, resultat.ok, resultat.message)
         }
         return resultat
-    }
-
-    private fun relire(appel: AppelOutil): String {
-        val a = (appel.arguments[CallNumberAction.PARAM_CONTACT] ?: appel.arguments[CallNumberAction.PARAM_NUMBER])?.let { " à $it" }.orEmpty()
-        return "J'envoie$a : « ${appel.arguments[SendSmsAction.PARAM_MESSAGE] ?: ""} » ?"
     }
 
     private fun conclusionParDefaut(lignes: List<LigneAction>): String = when {

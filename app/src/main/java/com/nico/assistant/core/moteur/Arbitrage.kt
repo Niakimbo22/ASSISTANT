@@ -5,7 +5,11 @@ import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.matching.SlotExtractor
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.CallNumberAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
+import com.nico.assistant.action.impl.RunAutomationAction
+import com.nico.assistant.core.executor.SlotResolver
+import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.data.seed.SeedAutomations
 
@@ -50,6 +54,28 @@ internal object Arbitrage {
 
     /** Agit auprès d'autres gens au nom de l'utilisateur. */
     val ENGAGENT = setOf(ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.OPEN_WHATSAPP_CHAT)
+
+    /**
+     * L'action par laquelle ce raccourci appelle ou écrit à quelqu'un, lui-même ou par un autre
+     * raccourci qu'il lance.
+     */
+    suspend fun engagement(a: Automation, parId: suspend (String) -> Automation?, profondeur: Int = 0): ActionSpec? {
+        for (action in a.actions) {
+            if (action.type in ENGAGENT) return action
+            if (action.type == ActionType.RUN_AUTOMATION && profondeur < 5) {
+                val autre = action.params[RunAutomationAction.PARAM_AUTOMATION_ID]?.let { parId(it) } ?: continue
+                engagement(autre, parId, profondeur + 1)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    /** « Je lance « Urgence » pour Papa ? » */
+    fun question(a: Automation, engagement: ActionSpec, slots: Map<String, String>): Question {
+        fun param(cle: String) = engagement.params[cle]?.let { SlotResolver.resolve(it, slots) }?.takeIf { it.isNotBlank() }
+        val qui = param(CallNumberAction.PARAM_CONTACT) ?: param(CallNumberAction.PARAM_NUMBER)
+        return Question("Je lance « ${a.name} »${qui?.let { " pour $it" }.orEmpty()} ?")
+    }
 
     /** Appli musique d'un raccourci, quand elle n'est pas choisie dans les réglages. */
     fun musique(raccourcis: List<Automation>): String? = raccourcis.asSequence().flatMap { it.actions }

@@ -26,13 +26,13 @@ import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
-import com.nico.assistant.action.impl.RunAutomationAction
 import com.nico.assistant.core.executor.SystemSlots
 import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.Comprehension
 import com.nico.assistant.core.moteur.Instant
 import com.nico.assistant.core.moteur.MoteurInterne
 import com.nico.assistant.core.moteur.Precision
+import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.moteur.RepertoireAndroid
 import com.nico.assistant.core.moteur.StyleReponse
 import com.nico.assistant.data.model.Automation
@@ -82,7 +82,7 @@ sealed interface AssistantState {
     ) : AssistantState
 
     /** L'IA veut lancer une action sensible : elle attend un oui (bouton ou voix). */
-    data class Confirming(val heard: String, val question: String) : AssistantState
+    data class Confirming(val heard: String, val question: String, val detail: String? = null) : AssistantState
 
     /** C'est ici que le catalogue s'enrichit : on propose de créer l'automatisation manquante. */
     data class NotUnderstood(val heard: String) : AssistantState
@@ -224,7 +224,7 @@ class AssistantPipeline(
         var ecranQuitte = false
 
         for (commande in compris.commandes) {
-            val question = commande.toujours ?: commande.siDoute?.takeIf { doute(qui) }
+            val question = commande.confirmation
             if (question != null && !confirm(heard, question)) {
                 etapes += LigneAction(commande.libelle, commande.type, false, "Annulé")
                 reponses += ANNULE
@@ -240,7 +240,8 @@ class AssistantPipeline(
             }
             if (commande.direAvant) {
                 Chrono.premiersMots(SUR_LE_TELEPHONE)
-                speaker.ajouter(commande.reponse)
+                // La question vient de dire qui on appelle : inutile de le répéter.
+                speaker.ajouter(if (question != null) "C'est parti." else commande.reponse)
                 dejaDit = true
             }
             // Notre carte n'a rien à faire sur la capture d'écran.
@@ -299,17 +300,6 @@ class AssistantPipeline(
         withTimeoutOrNull(QUI_MS) { it.await() to true }?.let { r -> r.first } ?: if (it.isCompleted) null else Locuteur.INCERTAIN
     }
 
-    /** Vrai si la reconnaissance de voix est active et n'a pas reconnu l'utilisateur. */
-    private suspend fun doute(qui: Deferred<Locuteur?>?): Boolean = quiParle(qui).let { it != null && it != Locuteur.TOI }
-
-    /** Le raccourci appelle ou écrit à quelqu'un, lui-même ou par un autre raccourci. */
-    private suspend fun engage(automation: Automation, profondeur: Int = 0): Boolean = automation.actions.any { action ->
-        action.type in Arbitrage.ENGAGENT || (
-            action.type == ActionType.RUN_AUTOMATION && profondeur < 5 &&
-                action.params[RunAutomationAction.PARAM_AUTOMATION_ID]?.let { repository.getById(it) }?.let { engage(it, profondeur + 1) } == true
-            )
-    }
-
     private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?) {
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
         var cerveau = brain.cerveauProbable.orEmpty()
@@ -348,7 +338,7 @@ class AssistantPipeline(
                         }
                     }
                 },
-                confirmateur = Confirmateur { question -> confirm(heard, question) },
+                confirmateur = Confirmateur { confirm(heard, it) },
                 parole = parole,
                 qui = locuteur
             )
@@ -368,11 +358,11 @@ class AssistantPipeline(
     }
 
     /** Demande un oui : boutons de la carte et, si possible, réponse à voix haute. */
-    private suspend fun confirm(heard: String, question: String): Boolean {
+    private suspend fun confirm(heard: String, question: Question): Boolean {
         val answer = CompletableDeferred<Boolean>()
         pendingConfirmation = answer
-        speaker.speak(question)
-        _state.value = AssistantState.Confirming(heard, question)
+        speaker.speak(question.texte)
+        _state.value = AssistantState.Confirming(heard, question.texte, question.detail)
         return try {
             coroutineScope {
                 val byVoice = voiceYesNo?.let { listen -> launch { listen()?.let { answer.complete(it) } } }
@@ -403,7 +393,8 @@ class AssistantPipeline(
 
     private suspend fun execute(result: MatchResult, heard: String, qui: Deferred<Locuteur?>? = null) {
         val automation = result.automation
-        if (qui != null && engage(automation) && doute(qui) && !confirm(heard, "Je lance « ${automation.name} » ?")) {
+        val engagement = Arbitrage.engagement(automation, repository::getById)
+        if (engagement != null && !confirm(heard, Arbitrage.question(automation, engagement, result.slots))) {
             speaker.speak(ANNULE)
             _state.value = AssistantState.Answered(heard, ANNULE, emptyList(), SUR_LE_TELEPHONE, followUp = false)
             return
