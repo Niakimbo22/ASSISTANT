@@ -334,20 +334,29 @@ fun SystemSettingsScreen(
 
     if (shizukuSheet) {
         IosSheet(title = "Shizuku", onDismiss = { shizukuSheet = false }, cancelLabel = null, onConfirm = { shizukuSheet = false }) {
+            // Au retour de Shizuku ou des réglages Android, l'état et les étapes se relisent seuls.
+            LaunchedEffect(resume) { viewModel.refresh() }
             Column(Modifier.padding(bottom = 16.dp)) {
                 IosSection(
-                    footer = shizuku.advice + "\n\nSans Shizuku, ces actions ouvrent simplement le bon écran de réglages : rien ne casse."
+                    header = "État",
+                    footer = "Shizuku donne à Talos le droit de couper le Wi-Fi, le Bluetooth, le mode Ne pas déranger… sans PC ni root. Sans lui, ces actions ouvrent simplement le bon écran de réglages : rien ne casse."
                 ) {
-                    row { IosRow(title = "État", value = shizuku.title) }
-                    when (shizuku) {
-                        ShizukuState.PERMISSION_NEEDED, ShizukuState.PERMISSION_DENIED ->
-                            row { IosButtonRow("Autoriser NicoAssistant", onClick = viewModel::requestPermission) }
-                        ShizukuState.READY ->
-                            row { IosButtonRow("Tester", onClick = viewModel::test) }
-                        else -> Unit
+                    row {
+                        IosRow(
+                            title = shizuku.title,
+                            titleColor = if (shizuku.isReady) colors.green else colors.label,
+                            icon = { IosIconTile(if (shizuku.isReady) Symbols.Check else Symbols.Info, if (shizuku.isReady) colors.green else colors.orange) }
+                        )
                     }
-                    row { IosButtonRow("Actualiser", onClick = viewModel::refresh) }
+                    if (shizuku.isReady) row { IosButtonRow("Tester", onClick = viewModel::test) }
                     testResult?.let { result -> row { IosRow(title = result) } }
+                }
+                if (!shizuku.isReady) {
+                    IosSectionGap()
+                    IosSection(header = "Installer en 5 étapes, sans PC", separatorInset = 60.dp) {
+                        etapesShizuku(context, shizuku, onAutoriser = viewModel::requestPermission)
+                        row { IosButtonRow("Actualiser", onClick = viewModel::refresh) }
+                    }
                 }
             }
         }
