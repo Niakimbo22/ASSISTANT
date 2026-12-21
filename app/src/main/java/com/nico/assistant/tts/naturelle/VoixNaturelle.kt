@@ -39,6 +39,12 @@ object VoixNaturelle {
     private const val RETARD_MS = 150
     private const val FIN_MS = 150L
 
+    /**
+     * Silence joué après le dernier mot. Certaines sorties (Bluetooth surtout) se disent finies
+     * avant que le son soit sorti : ce qui se perd alors est ce silence, pas la fin de la phrase.
+     */
+    private const val QUEUE_MS = 350
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val verrou = Mutex()
     private var moteur: MoteurSupertonic? = null
@@ -172,6 +178,7 @@ object VoixNaturelle {
         // surtout) s'ouvre, sinon le premier mot passe à la trappe.
         ecrire(p, FloatArray(m.frequence * 15 / 100))
         p.play()
+        val debut = System.nanoTime()
         val pause = FloatArray(m.frequence * 15 / 100)
         var premier = true
         for ((morceau, onde) in ondes) {
@@ -180,10 +187,17 @@ object VoixNaturelle {
             ecrire(p, onde)
             l.restantes.remove(morceau)
         }
-        // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence.
-        while (isActive && joue(p) < niveaux.ecrits) delay(20)
+        ecrire(p, FloatArray(m.frequence * QUEUE_MS / 1000))
+        // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
+        // donnée par Android peut être en avance : le son dure au moins sa propre durée.
+        val fin = finAuPlusTot(debut, niveaux.ecrits, m.frequence)
+        while (isActive && (joue(p) < niveaux.ecrits || System.nanoTime() < fin)) delay(20)
         delay(FIN_MS)
     }
+
+    /** Un son commencé à [debut] (ns) ne peut pas être fini avant d'avoir duré ses [echantillons]. */
+    internal fun finAuPlusTot(debut: Long, echantillons: Long, frequence: Int): Long =
+        debut + echantillons * 1_000_000_000L / frequence
 
     /** Écrit par petits blocs : une coupure se fait aussitôt, pas à la fin de la phrase. */
     private suspend fun ecrire(p: AudioTrack, onde: FloatArray) {
