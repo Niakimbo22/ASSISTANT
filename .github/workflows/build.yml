@@ -34,6 +34,15 @@ jobs:
           # La branche par défaut n'est pas `main` : sans ça, le cache ne serait jamais écrit.
           cache-read-only: false
 
+      # Robolectric télécharge son Android (« android-all », ~200 Mo) au premier test : gardé en
+      # cache, car Maven Central refuse parfois les runners GitHub (build 41 : 137 tests en échec).
+      - name: Cache Robolectric
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+
       # Le socle de données et le moteur de matching sont testables sans appareil :
       # ils doivent passer avant qu'on assemble quoi que ce soit (spec §11).
       - name: Run unit tests

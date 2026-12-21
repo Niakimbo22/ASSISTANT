@@ -84,6 +84,9 @@ android {
             isIncludeAndroidResources = true
             // Captures d'écran à la demande : ./gradlew testDebugUnitTest -Pcaptures
             all { test ->
+                // Miroir Google de Maven Central pour les fichiers Android de Robolectric : plus
+                // fiable depuis les runners GitHub que Maven Central lui-même.
+                test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
                 if (project.hasProperty("captures")) {
                     test.systemProperty("captures", "1")
                     test.systemProperty("robolectric.graphicsMode", "NATIVE")
