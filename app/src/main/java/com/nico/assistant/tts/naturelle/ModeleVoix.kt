@@ -63,6 +63,12 @@ object ModeleVoix {
 
     fun dossier(context: Context): File = File(racine(context), "voix-supertonic-3")
 
+    /** Les modèles ONNX, `tts.json` et l'index des caractères (sous-dossier `onnx/` du dépôt). */
+    fun dossierModele(context: Context): File = File(dossier(context), "onnx")
+
+    /** Le style d'une voix (`voice_styles/M5.json`). */
+    fun fichierStyle(context: Context, voix: VoixSupertonic): File = File(dossier(context), "voice_styles/${voix.name}.json")
+
     /** Même volume que [dossier] : le renommage final est instantané. */
     private fun temporaire(context: Context): File = File(racine(context), "voix-telechargement")
 
