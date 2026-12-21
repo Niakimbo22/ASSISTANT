@@ -16,6 +16,8 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.ncos.AppNcos
+import com.nico.assistant.ncos.ClientNcos
 import java.util.Locale
 
 /** Itinéraire Maps. Accepte un slot : « emmène-moi à {destination} ». */
@@ -91,7 +93,7 @@ class SetTimerAction : Action {
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .putExtra(AlarmClock.EXTRA_MESSAGE, params[PARAM_MESSAGE].orEmpty())
 
-        return ctx.launch(intent, if (secondes % 60 == 0) "Minuteur de ${secondes / 60} minutes" else "Minuteur de $secondes secondes")
+        return ctx.lancerHorloge(intent, if (secondes % 60 == 0) "Minuteur de ${secondes / 60} minutes" else "Minuteur de $secondes secondes")
     }
 
     companion object {
@@ -132,7 +134,7 @@ class SetAlarmAction : Action {
             .putExtra(AlarmClock.EXTRA_MESSAGE, params[PARAM_MESSAGE].orEmpty())
         joursCalendrier(params[PARAM_DAYS]).takeIf { it.isNotEmpty() }?.let { intent.putExtra(AlarmClock.EXTRA_DAYS, it) }
 
-        return ctx.launch(intent, "Réveil à %02d:%02d".format(hours, minutes))
+        return ctx.lancerHorloge(intent, "Réveil à %02d:%02d".format(hours, minutes))
     }
 
     companion object {
@@ -358,4 +360,13 @@ class SendIntentAction : Action {
         const val PARAM_PACKAGE = "package"
         const val PARAM_EXTRAS = "extras"
     }
+}
+
+/** Clock (NC.OS) quand elle est là : sinon Android demande à chaque fois quelle horloge utiliser. */
+private fun ExecutionContext.lancerHorloge(intent: Intent, message: String): ActionResult {
+    if (ClientNcos.installee(context, AppNcos.CLOCK)) {
+        val r = launch(Intent(intent).setPackage(AppNcos.CLOCK.paquet), message)
+        if (r is ActionResult.Success) return r
+    }
+    return launch(intent, message)
 }

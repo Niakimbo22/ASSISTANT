@@ -338,7 +338,7 @@ class TalosIa(
         val QUITTENT_L_ECRAN = setOf(
             ActionType.LAUNCH_APP, ActionType.OPEN_URL, ActionType.SEARCH_WEB, ActionType.NAVIGATE_TO,
             ActionType.OPEN_SETTINGS, ActionType.CALL_NUMBER, ActionType.OPEN_WHATSAPP_CHAT, ActionType.SHARE_TEXT,
-            ActionType.PLAY_MUSIC_SEARCH, ActionType.PLAY_MUSIC_UI, ActionType.MEDIA_CONTROL
+            ActionType.PLAY_MUSIC_SEARCH, ActionType.PLAY_MUSIC_UI, ActionType.MEDIA_CONTROL, ActionType.NCOS_APPELS
         )
 
         /** Garde-fou : un modèle qui appelle des outils en boucle finit par devoir conclure. */

@@ -12,6 +12,10 @@ import com.nico.assistant.action.impl.NavigateToAction
 import com.nico.assistant.action.impl.OpenSettingsAction
 import com.nico.assistant.action.impl.OpenWhatsAppChatAction
 import com.nico.assistant.action.impl.MediaControlAction
+import com.nico.assistant.action.impl.NcosAppelsAction
+import com.nico.assistant.action.impl.NcosHorlogeAction
+import com.nico.assistant.action.impl.NcosMessagesAction
+import com.nico.assistant.action.impl.NcosMeteoAction
 import com.nico.assistant.action.impl.OpenUrlAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
 import com.nico.assistant.action.impl.PlayMusicUiAction
@@ -84,7 +88,12 @@ object ActionRegistry {
         SetAlarmAction(),
         CreateNoteAction(),
         CopyToClipboardAction(),
-        RunAutomationAction()
+        RunAutomationAction(),
+        // NC.OS
+        NcosAppelsAction(),
+        NcosMessagesAction(),
+        NcosMeteoAction(),
+        NcosHorlogeAction()
     ).associateBy { it.type }
 
     /** Catalogue trié comme le sélecteur d'action l'affiche. */

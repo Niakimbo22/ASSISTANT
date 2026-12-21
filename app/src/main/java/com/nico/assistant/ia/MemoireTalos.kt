@@ -17,7 +17,8 @@ data class Souvenir(val texte: String, val date: Long)
  */
 class MemoireTalos private constructor(context: Context) {
 
-    private val sp = context.applicationContext.getSharedPreferences(FICHIER, Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val sp = app.getSharedPreferences(FICHIER, Context.MODE_PRIVATE)
     private val _souvenirs = MutableStateFlow(lire())
     val souvenirs: StateFlow<List<Souvenir>> = _souvenirs.asStateFlow()
 
@@ -71,6 +72,9 @@ class MemoireTalos private constructor(context: Context) {
         private var instance: MemoireTalos? = null
 
         fun de(context: Context): MemoireTalos =
-            instance ?: synchronized(this) { instance ?: MemoireTalos(context).also { instance = it } }
+            aJour(context) ?: synchronized(this) { aJour(context) ?: MemoireTalos(context).also { instance = it } }
+
+        /** Une seule par application ; les tests en recréent une à chaque fois. */
+        private fun aJour(context: Context) = instance?.takeIf { it.app === context.applicationContext }
     }
 }

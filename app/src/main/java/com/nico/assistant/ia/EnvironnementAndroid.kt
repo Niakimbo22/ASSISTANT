@@ -6,6 +6,8 @@ import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.Backend
 import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.NcosAction
+import com.nico.assistant.action.impl.NcosAppelsAction
 import com.nico.assistant.action.impl.SendSmsAction
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.data.model.ActionSpec
@@ -14,6 +16,7 @@ import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.ia.gemini.CerveauGemini
 import com.nico.assistant.ia.local.CerveauLocal
 import com.nico.assistant.ia.local.ModeleLocal
+import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.shizuku.ShizukuManager
 import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.ContactTel
@@ -77,10 +80,17 @@ class EnvironnementAndroid(
         if (!reglages.piloter) {
             return CatalogueOutils.construire(emptyList(), emptyList(), memoire)
         }
+        val pretes = ClientNcos.pretes(app)
         val actions = ActionRegistry.all.filter { disponible(it.backend) || it.hasFallback }
-        val raccourcis = runCatching { repository.enabledAutomations().map { it.name } }.getOrDefault(emptyList())
+            .filter { it !is NcosAction || it.app in pretes }
+            // Le contenu des messages ne part pas chez Google : seul le moteur interne les lit.
+            .filter { it.type != ActionType.NCOS_MESSAGES }
+        val raccourcis = runCatching { raccourcis().map { it.name } }.getOrDefault(emptyList())
         return CatalogueOutils.construire(actions, raccourcis, memoire)
     }
+
+    /** Sans ceux qui lisent des messages : leur réponse reviendrait au cerveau. */
+    private suspend fun raccourcis() = repository.enabledAutomations().filterNot { Arbitrage.litDesMessages(it, repository::getById) }
 
     private fun disponible(backend: Backend): Boolean = when (backend) {
         Backend.INTENT, Backend.INTERNAL -> true
@@ -91,9 +101,15 @@ class EnvironnementAndroid(
     override suspend fun verifier(appel: AppelOutil, outil: OutilIa?): Verification? {
         fun arg(cle: String) = appel.arguments[cle]?.toString()?.trim().orEmpty()
         if (appel.nom == CatalogueOutils.RACCOURCI) {
-            val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
+            val raccourci = raccourcis().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
             val engagement = Arbitrage.engagement(raccourci, repository::getById) ?: return null
             return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
+        }
+        if (CatalogueOutils.typeDe(appel.nom) == ActionType.NCOS_APPELS) {
+            // Refuser en écrivant, c'est aussi envoyer un message à quelqu'un.
+            val message = arg(NcosAppelsAction.PARAM_MESSAGE)
+            return if (message.isEmpty() || arg(NcosAppelsAction.PARAM_COMMAND) != NcosAppelsAction.REFUSER) null
+            else Verification(Question("Je refuse l'appel et j'écris : « $message » ?"), appel)
         }
         val type = CatalogueOutils.typeDe(appel.nom)?.takeIf { it in Arbitrage.ENGAGENT } ?: return null
         val numero = arg(CallNumberAction.PARAM_NUMBER)
@@ -130,7 +146,7 @@ class EnvironnementAndroid(
 
             CatalogueOutils.RACCOURCI -> {
                 val nom = arg("nom")
-                val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(nom, ignoreCase = true) }
+                val raccourci = raccourcis().firstOrNull { it.name.equals(nom, ignoreCase = true) }
                     ?: return ResultatOutil(appel, false, "raccourci introuvable : $nom")
                 val rapport = executor.run(raccourci, heardText = phrase, matchScore = 0f)
                 ResultatOutil(appel, rapport.success, rapport.errorMessage ?: rapport.feedbackText())

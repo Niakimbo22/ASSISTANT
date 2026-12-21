@@ -68,7 +68,8 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
     Nouveaute("✨", "Je propose tout seul", "Mode avion, casque, batterie, nuit"),
-    Nouveaute("⏰", "Le réveil dans la carte", "Heure et jours, d'un geste"),
+    Nouveaute("📞", "Raccorde tes applis NC.OS", "« Décroche », « Lis mes messages »"),
+    Nouveaute("⛅", "Demande-moi la météo", "« Il va pleuvoir demain ? »"),
     Nouveaute("🗣️", "Je finis mes phrases", "Avec une pause avant de réécouter"),
     Nouveaute("🎬", "Rejoue l'accueil", "Dans Réglages, sans perdre tes choix")
 )

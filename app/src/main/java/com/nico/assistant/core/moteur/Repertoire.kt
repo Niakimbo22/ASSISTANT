@@ -6,6 +6,8 @@ import android.provider.ContactsContract.CommonDataKinds.Phone
 import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.apps.AppRepository
 import com.nico.assistant.core.matching.FuzzyMatcher
+import com.nico.assistant.ncos.AppNcos
+import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.util.ContactResolver
 
@@ -24,6 +26,9 @@ interface Repertoire {
     fun applis(): List<AppEntry>
     /** Paquet de l'appli musique choisie. */
     fun musique(): String?
+
+    /** Applis NC.OS raccordées : leurs demandes ne sont comprises que si elles peuvent être faites. */
+    fun ncos(): Set<AppNcos> = emptySet()
 }
 
 class RepertoireAndroid(context: Context) : Repertoire {
@@ -32,6 +37,8 @@ class RepertoireAndroid(context: Context) : Repertoire {
 
     @Volatile private var applis: List<AppEntry> = emptyList()
     @Volatile private var luesA = 0L
+
+    override fun ncos(): Set<AppNcos> = ClientNcos.pretes(app)
 
     override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
 

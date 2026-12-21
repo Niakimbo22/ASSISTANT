@@ -14,8 +14,10 @@ class MoteurInterneTest {
 
     private class FauxTelephone(
         var contacts: List<ContactTel>? = CONTACTS,
-        var musique: String? = "app.rvx.music"
+        var musique: String? = "app.rvx.music",
+        var ncos: Set<com.nico.assistant.ncos.AppNcos> = emptySet()
     ) : Repertoire {
+        override fun ncos() = ncos
         override fun contacts() = contacts
         override fun applis() = listOf(
             "YouTube", "RVX Music", "Spotify", "WhatsApp", "Appareil photo", "Paramètres", "Messages", "Chrome",
@@ -392,6 +394,94 @@ class MoteurInterneTest {
             ContactTel("Papa", "0611111111"), ContactTel("Maman ❤", "0622222222"), ContactTel("Sara Benali", "0633333333"),
             ContactTel("Lucas Martin", "0644444444"), ContactTel("Lucas Petit", "0655555555"), ContactTel("Docteur Bernard", "0476000000"),
             ContactTel("Marie", "0666666666")
+        )
+    }
+
+    // --- Applis NC.OS --------------------------------------------------------------
+
+    private fun raccorder() { telephone.ncos = com.nico.assistant.ncos.AppNcos.entries.toSet() }
+
+    @Test
+    fun `sans appli raccordee, rien ne change`() = laisser("décroche", "lis mes messages", "quel temps fait-il", "annule mon réveil")
+
+    @Test
+    fun `appels par Dial`() {
+        raccorder()
+        verifier(
+            "Décroche" to "NCOS_APPELS decrocher",
+            "réponds au téléphone" to "NCOS_APPELS decrocher",
+            "décroche en haut-parleur" to "NCOS_APPELS decrocher_haut_parleur",
+            "décroche et mets le haut-parleur" to "NCOS_APPELS decrocher_haut_parleur",
+            "refuse l'appel" to "NCOS_APPELS refuser",
+            "refuse et dis-lui que j'arrive" to "NCOS_APPELS refuser J'arrive",
+            "raccroche" to "NCOS_APPELS raccrocher",
+            "mets en haut-parleur" to "NCOS_APPELS haut_parleur_on",
+            "coupe le haut-parleur" to "NCOS_APPELS haut_parleur_off",
+            "coupe mon micro" to "NCOS_APPELS micro_off",
+            "qui m'appelle ?" to "NCOS_APPELS qui_appelle",
+            "qui m'a appelé" to "NCOS_APPELS appels_manques",
+            "est-ce que j'ai des appels manqués" to "NCOS_APPELS appels_manques",
+            // Appeler quelqu'un reste un appel.
+            "appelle papa" to "CALL_NUMBER 0611111111",
+            "appelle papa en haut-parleur" to "CALL_NUMBER 0611111111 on"
+        )
+        assertNotNull(comprendre("refuse et dis-lui que j'arrive")!!.commandes.single().confirmation)
+    }
+
+    @Test
+    fun `messages par Ping`() {
+        raccorder()
+        verifier(
+            "lis mes messages" to "NCOS_MESSAGES lire_nouveaux",
+            "Talos, lis-moi mes nouveaux messages" to "NCOS_MESSAGES lire_nouveaux",
+            "est-ce que j'ai des messages ?" to "NCOS_MESSAGES lire_nouveaux",
+            "qui m'a écrit" to "NCOS_MESSAGES lire_nouveaux",
+            "marque mes messages comme lus" to "NCOS_MESSAGES marquer_lus",
+            "lis le dernier message de papa" to "NCOS_MESSAGES lire_contact Papa 0611111111",
+            "qu'est-ce que papa m'a écrit ?" to "NCOS_MESSAGES lire_contact Papa 0611111111",
+            "appelle papa en vidéo" to "NCOS_MESSAGES appel_video Papa 0611111111"
+        )
+        assertNotNull(comprendre("appelle papa en vidéo")!!.commandes.single().confirmation)
+        assertNull(comprendre("lis mes messages")!!.commandes.single().confirmation)
+    }
+
+    @Test
+    fun `meteo par Brume`() {
+        raccorder()
+        verifier(
+            "quel temps fait-il ?" to "NCOS_METEO previsions",
+            "quel temps il fait dehors" to "NCOS_METEO previsions",
+            "quel temps fera-t-il demain" to "NCOS_METEO previsions demain",
+            "la météo de samedi" to "NCOS_METEO previsions samedi",
+            "météo après-demain à Lyon" to "NCOS_METEO previsions après-demain lyon",
+            "il fait combien à Saint-Étienne" to "NCOS_METEO previsions saint etienne",
+            "il va pleuvoir ?" to "NCOS_METEO pluie",
+            "est-ce qu'il va pleuvoir demain" to "NCOS_METEO pluie demain",
+            "je prends un parapluie ce soir ?" to "NCOS_METEO pluie",
+            "quel temps fait-il aujourd'hui" to "NCOS_METEO previsions aujourd'hui"
+        )
+        laisser("quel temps fait-il sur la lune", "quel temps faisait-il hier", "il fait chaud parce que le chauffage est allumé", "il fait froid chez papa")
+    }
+
+    @Test
+    fun `alarmes et minuteurs par Clock`() {
+        raccorder()
+        verifier(
+            "quels sont mes réveils" to "NCOS_HORLOGE lister_alarmes",
+            "à quelle heure sonne mon réveil" to "NCOS_HORLOGE lister_alarmes",
+            "annule mon réveil" to "NCOS_HORLOGE annuler_alarme",
+            "annule mon réveil de 7 heures" to "NCOS_HORLOGE annuler_alarme 07:00",
+            "supprime l'alarme de 6h45" to "NCOS_HORLOGE annuler_alarme 06:45",
+            "arrête le réveil" to "NCOS_HORLOGE arreter_sonnerie",
+            "saute mon prochain réveil" to "NCOS_HORLOGE sauter_alarme",
+            "réactive mon réveil de 7 heures" to "NCOS_HORLOGE activer_alarme 07:00",
+            "combien reste-t-il au minuteur" to "NCOS_HORLOGE lister_minuteurs",
+            "il reste combien de temps sur le minuteur" to "NCOS_HORLOGE lister_minuteurs",
+            "annule le minuteur" to "NCOS_HORLOGE annuler_minuteur",
+            "mets le minuteur en pause" to "NCOS_HORLOGE pause_minuteur",
+            // En créer un nouveau ne change pas.
+            "mets un réveil à 7 heures" to "SET_ALARM 07:00",
+            "mets un minuteur de 5 minutes" to "SET_TIMER 300"
         )
     }
 }

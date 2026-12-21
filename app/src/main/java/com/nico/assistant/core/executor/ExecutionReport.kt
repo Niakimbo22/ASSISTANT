@@ -43,6 +43,14 @@ data class ExecutionReport(
             return SlotResolver.resolve(it, slots)
         }
         if (total == 0) return "${automation.name} n'a aucune action"
+        // Météo, messages… : la réponse est le résultat lui-même.
+        val dit = outcomes.filter { it.spec.type.repond }.mapNotNull {
+            when (val r = it.result) {
+                is ActionResult.Success -> r.message
+                is ActionResult.Failure -> r.reason
+            }
+        }.joinToString(" ")
+        if (dit.isNotBlank()) return dit
         return when {
             success -> "OK, ${automation.name}"
             succeeded == 0 -> "${automation.name} a échoué"

@@ -17,7 +17,7 @@ Talos comprend n'importe quelle phrase, choisit seul les actions du téléphone,
 
 Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInterne` comprend le français parlé avec des règles : rien à télécharger, instantané, hors ligne.
 
-- **Couvre** : appeler, SMS, WhatsApp, ouvrir une appli ou les réglages, musique, volume, luminosité, minuteur, réveil, lampe, Wi-Fi, Bluetooth, mode avion, Ne pas déranger, itinéraire, note, capture d'écran, heure, date, batterie.
+- **Couvre** : appeler, SMS, WhatsApp, ouvrir une appli ou les réglages, musique, volume, luminosité, minuteur, réveil, lampe, Wi-Fi, Bluetooth, mode avion, Ne pas déranger, itinéraire, note, capture d'écran, heure, date, batterie. Et les applis NC.OS raccordées (`docs/NCOS.md`).
 - **Règle d'or** : la phrase entière doit être comprise, et le contact ou l'appli doit exister. Un mot de trop (« quand je rentre », « du salon », « pas ») et la phrase va à l'IA. Les pièges connus sont dans `MoteurInterneTest` : en ajouter à chaque raté.
 - **Deux demandes** (« … et coupe le son ») : toutes comprises, ou l'IA s'occupe du tout.
 - **Rien ne part vers quelqu'un sans un « oui »** : appel, SMS, WhatsApp, et raccourcis qui en contiennent, que la demande vienne du moteur ou de l'IA (`EnvironnementIa.verifier`). La question dit le nom exact du carnet d'adresses et la carte affiche le numéro. Deux contacts du même nom : Talos demande lequel, par la fin du numéro.
@@ -93,7 +93,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 
 ## Écrans
 
-- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et se rejoue depuis Réglages › Pour les curieux (seul ce qu'on y change est changé). Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, propositions, personnalité et voix, récapitulatif avec « Essayer maintenant ».
+- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et se rejoue depuis Réglages › Pour les curieux (seul ce qu'on y change est changé). Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, propositions, applis NC.OS (si installées), personnalité et voix, récapitulatif avec « Essayer maintenant ».
 - **Réglages › Intelligence** (`ui/ia/ReglagesIaScreen`) : les mêmes sections (`SectionsIa.kt`), plus la mémoire et « Nouvelle conversation ».
 - **Carte d'écoute** : nouveaux états `Thinking(brain)`, `Running(type)`, `Answered` (réponse et actions) et `Confirming` (Oui / Non).
 

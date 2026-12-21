@@ -66,6 +66,7 @@ fun SystemSettingsScreen(
     onOpenIa: () -> Unit,
     onOpenPropositions: () -> Unit,
     onVoirNouveautes: () -> Unit,
+    onOpenNcos: () -> Unit,
     onRejouerAccueil: () -> Unit,
     onRequestPermission: (Permission) -> Unit
 ) {
@@ -130,6 +131,16 @@ fun SystemSettingsScreen(
                         value = if (remember(resume) { com.nico.assistant.propositions.ReglagesPropositions(context).actives }) "Activées" else "Coupées",
                         accessory = IosAccessory.Chevron,
                         onClick = onOpenPropositions
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Applis NC.OS",
+                        subtitle = "Dial, Ping, Brume, Clock",
+                        icon = { IosIconTile(Symbols.AppsFilled, colors.teal) },
+                        value = remember(resume) { com.nico.assistant.ncos.ClientNcos.pretes(context).size }.let { if (it == 0) "À raccorder" else "$it sur 4" },
+                        accessory = IosAccessory.Chevron,
+                        onClick = onOpenNcos
                     )
                 }
                 row {
