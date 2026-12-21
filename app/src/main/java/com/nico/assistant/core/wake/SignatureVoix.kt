@@ -52,7 +52,7 @@ class SignatureVoix(private val moyenne: FloatArray, private val echelle: FloatA
          * Apprend à séparer [positifs] (le mot, par l'utilisateur) de [negatifs] (sa voix sans le
          * mot, et le mot par d'autres). Descente de gradient simple, chaque camp comptant autant.
          */
-        fun apprendre(positifs: List<FloatArray>, negatifs: List<FloatArray>, tours: Int = 250, retenue: Float = 0.02f): SignatureVoix {
+        fun apprendre(positifs: List<FloatArray>, negatifs: List<FloatArray>, tours: Int = 120, retenue: Float = 0.2f): SignatureVoix {
             require(positifs.isNotEmpty() && negatifs.isNotEmpty())
             val n = positifs.first().size
             val tous = positifs + negatifs
