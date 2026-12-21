@@ -3,17 +3,12 @@ package com.nico.assistant.ui.voice
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -22,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -47,11 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -64,15 +54,14 @@ import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosMotion
 import com.nico.assistant.ui.theme.IosType
-import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /**
- * L'écoute, façon Siri : un liseré lumineux qui fait le tour de l'écran pendant que Talos
- * écoute, et une carte en bas qui montre ce qu'il entend, puis ce qu'il a fait. Tout vient de
+ * L'écoute, façon Siri : un liseré lumineux ([LisereLumineux]) qui fait le tour de l'écran tant
+ * que Talos est en action, et une carte en bas qui montre ce qu'il entend, puis ce qu'il a fait. Tout vient de
  * [AssistantState] : elle ne sait rien des raccourcis eux-mêmes.
  */
 @Composable
@@ -111,10 +100,7 @@ fun BoxScope.ListeningIsland(
     var shown by remember { mutableStateOf(state) }
     if (state !is AssistantState.Idle) shown = state
 
-    val glowing = state is AssistantState.Listening || state is AssistantState.Thinking || state is AssistantState.Running
-    AnimatedVisibility(visible = glowing, enter = fadeIn(tween(250)), exit = fadeOut(tween(400)), modifier = Modifier.matchParentSize()) {
-        EdgeGlow((state as? AssistantState.Listening)?.level ?: 0f)
-    }
+    LisereLumineux(state, Modifier.matchParentSize())
 
     AnimatedVisibility(
         visible = state !is AssistantState.Idle,
@@ -358,30 +344,5 @@ private fun Pill(text: String, primary: Boolean, onClick: () -> Unit, modifier: 
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = IosType.headline, color = if (primary) Color.White else colors.label, maxLines = 1)
-    }
-}
-
-/** Liseré lumineux tout autour de l'écran (Siri d'iOS 18), qui pulse avec la voix. */
-@Composable
-private fun EdgeGlow(level: Float) {
-    val transition = rememberInfiniteTransition(label = "liseré")
-    val turn by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(3_000, easing = LinearEasing)), label = "tour")
-    val boost = ((level + 2f) / 12f).coerceIn(0f, 1f)
-    Canvas(Modifier.fillMaxSize()) {
-        val stroke = (8f + 10f * boost).dp.toPx()
-        val shift = size.width * 2 * turn
-        val brush = Brush.linearGradient(
-            listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue, OrbColors.Cyan, OrbColors.Magenta),
-            start = Offset(shift - size.width * 2, 0f),
-            end = Offset(shift, size.height)
-        )
-        drawRoundRect(
-            brush = brush,
-            topLeft = Offset(stroke / 2, stroke / 2),
-            size = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke),
-            cornerRadius = CornerRadius(42.dp.toPx()),
-            style = Stroke(width = stroke),
-            alpha = 0.55f + 0.35f * boost
-        )
     }
 }

@@ -27,6 +27,7 @@ import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.session.MicArbiter
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
+import com.nico.assistant.ui.assist.AssistActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -158,6 +159,8 @@ class TalosService : Service(), MicArbiter.Holder {
         if (prefs.wakeChime) chime()
         buzz()
         AssistantSession.listen(this, fromWakeWord = true)
+        // Appli ouverte : elle montre déjà la carte. Sinon, on l'affiche par-dessus l'appli en cours.
+        if (!MainActivity.visible) AssistActivity.montrer(this)
     }
 
     // --- MicArbiter.Holder ---------------------------------------------------
