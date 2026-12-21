@@ -23,7 +23,7 @@ import com.nico.assistant.a11y.MusicAccessibilityService
 enum class Permission(val title: String, val why: String) {
     MICRO("Micro", "Pour t'entendre."),
     NOTIFICATIONS("Notifications", "Pour montrer que Talos écoute et te prévenir s'il s'arrête."),
-    OVERLAY("Ouvrir des applis à la voix", "Sans ça, Android empêche Talos d'ouvrir une appli quand il est en arrière-plan."),
+    OVERLAY("S'afficher par-dessus les applis", "Pour les bordures lumineuses et la carte quand tu l'appelles, et pour ouvrir des applis à la voix."),
     BATTERY("Pas de limite de batterie", "Pour qu'Android ne coupe pas l'écoute au bout d'un moment."),
     ACCESSIBILITY("Pilotage de l'écran", "Pour les captures, les gestes, toucher et écrire à ta place.");
 

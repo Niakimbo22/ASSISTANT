@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,11 +63,16 @@ class CapturesEcrans {
         assumeTrue(System.getProperty("captures") != null)
     }
 
-    private fun capture(nom: String, appearance: Appearance, content: @Composable () -> Unit) {
+    private fun capture(nom: String, appearance: Appearance, avant: () -> Unit = {}, content: @Composable () -> Unit) {
         // Les animations infinies (orbe) empêcheraient l'interface d'être « au repos ».
         compose.mainClock.autoAdvance = false
         compose.setContent {
             NicoAssistantTheme(appearance) { Box(Modifier.fillMaxSize()) { content() } }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        compose.runOnUiThread {
+            avant()
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         }
         compose.mainClock.advanceTimeBy(1_500)
         val vue = compose.activity.window.decorView
@@ -159,6 +166,32 @@ class CapturesEcrans {
         com.nico.assistant.ui.theme.IosBackground {
             ListeningIsland(
                 state = AssistantState.Listening(partial = "allume la lampe", level = 6f),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    /** Du repos à l'écoute, comme sur le téléphone : le liseré doit apparaître à ce moment-là. */
+    @Test
+    fun ecouteDepuisLeRepos() {
+        var etat by androidx.compose.runtime.mutableStateOf<AssistantState>(AssistantState.Idle)
+        capture("14-repos-puis-ecoute", Appearance.DARK, avant = { etat = AssistantState.Listening(level = 2f) }) {
+            com.nico.assistant.ui.theme.IosBackground {}
+            Box(Modifier.fillMaxSize()) {
+                ListeningIsland(
+                    state = etat,
+                    onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+                )
+            }
+        }
+    }
+
+    @Test
+    fun reflexion() = capture("15-reflexion-clair", Appearance.LIGHT) {
+        com.nico.assistant.ui.theme.IosBackground {}
+        Box(Modifier.fillMaxSize()) {
+            ListeningIsland(
+                state = AssistantState.Thinking("il fera beau demain ?", "Gemini"),
                 onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
             )
         }

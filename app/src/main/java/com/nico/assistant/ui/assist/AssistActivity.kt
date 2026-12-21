@@ -1,7 +1,12 @@
 package com.nico.assistant.ui.assist
 
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -43,7 +48,8 @@ class AssistActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         AssistantSession.init(this)
-        if (savedInstanceState == null) AssistantSession.listen(this)
+        afficherSurVerrouillage(intent)
+        if (savedInstanceState == null) ecouterSiBesoin(intent)
 
         val appearance = runCatching { Appearance.valueOf(Prefs(this).appearance) }.getOrDefault(Appearance.AUTO)
         setContent {
@@ -87,6 +93,28 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
+    /** Rappelé alors que la carte est déjà là : on réécoute, au lieu de ne rien faire. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        ecouterSiBesoin(intent)
+    }
+
+    /** Appelé par le mot d'activation, l'écoute a déjà commencé : on ne fait que la montrer. */
+    private fun ecouterSiBesoin(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) != true) AssistantSession.listen(this)
+    }
+
+    /** « Talos » dit écran éteint ou verrouillé : l'écran s'allume et montre qu'il écoute. */
+    private fun afficherSurVerrouillage(intent: Intent?) {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
+        if (intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         // Une action a ouvert une autre appli : la carte n'a plus de raison d'exister, la
@@ -103,5 +131,29 @@ class AssistActivity : ComponentActivity() {
         super.finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, android.R.anim.fade_out)
+    }
+
+    companion object {
+        private const val EXTRA_DEJA_EN_ECOUTE = "deja_en_ecoute"
+        private const val TAG = "NICO_WAKE"
+
+        /**
+         * Montre la carte et le liseré par-dessus l'appli en cours, pour une écoute déjà lancée
+         * par le mot d'activation. Depuis l'arrière-plan, Android ne l'accepte que si l'appli a
+         * le droit de « s'afficher par-dessus les autres » ; sinon Talos écoute sans rien montrer.
+         */
+        fun montrer(context: Context) {
+            if (!Settings.canDrawOverlays(context)) {
+                Log.w(TAG, "Bordures impossibles : autorisation « par-dessus les autres applis » absente")
+                return
+            }
+            runCatching {
+                context.startActivity(
+                    Intent(context, AssistActivity::class.java)
+                        .putExtra(EXTRA_DEJA_EN_ECOUTE, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                )
+            }.onFailure { Log.w(TAG, "Carte d'écoute refusée", it) }
+        }
     }
 }

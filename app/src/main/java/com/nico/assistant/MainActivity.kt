@@ -116,6 +116,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        visible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        visible = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -133,6 +143,11 @@ class MainActivity : ComponentActivity() {
         const val ACTION_LISTEN = "com.nico.assistant.action.LISTEN"
         const val ACTION_NEW_SHORTCUT = "com.nico.assistant.action.NEW_SHORTCUT"
         const val EXTRA_PHRASE = "phrase"
+
+        /** L'appli est à l'écran : elle montre elle-même la carte d'écoute et le liseré. */
+        @Volatile
+        var visible = false
+            private set
     }
 }
 

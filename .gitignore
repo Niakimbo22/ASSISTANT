@@ -13,3 +13,4 @@ build/
 
 # Dossier de travail (docs temporaires, briefings) — hors code applicatif
 scratchpad/
+__pycache__/
