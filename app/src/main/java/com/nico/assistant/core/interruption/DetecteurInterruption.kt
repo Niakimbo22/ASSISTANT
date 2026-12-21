@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  * nettement plus que cet écho. Logique pure, une trame de 32 ms à la fois.
  */
 class DetecteurInterruption(
-    private val margeDb: Float = 5f,
+    private val margeDb: Float = 6f,
     private val seuilVoix: Float = 0.6f
 ) {
     /** Volume capté pour un volume joué de 1. Au départ, on suppose le pire. */
@@ -64,8 +64,8 @@ class DetecteurInterruption(
         private const val MEMOIRE = 45
         private const val FENETRE = 9
 
-        /** ~190 ms de parole : une toux ou un choc ne suffisent pas. */
-        private const val NECESSAIRES = 6
+        /** ~220 ms de parole : une toux, un choc ou un bout d'écho ne suffisent pas. */
+        private const val NECESSAIRES = 7
         private const val SILENCE = 0.004f
         private const val AUDIBLE = 0.03f
         private const val BRUIT_MIN = 0.0012f

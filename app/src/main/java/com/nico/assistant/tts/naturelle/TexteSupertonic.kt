@@ -30,7 +30,8 @@ object TexteSupertonic {
     private val FIN = Regex("[.!?;:,'\")\\]}…。」』】〉》›»]$")
 
     fun preparer(texte: String, langue: String = "fr"): String {
-        var t = Normalizer.normalize(texte, Normalizer.Form.NFKD)
+        // Chiffres, symboles, « -er » : écrits comme ils se disent, sinon la voix les écorche.
+        var t = Normalizer.normalize(if (langue == "fr") TexteOral.dire(texte) else texte, Normalizer.Form.NFKD)
         t = EMOJIS.replace(t, "")
         SYMBOLES.forEach { (ancien, nouveau) -> t = t.replace(ancien, nouveau) }
         t = SPECIAUX.replace(t, "")
@@ -66,7 +67,22 @@ object TexteSupertonic {
             }
         }
         if (courant.isNotEmpty()) resultat += courant
-        // La toute première phrase part seule : c'est elle qui fixe le temps de réaction.
-        return resultat
+        // Une phrase trop longue se dit mal d'un bloc : on la coupe aux virgules.
+        return resultat.flatMap { if (it.length <= max) listOf(it) else virgules(it, max) }
+    }
+
+    private fun virgules(phrase: String, max: Int): List<String> {
+        val bouts = mutableListOf<String>()
+        var courant = ""
+        for (bout in phrase.split(Regex("(?<=[,;:])\\s+"))) {
+            if (courant.isNotEmpty() && courant.length + 1 + bout.length > max) {
+                bouts += courant
+                courant = bout
+            } else {
+                courant = if (courant.isEmpty()) bout else "$courant $bout"
+            }
+        }
+        if (courant.isNotEmpty()) bouts += courant
+        return bouts
     }
 }

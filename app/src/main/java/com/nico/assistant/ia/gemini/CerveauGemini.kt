@@ -430,7 +430,8 @@ object FormatGemini {
         }
         putJsonObject("generationConfig") {
             put("temperature", 0.7)
-            put("maxOutputTokens", 1024)
+            // La réflexion compte dans ce plafond : trop bas, la réponse s'arrête en pleine phrase.
+            put("maxOutputTokens", 4096)
             reflexion?.let { put("thinkingConfig", it) }
         }
     }

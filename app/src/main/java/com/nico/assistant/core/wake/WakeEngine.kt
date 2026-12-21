@@ -53,6 +53,11 @@ class WakeEngine(private val context: Context) {
 
     val isRunning: Boolean get() = running
 
+    /** Session audio du micro de l'écoute, -1 quand elle est arrêtée. */
+    @Volatile
+    var session: Int = -1
+        private set
+
     /**
      * Démarre la détection (appel bloquant le temps de charger les modèles : à faire hors du
      * fil principal). [onWake] est appelé sur le fil audio : à rebasculer soi-même.
@@ -81,6 +86,7 @@ class WakeEngine(private val context: Context) {
         }
 
         running = true
+        session = record.audioSessionId
         val worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ShortArray(WakePipeline.CHUNK)
@@ -116,6 +122,7 @@ class WakeEngine(private val context: Context) {
             } finally {
                 runCatching { record.stop() }
                 record.release()
+                session = -1
                 pipeline.close()
             }
         }, "talos-ecoute")

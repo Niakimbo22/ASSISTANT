@@ -3,6 +3,7 @@ package com.nico.assistant.tts.naturelle
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.util.Log
 import com.nico.assistant.core.pipeline.Chrono
@@ -33,6 +34,10 @@ object VoixNaturelle {
     private const val GARDE_MS = 10 * 60_000L
     private const val ETAPES = 8
     private const val ETAPES_VITE = 5
+
+    /** Retard supposé du son quand Android ne donne pas l'heure exacte de sortie. */
+    private const val RETARD_MS = 150
+    private const val FIN_MS = 150L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val verrou = Mutex()
@@ -163,6 +168,9 @@ object VoixNaturelle {
         }
         val p = piste(m.frequence).also { l.piste = it }
         niveaux.vider(m.frequence)
+        // Un peu de silence avant de lancer la piste : le temps que la sortie audio (Bluetooth
+        // surtout) s'ouvre, sinon le premier mot passe à la trappe.
+        ecrire(p, FloatArray(m.frequence * 15 / 100))
         p.play()
         val pause = FloatArray(m.frequence * 15 / 100)
         var premier = true
@@ -172,8 +180,9 @@ object VoixNaturelle {
             ecrire(p, onde)
             l.restantes.remove(morceau)
         }
-        // Laisser la fin se jouer avant d'annoncer le silence.
-        while (isActive && p.playbackHeadPosition < niveaux.ecrits) delay(20)
+        // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence.
+        while (isActive && joue(p) < niveaux.ecrits) delay(20)
+        delay(FIN_MS)
     }
 
     /** Écrit par petits blocs : une coupure se fait aussitôt, pas à la fin de la phrase. */
@@ -212,8 +221,21 @@ object VoixNaturelle {
      */
     fun volumeJoue(fenetreMs: Int = 300): Float {
         val p = audible?.piste ?: return 0f
-        val tete = runCatching { p.playbackHeadPosition }.getOrDefault(0)
-        return niveaux.maximum(tete.toLong(), fenetreMs)
+        return niveaux.maximum(runCatching { joue(p) }.getOrDefault(0L), fenetreMs)
+    }
+
+    /**
+     * L'échantillon qui sort du haut-parleur en ce moment. La position de lecture d'Android est en
+     * avance sur le son réel (le Bluetooth plus encore) : sans cette correction, l'écho de Talos
+     * passait pour une voix et il se coupait lui-même.
+     */
+    private fun joue(p: AudioTrack): Long {
+        val t = AudioTimestamp()
+        if (runCatching { p.getTimestamp(t) }.getOrDefault(false) && t.nanoTime > 0) {
+            val depuis = (System.nanoTime() - t.nanoTime).coerceAtLeast(0L)
+            return minOf(t.framePosition + depuis * p.sampleRate / 1_000_000_000L, p.playbackHeadPosition.toLong())
+        }
+        return (p.playbackHeadPosition - p.sampleRate * RETARD_MS / 1000).coerceAtLeast(0).toLong()
     }
 
     /** Charge le modèle à l'avance (ouverture de la carte d'écoute) : la réponse part plus vite. */
@@ -251,7 +273,7 @@ object VoixNaturelle {
                     .build()
             )
             .setAudioFormat(format)
-            .setBufferSizeInBytes(minimum * 4)
+            .setBufferSizeInBytes(maxOf(minimum * 4, frequence * 4 / 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
     }
