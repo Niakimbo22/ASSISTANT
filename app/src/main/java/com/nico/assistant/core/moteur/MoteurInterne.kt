@@ -15,6 +15,7 @@ import com.nico.assistant.action.impl.SetBrightnessAction
 import com.nico.assistant.action.impl.SetTimerAction
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.ToggleTorchAction
+import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.data.model.ActionSpec
 import java.util.Calendar
 
@@ -26,10 +27,8 @@ data class Commande(
     val reponse: String,
     /** Le résultat se voit ou s'entend tout seul : réponse à l'écran, sans la dire. */
     val muette: Boolean = false,
-    /** Question posée si on n'est pas sûr que ce soit l'utilisateur (appel, message). */
-    val siDoute: String? = null,
-    /** Question posée à chaque fois (relire un SMS avant de l'envoyer). */
-    val toujours: String? = null,
+    /** Question posée avant d'agir : rien ne part vers quelqu'un sans un « oui ». */
+    val confirmation: Question? = null,
     /** Contient un nom ou un titre libre : la phrase a pu en avaler une autre. */
     val libre: Boolean = false,
     /** Dit avant d'agir : pendant un appel, il serait trop tard. */
@@ -37,6 +36,9 @@ data class Commande(
 ) {
     val type: ActionType? get() = actions.firstOrNull()?.type
 }
+
+/** @param detail affiché sous la question sans être dit : le numéro, pour vérifier la personne */
+data class Question(val texte: String, val detail: String? = null)
 
 /** Il manque une information : Talos la demande, et [suite] comprend la réponse. */
 data class Precision(val question: String, val suite: (String) -> Comprehension?)
@@ -377,18 +379,26 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         private fun appel(p: Phrase): Comprehension? {
             val m = APPEL.matchEntire(p.norme) ?: return null
-            val qui = p.sous(m.groups[1]!!.range)
-            fun appeler(nom: String, numero: String) = Comprehension(
+            var qui = p.sous(m.groups[1]!!.range)
+            // « appelle papa en haut-parleur », « appelle en haut-parleur papa »
+            val hautParleur = Regex("(?:^| )$HAUT_PARLEUR$|^$HAUT_PARLEUR ").find(qui.norme)
+            if (hautParleur != null) {
+                qui = if (hautParleur.range.first == 0) qui.depuis(hautParleur.range.last + 1) else qui.sous(0 until hautParleur.range.first)
+                if (qui.vide) return null
+            }
+            fun appeler(nom: String, numero: String, lisible: String?) = Comprehension(
                 Commande(
                     "Appeler $nom",
-                    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = mapOf(CallNumberAction.PARAM_NUMBER to numero), critical = true)),
-                    "J'appelle $nom.", siDoute = "J'appelle $nom ?", libre = true, direAvant = true
+                    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur != null }).toMap(), critical = true)),
+                    "J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""}.",
+                    confirmation = Question("J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""} ?", lisible),
+                    libre = true, direAvant = true
                 )
             )
-            numero(qui)?.let { return appeler("le $it", it.filter { c -> c.isDigit() || c == '+' }) }
+            numero(qui)?.let { return appeler("le $it", it.filter { c -> c.isDigit() || c == '+' }, null) }
             val nom = qui.norme.replace(Regex(" sur son (?:portable|mobile|telephone)$"), "")
-            return destinataire(nom, "J'appelle qui") { appeler(it.nom, it.numero) }
-                ?: URGENCES.entries.firstOrNull { nom.replace(Regex("^(?:le|la|les) "), "") in it.key }?.let { appeler("le ${it.value}", it.value) }
+            return destinataire(nom, "J'appelle qui") { appeler(it.nom, it.numero, it.lisible) }
+                ?: URGENCES.entries.firstOrNull { nom.replace(Regex("^(?:le|la|les) "), "") in it.key }?.let { appeler("le ${it.value}", it.value, null) }
         }
 
         private fun numero(qui: Phrase): String? {
@@ -409,7 +419,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             return when (trouves.size) {
                 0 -> null.also { nomInconnu = true }
                 1 -> suite(trouves.first())
-                in 2..4 -> Comprehension(Precision("$question : ${trouves.dropLast(1).joinToString(", ") { it.nom }} ou ${trouves.last().nom} ?") { dit ->
+                in 2..4 -> if (trouves.distinctBy { Phrase.normer(it.nom) }.size == 1) jumeaux(trouves, suite) else Comprehension(Precision("$question : ${trouves.dropLast(1).joinToString(", ") { it.nom }} ou ${trouves.last().nom} ?") { dit ->
                     val r = Phrase.normer(dit)
                     val choisi = if (Regex("(?:le |la )?(?:premier|premiere)").matches(r)) trouves.first()
                     // « Martin » suffit pour choisir entre Jean Dupont et Jean Martin.
@@ -419,6 +429,22 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 })
                 else -> null
             }
+        }
+
+        /** Plusieurs personnes enregistrées sous le même nom : la fin du numéro les distingue. */
+        private fun jumeaux(trouves: List<ContactTel>, suite: (ContactTel) -> Comprehension?): Comprehension {
+            val chiffres = if (trouves.distinctBy { it.cle.takeLast(2) }.size == trouves.size) 2 else 4
+            fun fin(c: ContactTel) = c.cle.takeLast(chiffres)
+            val fins = trouves.map { fin(it).chunked(2).joinToString(" ") }
+            return Comprehension(Precision("Tu as ${trouves.size} contacts ${trouves.first().nom}. Celui qui finit par ${fins.dropLast(1).joinToString(", ")} ou ${fins.last()} ?") { dit ->
+                val r = Phrase.normer(dit)
+                val rang = RANGS.indexOfFirst { Regex("\\b(?:$it)\\b").containsMatchIn(r) }
+                val choisi = if (rang >= 0) trouves.getOrNull(rang) else {
+                    val dits = TextNormalizer.wordsToDigits(r)
+                    trouves.filter { dits.replace(" ", "").endsWith(fin(it)) || (chiffres == 2 && dits.split(' ').last().toIntOrNull() == fin(it).toInt()) }.singleOrNull()
+                }
+                choisi?.let(suite)
+            })
         }
 
         private fun message(p: Phrase): Comprehension? {
@@ -466,7 +492,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 if (whatsapp) Commande(
                     "WhatsApp à ${contact.nom}",
                     listOf(ActionSpec(type = ActionType.OPEN_WHATSAPP_CHAT, params = mapOf(CallNumberAction.PARAM_NUMBER to contact.numero, OpenWhatsAppChatAction.PARAM_MESSAGE to message), critical = true)),
-                    "Message prêt pour ${contact.nom}, tu n'as plus qu'à l'envoyer.", siDoute = "J'écris à ${contact.nom} sur WhatsApp ?"
+                    "Message prêt pour ${contact.nom}, tu n'as plus qu'à l'envoyer.", confirmation = Question("J'écris à ${contact.nom} sur WhatsApp : « $message » ?", contact.lisible)
                 ) else Commande(
                     "SMS à ${contact.nom}",
                     listOf(
@@ -476,7 +502,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                             critical = true
                         )
                     ),
-                    "Envoyé à ${contact.nom}.", toujours = "J'envoie à ${contact.nom} : « $message » ?"
+                    "Envoyé à ${contact.nom}.", confirmation = Question("J'envoie à ${contact.nom} : « $message » ?", contact.lisible)
                 )
             )
         }
@@ -574,6 +600,9 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val REVEIL = Regex("(?:reveill(?:e|er|es)(?: moi)?|(?:$METTRE|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|activ(?:e|er)|ajout(?:e|er)|fai(?:s|re)|lanc(?:e|er))(?: moi)? (?:un |le |mon |une |l )(?:reveil|alarme)|(?:reveil|alarme))(?: (.+))?")
 
         val APPEL = Regex("(?:r?appel(?:le|les|er|ez)?|telephon(?:e|er|es) a|(?:pass(?:e|er)|donne(?:r)?) (?:un )?(?:petit )?(?:coup de (?:fil|telephone|tel)|appel) a|contact(?:e|er|es)|join(?:s|dre|dres)|compos(?:e|er)|(?:lanc(?:e|er)|fai(?:s|re)) un appel (?:a|avec|vers)) (.+)")
+        const val HAUT_PARLEUR = "(?:en mode |en |sur |avec |et mets |et met |et active )?(?:le |un )?hauts? parleurs?"
+        /** « le premier », « la deuxième »… dans l'ordre où Talos les a cités. */
+        val RANGS = listOf("premier|premiere", "deuxieme|second|seconde", "troisieme", "quatrieme")
         val COURTS = setOf("15", "17", "18", "112", "114", "115", "119", "3114", "3919")
         val URGENCES = mapOf(setOf("pompiers", "pompier") to "18", setOf("samu") to "15", setOf("police", "gendarmes", "gendarmerie") to "17", setOf("urgences", "secours") to "112")
 

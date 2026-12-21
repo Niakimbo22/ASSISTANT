@@ -33,6 +33,15 @@ class ActionsMoteurTest {
     }
 
     @Test
+    fun `un appel peut partir en haut-parleur`() = runTest {
+        shadowOf(app).grantPermissions(android.Manifest.permission.CALL_PHONE)
+        CallNumberAction().execute(ctx, mapOf("number" to "0611111111", "speaker" to "on"))
+        assertTrue(shadowOf(app).nextStartedActivity.getBooleanExtra(android.telecom.TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, false))
+        CallNumberAction().execute(ctx, mapOf("number" to "0611111111"))
+        assertTrue(!shadowOf(app).nextStartedActivity.hasExtra(android.telecom.TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE))
+    }
+
+    @Test
     fun `le volume monte et descend d un cran au moins, sans sortir des bornes`() = runTest {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, 5, 0)

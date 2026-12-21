@@ -3,7 +3,10 @@ package com.nico.assistant.ia
 import android.content.Context
 import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionRegistry
+import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.Backend
+import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.SendSmsAction
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
@@ -12,6 +15,10 @@ import com.nico.assistant.ia.gemini.CerveauGemini
 import com.nico.assistant.ia.local.CerveauLocal
 import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.shizuku.ShizukuManager
+import com.nico.assistant.core.moteur.Arbitrage
+import com.nico.assistant.core.moteur.ContactTel
+import com.nico.assistant.core.moteur.Question
+import com.nico.assistant.util.ContactResolver
 
 /** Branchement de l'agent sur le vrai téléphone : réglages, catalogue d'actions, executor. */
 class EnvironnementAndroid(
@@ -79,6 +86,34 @@ class EnvironnementAndroid(
         Backend.INTENT, Backend.INTERNAL -> true
         Backend.SHIZUKU -> ShizukuManager.shared().isReady()
         Backend.ACCESSIBILITY -> MusicAccessibilityService.isEnabled(app)
+    }
+
+    override suspend fun verifier(appel: AppelOutil, outil: OutilIa?): Verification? {
+        fun arg(cle: String) = appel.arguments[cle]?.toString()?.trim().orEmpty()
+        if (appel.nom == CatalogueOutils.RACCOURCI) {
+            val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
+            val engagement = Arbitrage.engagement(raccourci, repository::getById) ?: return null
+            return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
+        }
+        val type = CatalogueOutils.typeDe(appel.nom)?.takeIf { it in Arbitrage.ENGAGENT } ?: return null
+        val numero = arg(CallNumberAction.PARAM_NUMBER)
+        val contact = if (numero.isNotEmpty()) null else {
+            val nom = arg(CallNumberAction.PARAM_CONTACT)
+            // Un numéro dicté à la place du nom.
+            if (nom.any { it.isDigit() } && nom.none { it.isLetter() }) ContactTel("le $nom", nom)
+            else ContactResolver.find(app, nom).singleOrNull() ?: return null
+        }
+        val qui = contact?.nom ?: "le $numero"
+        val message = arg(SendSmsAction.PARAM_MESSAGE)
+        val question = when (type) {
+            ActionType.CALL_NUMBER -> "J'appelle $qui${if (arg(CallNumberAction.PARAM_SPEAKER) == "on") " en haut-parleur" else ""} ?"
+            ActionType.SEND_SMS -> "J'envoie à $qui : « $message » ?"
+            else -> "J'écris à $qui sur WhatsApp${if (message.isEmpty()) "" else " : « $message »"} ?"
+        }
+        // Le numéro vérifié est celui qui servira, sans nouvelle recherche.
+        val arguments = appel.arguments + (CallNumberAction.PARAM_NUMBER to (contact?.numero ?: numero)) +
+            if (type == ActionType.SEND_SMS) mapOf(SendSmsAction.PARAM_DIRECT to "on") else emptyMap()
+        return Verification(Question(question, contact?.lisible), appel.copy(arguments = arguments))
     }
 
     override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {

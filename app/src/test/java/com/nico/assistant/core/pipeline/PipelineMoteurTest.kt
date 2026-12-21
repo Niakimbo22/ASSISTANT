@@ -56,7 +56,7 @@ class PipelineMoteurTest {
     private val dit = mutableListOf<String>()
     private val fait = mutableListOf<Pair<ActionType, Map<String, String>>>()
     private val demandeIa = mutableListOf<String>()
-    private var oui: Boolean? = null
+    private var oui: Boolean? = true
     private var resultat: (ActionType) -> ActionResult = { ActionResult.Success() }
 
     @Before
@@ -85,7 +85,7 @@ class PipelineMoteurTest {
         assertEquals(1, demandeIa.size)
         assertEquals(ActionType.CALL_NUMBER to mapOf("number" to "0611111111"), fait.single())
         assertEquals("Sur le téléphone", reponse(p).brain)
-        assertEquals("J'appelle Papa.", dit.last())
+        assertEquals(listOf("J'appelle Papa ?", "C'est parti."), dit.takeLast(2))
         // Pas de micro ouvert pendant l'appel.
         assertFalse(reponse(p).followUp)
     }
@@ -132,7 +132,7 @@ class PipelineMoteurTest {
     }
 
     @Test
-    fun `une voix inconnue doit confirmer, moteur comme raccourci`() = runTest {
+    fun `un appel attend toujours un oui, moteur comme raccourci`() = runTest {
         repository.save(
             Automation(name = "Urgence", phrases = listOf("code rouge"), actions = listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = mapOf("number" to "1"))))
         )
@@ -146,10 +146,12 @@ class PipelineMoteurTest {
             pipeline().handle(phrase, qui = CompletableDeferred(Locuteur.AUTRE))
             assertEquals(phrase, 1, fait.size)
         }
-        // Reconnu, rien n'est demandé.
-        dit.clear()
+        // Même quand la voix est reconnue.
+        fait.clear()
+        oui = false
         pipeline().handle("appelle papa", qui = CompletableDeferred(Locuteur.TOI))
-        assertEquals(listOf("J'appelle Papa."), dit)
+        assertTrue(fait.isEmpty())
+        assertTrue("Je lance « Urgence » pour 1 ?" in dit)
     }
 
     @Test

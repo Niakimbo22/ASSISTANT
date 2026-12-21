@@ -163,7 +163,7 @@ fun BoxScope.ListeningIsland(
                     )
                     is AssistantState.Answered -> Answer(current, onStop)
                     is AssistantState.Confirming -> {
-                        Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, onStop = onStop)
+                        Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, onStop = onStop)
                         Spacer(Modifier.height(12.dp))
                         Row {
                             Pill("Non", primary = false, onClick = { onConfirm(false) }, modifier = Modifier.weight(1f))

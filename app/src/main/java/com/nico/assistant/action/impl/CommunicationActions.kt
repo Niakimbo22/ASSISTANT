@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.telecom.TelecomManager
 import android.telephony.SmsManager
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionCategory
@@ -43,6 +44,13 @@ class CallNumberAction : Action {
             type = ParamType.TEXT,
             required = false,
             hint = "Prioritaire sur le contact"
+        ),
+        ParamSpec(
+            key = PARAM_SPEAKER,
+            label = "Haut-parleur",
+            type = ParamType.TOGGLE,
+            required = false,
+            default = SendSmsAction.TOGGLE_OFF
         )
     )
 
@@ -51,7 +59,9 @@ class CallNumberAction : Action {
 
         val uri = Uri.parse("tel:${Uri.encode(number)}")
         if (ctx.context.hasPermission(Manifest.permission.CALL_PHONE)) {
-            val call = ctx.launch(Intent(Intent.ACTION_CALL, uri))
+            val intent = Intent(Intent.ACTION_CALL, uri)
+            if (params[PARAM_SPEAKER]?.trim()?.lowercase() == "on") intent.putExtra(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, true)
+            val call = ctx.launch(intent)
             if (call is ActionResult.Success) return call
         }
         return ctx.launch(Intent(Intent.ACTION_DIAL, uri), "Composeur pré-rempli")
@@ -60,6 +70,7 @@ class CallNumberAction : Action {
     companion object {
         const val PARAM_CONTACT = "contact"
         const val PARAM_NUMBER = "number"
+        const val PARAM_SPEAKER = "speaker"
 
         internal fun resolveNumber(ctx: ExecutionContext, params: Map<String, String>): String? {
             params.required(PARAM_NUMBER)?.let { return it }
@@ -75,7 +86,7 @@ class CallNumberAction : Action {
             if (!ContactResolver.hasPermission(ctx.context)) return ActionResult.Failure("Accès aux contacts refusé")
             val homonymes = ContactResolver.find(ctx.context, contact)
             return ActionResult.Failure(
-                if (homonymes.size > 1) "Plusieurs contacts pour $contact : ${homonymes.take(4).joinToString(", ") { it.nom }}"
+                if (homonymes.size > 1) "Plusieurs contacts pour $contact : ${homonymes.take(4).joinToString(", ") { "${it.nom} (${it.lisible})" }}"
                 else "Contact introuvable : $contact"
             )
         }
