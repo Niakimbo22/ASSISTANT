@@ -271,6 +271,25 @@ class CapturesEcrans {
     }
 
     @Test
+    fun voixPhrase() = apprentissage("18-voix-phrase-sombre", Appearance.DARK, com.nico.assistant.ui.settings.EtapeVoix.Phrase(1), 0.5f)
+
+    @Test
+    fun voixAccueil() = apprentissage("19-voix-accueil-clair", Appearance.LIGHT, com.nico.assistant.ui.settings.EtapeVoix.Presentation, 0f)
+
+    @Test
+    fun voixARedire() = apprentissage(
+        "20-voix-a-redire-sombre", Appearance.DARK,
+        com.nico.assistant.ui.settings.EtapeVoix.Phrase(7, "Je n'ai rien entendu. Vas-y quand tu veux.", ecoute = false), 0f
+    )
+
+    private fun apprentissage(nom: String, appearance: Appearance, etape: com.nico.assistant.ui.settings.EtapeVoix, niveau: Float) =
+        capture(nom, appearance) {
+            com.nico.assistant.ui.settings.ContenuApprendreVoix(
+                etape, niveau, "Talos", com.nico.assistant.core.wake.ApprentissageVoix.phrases("Talos"), onCommencer = {}, onBack = {}
+            )
+        }
+
+    @Test
     fun icone() = capture("09-icone", Appearance.DARK) {
         androidx.compose.foundation.layout.Row(Modifier.padding(24.dp)) {
             for (taille in listOf(180, 96, 48)) {

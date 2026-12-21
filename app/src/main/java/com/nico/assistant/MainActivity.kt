@@ -51,6 +51,7 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.settings.ApprendreVoixScreen
 import com.nico.assistant.ui.settings.DefaultAssistant
 import com.nico.assistant.ui.settings.Permission
 import com.nico.assistant.ui.settings.SystemSettingsScreen
@@ -159,6 +160,8 @@ private enum class Screen(val depth: Int) {
     TALOS(2),
     LOGS(2),
     IA(2),
+    /** Séance où Talos apprend la voix de l'utilisateur. */
+    VOIX(3),
     /** Accueil de l'IA : montré une fois après la mise à jour, puis depuis Réglages. */
     ACCUEIL_IA(3)
 }
@@ -340,8 +343,11 @@ private fun AppRoot(
 
                 Screen.TALOS -> TalosSetupScreen(
                     onBack = { pop() },
-                    onRequestPermission = ::requestPermission
+                    onRequestPermission = ::requestPermission,
+                    onApprendreVoix = { push(Screen.VOIX) }
                 )
+
+                Screen.VOIX -> ApprendreVoixScreen(onBack = { pop() })
 
                 Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
 

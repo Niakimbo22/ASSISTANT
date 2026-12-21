@@ -63,8 +63,6 @@ class WakeEngine(private val context: Context) {
         stop()
         val prefs = Prefs(context)
         val word = WakeWord.from(prefs.wakeWord)
-        val threshold = thresholdFor(prefs.wakeSensitivity)
-
         val pipeline = try {
             WakePipeline.load(context, word)
         } catch (error: Exception) {
@@ -86,7 +84,7 @@ class WakeEngine(private val context: Context) {
         val worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ShortArray(WakePipeline.CHUNK)
-            var refractoryUntil = 0L
+            val decision = decision(context, word, prefs)
             try {
                 record.startRecording()
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -105,12 +103,11 @@ class WakeEngine(private val context: Context) {
                     }
                     if (!running) break
                     val score = pipeline.push(chunk)
-                    val now = System.currentTimeMillis()
-                    if (score >= threshold && now >= refractoryUntil) {
-                        // Une seule détection par mot prononcé.
-                        refractoryUntil = now + REFRACTORY_MS
+                    if (decision.trame(score, pipeline::fenetre)) {
                         Log.i(TAG, "Mot détecté (score ${"%.2f".format(score)})")
                         onWake()
+                    } else if (decision.refuse) {
+                        Log.i(TAG, "Mot entendu, mais pas avec la voix apprise")
                     }
                 }
             } catch (error: Exception) {
@@ -124,7 +121,7 @@ class WakeEngine(private val context: Context) {
         }, "talos-ecoute")
         thread = worker
         worker.start()
-        Log.i(TAG, "Détection active (${word.label}, seuil $threshold)")
+        Log.i(TAG, "Détection active (${word.label}, sensibilité ${prefs.wakeSensitivity})")
         return null
     }
 
@@ -158,7 +155,12 @@ class WakeEngine(private val context: Context) {
     companion object {
         private const val TAG = "NICO_WAKE"
         const val SAMPLE_RATE = 16_000
-        private const val REFRACTORY_MS = 2_000L
+
+        /** La règle de réveil avec les réglages du moment : mot, sensibilité, voix apprise. */
+        fun decision(context: Context, word: WakeWord, prefs: Prefs): DecisionReveil = DecisionReveil(
+            seuil = thresholdFor(prefs.wakeSensitivity),
+            signature = if (prefs.wakeMyVoice) VoixApprise.charger(context, word) else null
+        )
 
         /** Sensibilité (0,1 strict → 0,95 laxiste) → seuil de score du modèle. */
         fun thresholdFor(sensitivity: Float): Float =
@@ -230,8 +232,7 @@ class WakePipeline private constructor(
         while (features.size > FEATURE_WINDOW) features.removeFirst()
 
         // 3. Score sur les 16 derniers embeddings.
-        val stacked = FloatArray(FEATURE_WINDOW * EMBEDDING_SIZE)
-        features.forEachIndexed { i, f -> System.arraycopy(f, 0, stacked, i * EMBEDDING_SIZE, EMBEDDING_SIZE) }
+        val stacked = fenetre()
         return OnnxTensor.createTensor(
             env, FloatBuffer.wrap(stacked), longArrayOf(1, FEATURE_WINDOW.toLong(), EMBEDDING_SIZE.toLong())
         ).use { input ->
@@ -239,6 +240,11 @@ class WakePipeline private constructor(
                 (out[0] as OnnxTensor).floatBuffer.get()
             }
         }
+    }
+
+    /** Les 16 derniers embeddings à la suite, tels que les voit le modèle du mot. */
+    fun fenetre(): FloatArray = FloatArray(FEATURE_WINDOW * EMBEDDING_SIZE).also { stacked ->
+        features.forEachIndexed { i, f -> System.arraycopy(f, 0, stacked, i * EMBEDDING_SIZE, EMBEDDING_SIZE) }
     }
 
     override fun close() {

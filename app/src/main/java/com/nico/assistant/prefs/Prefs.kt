@@ -52,6 +52,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_WAKE_SENSITIVITY, 0.6f)
         set(value) = sp.edit().putFloat(KEY_WAKE_SENSITIVITY, value.coerceIn(0.1f, 0.95f)).apply()
 
+    /** Ne réagir qu'à la voix apprise, quand il y en a une. */
+    var wakeMyVoice: Boolean
+        get() = sp.getBoolean(KEY_WAKE_MY_VOICE, true)
+        set(value) = sp.edit().putBoolean(KEY_WAKE_MY_VOICE, value).apply()
+
     /** Petit son quand Talos se réveille. */
     var wakeChime: Boolean
         get() = sp.getBoolean(KEY_WAKE_CHIME, true)
@@ -82,6 +87,7 @@ class Prefs(context: Context) {
         private const val KEY_WAKE_ENABLED = "wake_enabled"
         private const val KEY_WAKE_WORD = "wake_word_modele"
         private const val KEY_WAKE_SENSITIVITY = "wake_sensitivity"
+        private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
         private const val KEY_WAKE_CHIME = "wake_chime"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
         private const val KEY_APPEARANCE = "appearance"

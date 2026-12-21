@@ -79,12 +79,13 @@ class EcouteInterruption(private val context: Context) {
 
     private fun guetterMot(micro: AudioRecord, actif: () -> Boolean): Boolean {
         val prefs = Prefs(context)
-        val seuil = WakeEngine.thresholdFor(prefs.wakeSensitivity)
-        return WakePipeline.load(context, WakeWord.from(prefs.wakeWord)).use { mot ->
+        val choisi = WakeWord.from(prefs.wakeWord)
+        val decision = WakeEngine.decision(context, choisi, prefs)
+        return WakePipeline.load(context, choisi).use { mot ->
             val bloc = ShortArray(WakePipeline.CHUNK)
             while (actif()) {
                 if (!lire(micro, bloc, actif)) return false
-                if (mot.push(bloc) >= seuil) {
+                if (decision.trame(mot.push(bloc), mot::fenetre)) {
                     Log.i(TAG, "Coupé par son nom")
                     return true
                 }
