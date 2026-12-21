@@ -65,6 +65,7 @@ fun SystemSettingsScreen(
     onOpenLogs: () -> Unit,
     onOpenIa: () -> Unit,
     onOpenPropositions: () -> Unit,
+    onVoirNouveautes: () -> Unit,
     onRejouerAccueil: () -> Unit,
     onRequestPermission: (Permission) -> Unit
 ) {
@@ -292,6 +293,14 @@ fun SystemSettingsScreen(
                         title = "Version",
                         icon = { IosIconTile(Symbols.SystemUpdate, colors.gray) },
                         value = versionName
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Quoi de neuf",
+                        icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.pink) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = onVoirNouveautes
                     )
                 }
                 row {
