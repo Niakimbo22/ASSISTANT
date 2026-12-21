@@ -2,20 +2,34 @@ package com.nico.assistant.core.stt
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.core.voix.Locuteur
+import com.nico.assistant.core.voix.MicroPartage
+import com.nico.assistant.core.voix.MoteurPartage
+import com.nico.assistant.core.voix.PartageMicro
+import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.prefs.Prefs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Ce que la reconnaissance vocale rapporte, au fil de l'écoute. */
 sealed interface SpeechEvent {
@@ -27,7 +41,12 @@ sealed interface SpeechEvent {
      * @param alternatives les hypothèses suivantes du STT. Les passer au moteur de matching
      * est ce qui règle l'essentiel du problème des noms propres mal reconnus.
      */
-    data class Final(val best: String, val alternatives: List<String>) : SpeechEvent
+    data class Final(
+        val best: String,
+        val alternatives: List<String>,
+        /** Qui a parlé, en cours de calcul ; `null` si la reconnaissance de personne est coupée. */
+        val qui: Deferred<Locuteur?>? = null
+    ) : SpeechEvent
     data class Failed(val code: Int, val message: String) : SpeechEvent {
         /** Personne n'a parlé (et non une panne). */
         val rienEntendu: Boolean
@@ -55,8 +74,9 @@ class SpeechManager(context: Context) {
      *
      * @param silenceMs au bout de ce silence, on conclut sans attendre la marge du moteur vocal ;
      * `null` : on le laisse décider.
+     * @param avant début de phrase déjà capté pendant que Talos parlait
      */
-    fun listen(preferOffline: Boolean = true, silenceMs: Long? = reactivite().silenceMs): Flow<SpeechEvent> = callbackFlow {
+    fun listen(preferOffline: Boolean = true, silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = callbackFlow {
         if (!isAvailable) {
             trySend(SpeechEvent.Failed(-1, "Reconnaissance vocale indisponible"))
             close()
@@ -64,13 +84,34 @@ class SpeechManager(context: Context) {
         }
 
         val fin = FinDeParole(silenceMs ?: Long.MAX_VALUE / 4)
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+        val prefs = Prefs(appContext)
+        val partage = PartageMicro.de(prefs.partageMicro).takeIf { QuiParle.estActif(appContext) } ?: PartageMicro.NON
+        // Pour savoir qui parle, Talos tient le micro et passe le son au moteur vocal.
+        val micro = if (partage.possible) MicroPartage(avant) { niveau ->
+            fin.niveau(niveau, Chrono.maintenant())
+            trySend(SpeechEvent.Level(niveau))
+        } else null
+        val son = try {
+            micro?.let { m -> withContext(Dispatchers.Default) { m.ouvrir() } }
+        } catch (e: CancellationException) {
+            // Annulé pendant l'ouverture : le micro ne doit pas rester pris.
+            micro?.liberer()
+            throw e
+        }
+        val recognizer = MoteurPartage.creer(appContext, partage)
         var arrete = false
-        fun conclure(texte: String) {
+        var qui: Deferred<Locuteur?>? = null
+        // Lancé dès la fin de la phrase, en parallèle de la transcription : aucune attente en plus.
+        fun reconnaitre() {
+            if (qui == null && son != null) micro?.audio()?.let { audio -> qui = calculs.async { QuiParle.identifier(appContext, audio) } }
+        }
+        fun rendre(texte: String, autres: List<String>) {
             Chrono.phraseReconnue(fin.finEstimee)
-            trySend(SpeechEvent.Final(texte, emptyList()))
+            reconnaitre()
+            trySend(SpeechEvent.Final(texte, autres, qui))
             close()
         }
+        fun conclure(texte: String) = rendre(texte, emptyList())
         recognizer.setRecognitionListener(object : RecognitionListener {
 
             override fun onReadyForSpeech(params: Bundle?) {
@@ -78,6 +119,7 @@ class SpeechManager(context: Context) {
             }
 
             override fun onRmsChanged(rmsdB: Float) {
+                if (son != null) return
                 fin.niveau(rmsdB, Chrono.maintenant())
                 trySend(SpeechEvent.Level(rmsdB))
             }
@@ -94,12 +136,11 @@ class SpeechManager(context: Context) {
                 val all = hypotheses(results)
                 if (all.isEmpty()) {
                     trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_NO_MATCH, "Rien entendu"))
+                    close()
                 } else {
                     Log.i(TAG, "Entendu : ${all.joinToString(" | ")}")
-                    Chrono.phraseReconnue(fin.finEstimee)
-                    trySend(SpeechEvent.Final(all.first(), all.drop(1)))
+                    rendre(all.first(), all.drop(1))
                 }
-                close()
             }
 
             override fun onError(error: Int) {
@@ -108,6 +149,11 @@ class SpeechManager(context: Context) {
                 if (arrete && fin.dernierTexte.isNotBlank()) {
                     conclure(fin.dernierTexte)
                     return
+                }
+                if (son != null && (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_CLIENT)) {
+                    // Le moteur a changé d'avis (mise à jour) : on lui rend le micro pour la suite.
+                    Log.w(TAG, "Son partagé refusé ($error)")
+                    prefs.partageMicro = PartageMicro.NON.name
                 }
                 trySend(SpeechEvent.Failed(error, errorMessage(error)))
                 close()
@@ -119,20 +165,36 @@ class SpeechManager(context: Context) {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        recognizer.startListening(buildIntent(preferOffline))
+        val demande = buildIntent(preferOffline)
+        if (son != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MoteurPartage.brancher(demande, son)
+        recognizer.startListening(demande)
+        if (son != null) {
+            launch { QuiParle.prechauffer(appContext) }
+            // Avec notre son, le moteur ne se lasse pas toujours tout seul.
+            launch {
+                delay(ATTENTE_MS)
+                if (fin.dernierTexte.isBlank()) {
+                    trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, errorMessage(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)))
+                    close()
+                }
+            }
+        }
 
-        val guetteur = if (silenceMs == null) null else launch {
+        if (silenceMs != null) launch {
             while (!fin.estFinie(Chrono.maintenant())) delay(50)
             // Le résultat complet (avec ses variantes) arrive d'habitude dans la foulée.
             arrete = true
+            reconnaitre()
+            micro?.fermer()
             recognizer.stopListening()
             delay(RESULTAT_MS)
             conclure(fin.dernierTexte)
         }
 
         awaitClose {
-            // Sans ça, le flux attendrait ce guetteur pour se terminer.
-            guetteur?.cancel()
+            // Sans ça, le flux attendrait ces guetteurs pour se terminer.
+            coroutineContext.cancelChildren()
+            micro?.liberer()
             runCatching {
                 recognizer.stopListening()
                 recognizer.destroy()
@@ -142,7 +204,7 @@ class SpeechManager(context: Context) {
 
     private fun reactivite() = Reactivite.de(ReglagesIa(appContext).reactivite)
 
-    private fun buildIntent(preferOffline: Boolean): Intent =
+    internal fun buildIntent(preferOffline: Boolean = true): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGE)
@@ -179,6 +241,10 @@ class SpeechManager(context: Context) {
 
         /** Délai laissé au moteur pour rendre son résultat une fois arrêté ; ensuite, on garde le texte partiel. */
         const val RESULTAT_MS = 500L
+        const val ATTENTE_MS = 9_000L
+
+        /** Le calcul de la voix finit même une fois l'écoute refermée. */
+        val calculs = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** Essentiel : le matching teste les 5 hypothèses, pas seulement la première. */
         const val MAX_RESULTS = 5

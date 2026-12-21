@@ -7,6 +7,10 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import com.nico.assistant.core.interruption.DetecteurInterruption
 import com.nico.assistant.core.interruption.DetecteurVoix
+import com.nico.assistant.core.stt.SpeechManager
+import com.nico.assistant.core.voix.MoteurPartage
+import com.nico.assistant.core.voix.QuiParle
+import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -42,6 +46,9 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
     private val negatifs = mutableListOf<FloatArray>()
     private val hasard = Random(7)
 
+    /** Les phrases longues, pour apprendre qui parle : texte attendu et son. */
+    private val longues = mutableListOf<Pair<String, ShortArray>>()
+
     /**
      * Écoute une phrase jusqu'au silence, puis en tire les exemples.
      * @param surNiveau volume du micro (0..1), pour animer l'écran
@@ -54,7 +61,9 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
         } ?: return@withContext EssaiVoix.MicroIndisponible
         ensureActive()
         if (audio.isEmpty()) return@withContext EssaiVoix.RienEntendu
-        analyser(audio, phrase.avecMot)
+        analyser(audio, phrase.avecMot).also {
+            if (it == EssaiVoix.Compris && phrase.texte.length > 30) longues += phrase.texte to audio
+        }
     }
 
     private fun analyser(audio: ShortArray, avecMot: Boolean): EssaiVoix {
@@ -106,6 +115,18 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
         ensureActive()
         VoixApprise.enregistrer(context, mot, signature)
         true
+    }
+
+    /**
+     * Apprend à reconnaître la personne, sur ses phrases longues, puis vérifie que le moteur
+     * vocal accepte le son de Talos : sans ça, impossible de savoir qui parle.
+     */
+    suspend fun reconnaitreLaPersonne(): Boolean {
+        if (!QuiParle.apprendre(context, longues.map { it.second })) return false
+        val (texte, audio) = longues.maxBy { it.second.size }
+        val partage = MoteurPartage.tester(context, audio, texte) { SpeechManager(context).buildIntent() }
+        Prefs(context).partageMicro = partage.name
+        return partage.possible
     }
 
     /** @return l'audio de la phrase, vide si personne n'a parlé, `null` si le micro est refusé */

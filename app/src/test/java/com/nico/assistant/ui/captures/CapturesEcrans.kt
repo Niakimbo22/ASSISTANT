@@ -271,6 +271,20 @@ class CapturesEcrans {
     }
 
     @Test
+    fun reglagesTalosVoixApprise() {
+        java.io.File(app.noBackupFilesDir, "voix").mkdirs()
+        listOf("moi.bin", "HEY_JARVIS.bin").forEach { java.io.File(app.noBackupFilesDir, "voix/$it").writeText("x") }
+        com.nico.assistant.prefs.Prefs(app).partageMicro = "MOTEUR"
+        capture("21-talos-voix-apprise", Appearance.DARK) { TalosSetupScreen(onBack = {}, onRequestPermission = {}) }
+    }
+
+    @Test
+    fun voixFin() = apprentissage(
+        "22-voix-fin-clair", Appearance.LIGHT,
+        com.nico.assistant.ui.settings.EtapeVoix.Fin(true, com.nico.assistant.ui.settings.MESSAGE_CONNU), 0f
+    )
+
+    @Test
     fun voixPhrase() = apprentissage("18-voix-phrase-sombre", Appearance.DARK, com.nico.assistant.ui.settings.EtapeVoix.Phrase(1), 0.5f)
 
     @Test
