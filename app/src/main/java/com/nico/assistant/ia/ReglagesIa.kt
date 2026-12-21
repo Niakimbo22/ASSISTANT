@@ -18,13 +18,20 @@ enum class ModeGemini(val titre: String, val detail: String, val preferes: List<
     RAPIDE(
         "Rapide",
         "Répond en une seconde, parfait à la voix",
-        listOf("gemini-3.1-flash-lite", "gemini-2.5-flash-lite", "gemini-flash-lite-latest")
+        listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
     ),
     MALIN(
         "Malin",
         "Réfléchit plus, un peu plus lent",
-        listOf("gemini-3.5-flash", "gemini-3-flash-preview", "gemini-2.5-flash", "gemini-flash-latest")
-    )
+        listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-flash")
+    );
+
+    /** Tous les modèles à essayer : ceux du mode, puis ceux de l'autre, en alternant pour en changer vraiment. */
+    val ordre: List<String>
+        get() {
+            val autres = entries.first { it != this }.preferes
+            return (preferes.take(3) + autres.take(2) + preferes.drop(3) + autres.drop(2)).distinct()
+        }
 }
 
 enum class Ton(val titre: String, val exemple: String) {

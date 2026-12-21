@@ -185,7 +185,7 @@ class FormatGeminiTest {
     @Test
     fun `meilleurModele respecte l ordre du mode`() {
         val dispo = setOf("gemini-2.5-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash")
-        assertEquals("gemini-2.5-flash-lite", FormatGemini.meilleurModele(dispo, ModeGemini.RAPIDE))
+        assertEquals("gemini-flash-lite-latest", FormatGemini.meilleurModele(dispo, ModeGemini.RAPIDE))
         assertEquals("gemini-2.5-flash", FormatGemini.meilleurModele(dispo, ModeGemini.MALIN))
     }
 

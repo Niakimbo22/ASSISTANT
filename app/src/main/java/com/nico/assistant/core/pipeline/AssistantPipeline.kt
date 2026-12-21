@@ -351,7 +351,7 @@ class AssistantPipeline(
             throw e
         } catch (e: ErreurCerveau) {
             Log.w(TAG, "IA indisponible : ${e.message}")
-            journalMiss(heard, 0f, "IA : ${e.message}")
+            journalMiss(heard, 0f, "IA : ${e.message}${e.cause?.message?.takeIf { it.startsWith("code ") }?.let { " ($it)" }.orEmpty()}")
             speaker.speak(e.message ?: "Je n'arrive pas à réfléchir")
             _state.value = AssistantState.Failed(e.message ?: "L'IA ne répond pas")
         }

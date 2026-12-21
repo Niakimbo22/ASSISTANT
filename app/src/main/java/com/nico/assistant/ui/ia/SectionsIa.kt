@@ -128,11 +128,13 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
         etat = EtatCle.Verification
         scope.launch {
             etat = try {
-                val modele = CerveauGemini.choisirModele(saisie, mode)
+                val modele = CerveauGemini.essayer(saisie, mode)
                 reglages.modeleGemini = modele
                 EtatCle.Ok(modele)
             } catch (e: ErreurCerveau) {
-                EtatCle.Refusee(e.message ?: "Clé refusée")
+                // Quota ou surcharge : la clé est bonne, c'est Google qui ne suit pas.
+                val bonne = e.type == ErreurCerveau.Type.QUOTA || (e.type == ErreurCerveau.Type.RESEAU && e.cause !is java.io.IOException)
+                EtatCle.Refusee(if (bonne) "Clé valide, mais : ${e.message}" else e.message ?: "Clé refusée")
             }
             onValide(etat is EtatCle.Ok)
         }
@@ -183,7 +185,7 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
             val (titre, couleur) = when (val e = etat) {
                 EtatCle.Inconnu -> (if (cle.isBlank()) "Pas encore de clé" else "Clé à vérifier") to colors.secondaryLabel
                 EtatCle.Verification -> "Vérification…" to colors.secondaryLabel
-                is EtatCle.Ok -> "Clé valide · ${e.modele}" to colors.green
+                is EtatCle.Ok -> "Gemini répond · ${e.modele}" to colors.green
                 is EtatCle.Refusee -> e.message to colors.red
             }
             IosRow(

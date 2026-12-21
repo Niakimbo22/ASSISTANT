@@ -119,10 +119,23 @@ interface TransportHttp {
 class CerveauGemini(
     private val cle: String,
     private val modele: String,
-    private val http: TransportHttp = TransportHttp.DEFAUT
+    private val http: TransportHttp = TransportHttp.DEFAUT,
+    /** Modèles à essayer, dans l'ordre, quand [modele] est surchargé, épuisé ou retiré. */
+    private val secours: List<String> = emptyList(),
+    private val horloge: () -> Long = System::currentTimeMillis
 ) : Cerveau {
 
     override val nom = "Gemini"
+
+    /** Le modèle qui a répondu en dernier. */
+    var dernierModele: String = modele
+        private set
+
+    /** Les modèles utilisables maintenant ; s'ils sont tous en panne, on les retente tous. */
+    private fun candidats(): List<String> {
+        val tous = (listOf(modele) + secours).distinct()
+        return tous.filter { (EN_PANNE[it] ?: 0L) <= horloge() }.ifEmpty { tous }.take(MAX_ESSAIS)
+    }
 
     override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau =
         SessionGemini(systeme, outils)
@@ -164,28 +177,40 @@ class CerveauGemini(
             return tour(surTexte)
         }
 
+        /** Un modèle en panne passe la main au suivant : l'historique, lui, ne bouge pas. */
         private suspend fun tour(surTexte: (String) -> Unit): Reponse {
-            val flux = FluxGemini()
-            var reponse = demander(flux, surTexte)
-            if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && modele !in SANS_REFLEXION) {
-                // Ce modèle n'accepte pas notre réglage de réflexion : on s'en passe désormais.
-                SANS_REFLEXION += modele
-                reponse = demander(flux, surTexte)
+            var premiere: ErreurCerveau? = null
+            for (candidat in candidats()) {
+                val flux = FluxGemini()
+                var reponse = demander(candidat, flux, surTexte)
+                if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && candidat !in SANS_REFLEXION) {
+                    // Ce modèle n'accepte pas notre réglage de réflexion : on s'en passe désormais.
+                    SANS_REFLEXION += candidat
+                    reponse = demander(candidat, flux, surTexte)
+                }
+                val erreur = if (reponse.code !in 200..299) FormatGemini.erreur(reponse.code, reponse.corps, candidat) else flux.erreur
+                if (erreur == null) {
+                    dernierModele = candidat
+                    val (contenu, lu) = flux.conclure()
+                    contenu?.let { contenus += it }
+                    return lu
+                }
+                if (premiere == null) premiere = erreur
+                val pause = when (erreur.type) {
+                    ErreurCerveau.Type.RESEAU -> PAUSE_SURCHARGE_MS
+                    ErreurCerveau.Type.QUOTA -> PAUSE_QUOTA_MS
+                    ErreurCerveau.Type.MODELE -> PAUSE_RETIRE_MS
+                    else -> null
+                }
+                if (pause != null) EN_PANNE[candidat] = horloge() + pause
+                // Clé refusée : pareil partout. Phrase déjà entamée : on ne la redit pas.
+                if (pause == null || flux.texte.isNotBlank()) break
             }
-            if (reponse.code !in 200..299) {
-                annulerTour()
-                throw FormatGemini.erreur(reponse.code, reponse.corps)
-            }
-            flux.erreur?.let {
-                annulerTour()
-                throw it
-            }
-            val (contenu, lu) = flux.conclure()
-            contenu?.let { contenus += it }
-            return lu
+            annulerTour()
+            throw premiere ?: ErreurCerveau("Gemini n'a pas répondu", ErreurCerveau.Type.AUTRE)
         }
 
-        private suspend fun demander(flux: FluxGemini, surTexte: (String) -> Unit): ReponseHttp {
+        private suspend fun demander(modele: String, flux: FluxGemini, surTexte: (String) -> Unit): ReponseHttp {
             val reflexion = if (modele in SANS_REFLEXION) null else FormatGemini.reflexion(modele)
             val requete = FormatGemini.requete(systeme, contenus, outils, reflexion)
             return try {
@@ -221,6 +246,25 @@ class CerveauGemini(
 
         @Volatile
         private var derniereChauffe = 0L
+
+        private const val MAX_ESSAIS = 5
+        private const val PAUSE_SURCHARGE_MS = 60_000L
+        private const val PAUSE_QUOTA_MS = 5 * 60_000L
+        private const val PAUSE_RETIRE_MS = 24 * 3_600_000L
+
+        /** Modèles en panne, et jusqu'à quand les éviter. */
+        private val EN_PANNE = ConcurrentHashMap<String, Long>()
+
+        /**
+         * Vérifie pour de vrai : la clé peut être bonne et aucun modèle ne répondre.
+         * @return le modèle qui a répondu
+         */
+        suspend fun essayer(cle: String, mode: ModeGemini, http: TransportHttp = TransportHttp.DEFAUT): String {
+            val choisi = choisirModele(cle, mode, http)
+            val cerveau = CerveauGemini(cle.trim(), choisi, http, mode.ordre)
+            cerveau.ouvrir("Réponds en un mot.", emptyList()).envoyer("Dis bonjour.")
+            return cerveau.dernierModele
+        }
 
         /** Modèles qui refusent `thinkingConfig`, appris en route. */
         private val SANS_REFLEXION: MutableSet<String> = ConcurrentHashMap.newKeySet()
@@ -425,17 +469,19 @@ object FormatGemini {
         return contenu to Reponse(texte, appels)
     }
 
-    fun erreur(code: Int, corps: String): ErreurCerveau {
+    /** @param modele noté dans la cause, pour le journal */
+    fun erreur(code: Int, corps: String, modele: String = ""): ErreurCerveau {
+        val cause = Exception("code $code${if (modele.isEmpty()) "" else ", $modele"}")
         val message = runCatching {
             json.parseToJsonElement(corps).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
         }.getOrNull().orEmpty()
         return when {
-            code == 429 -> ErreurCerveau("Quota gratuit de Gemini atteint pour le moment", ErreurCerveau.Type.QUOTA)
+            code == 429 -> ErreurCerveau("Quota gratuit de Gemini atteint pour le moment", ErreurCerveau.Type.QUOTA, cause)
             code == 401 || code == 403 || (code == 400 && "API key" in message) ->
-                ErreurCerveau("Clé Gemini refusée", ErreurCerveau.Type.CLE)
-            code == 404 -> ErreurCerveau("Modèle Gemini introuvable", ErreurCerveau.Type.MODELE)
-            code >= 500 -> ErreurCerveau("Gemini est indisponible pour l'instant", ErreurCerveau.Type.RESEAU)
-            else -> ErreurCerveau(message.ifBlank { "Erreur Gemini ($code)" }, ErreurCerveau.Type.AUTRE)
+                ErreurCerveau("Clé Gemini refusée", ErreurCerveau.Type.CLE, cause)
+            code == 404 -> ErreurCerveau("Modèle Gemini introuvable", ErreurCerveau.Type.MODELE, cause)
+            code >= 500 -> ErreurCerveau("Les serveurs de Gemini sont surchargés, réessaie dans une minute", ErreurCerveau.Type.RESEAU, cause)
+            else -> ErreurCerveau(message.ifBlank { "Erreur Gemini ($code)" }, ErreurCerveau.Type.AUTRE, cause)
         }
     }
 
@@ -451,8 +497,7 @@ object FormatGemini {
     }
 
     fun meilleurModele(disponibles: Set<String>, mode: ModeGemini): String? {
-        val ordre = mode.preferes + ModeGemini.entries.filter { it != mode }.flatMap { it.preferes }
-        return ordre.firstOrNull { it in disponibles }
+        return mode.ordre.firstOrNull { it in disponibles }
     }
 
     private fun enKotlin(e: JsonElement): Any? = when (e) {

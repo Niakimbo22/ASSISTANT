@@ -68,6 +68,45 @@ class SessionGeminiTest {
         assertEquals("true", fr["response"]!!.jsonObject["ok"]!!.jsonPrimitive.content)
     }
 
+    private fun modeles(http: FauxTransport) = http.urls.map { it.substringAfter("models/").substringBefore(":") }
+
+    @Test
+    fun `un modele surcharge, epuise ou retire passe la main au suivant`() = runTest {
+        for (code in listOf(503, 500, 429, 404)) {
+            val http = FauxTransport(mutableListOf(ReponseHttp(code, "{}"), texte("Salut"), texte("Encore")))
+            val cerveau = CerveauGemini("CLE", "a$code", http, secours = listOf("a$code", "b$code"))
+            val session = cerveau.ouvrir("s", emptyList())
+            assertEquals("Salut", session.envoyer("coucou").texte)
+            assertEquals("b$code", cerveau.dernierModele)
+            // Le modèle en panne est évité ensuite, et la question n'est pas en double.
+            session.envoyer("suite")
+            assertEquals(listOf("a$code", "b$code", "b$code"), modeles(http))
+            assertEquals(listOf("user", "model", "user"), roles(http.corps.last()))
+        }
+    }
+
+    @Test
+    fun `apres la panne, le modele prefere revient`() = runTest {
+        var t = 0L
+        val http = FauxTransport(mutableListOf(ReponseHttp(503, "{}"), texte("un"), texte("deux")))
+        val session = CerveauGemini("CLE", "retour-a", http, listOf("retour-b"), horloge = { t }).ouvrir("s", emptyList())
+        session.envoyer("un")
+        t = 61_000
+        session.envoyer("deux")
+        assertEquals(listOf("retour-a", "retour-b", "retour-a"), modeles(http))
+    }
+
+    @Test
+    fun `une cle refusee n essaie pas les autres modeles, et tout en panne se dit`() = runTest {
+        val http = FauxTransport(mutableListOf(ReponseHttp(403, "{}")))
+        val refus = runCatching { CerveauGemini("CLE", "c1", http, listOf("c2")).ouvrir("s", emptyList()).envoyer("x") }.exceptionOrNull() as ErreurCerveau
+        assertEquals(ErreurCerveau.Type.CLE, refus.type)
+        val http2 = FauxTransport(mutableListOf(ReponseHttp(503, "{}"), ReponseHttp(503, "{}")))
+        val panne = runCatching { CerveauGemini("CLE", "d1", http2, listOf("d2")).ouvrir("s", emptyList()).envoyer("x") }.exceptionOrNull() as ErreurCerveau
+        assertTrue(panne.repliPossible)
+        assertEquals("code 503, d1", panne.cause?.message)
+    }
+
     @Test
     fun `la cle et l url sont envoyees`() = runTest {
         val http = FauxTransport(mutableListOf(texte("Salut")))
