@@ -66,17 +66,18 @@ class CallNumberAction : Action {
             val contact = params.required(PARAM_CONTACT) ?: return null
             // Un contact déjà saisi sous forme de numéro doit passer tel quel.
             if (contact.any { it.isDigit() } && contact.none { it.isLetter() }) return contact
-            return ContactResolver.findBest(ctx.context, contact)?.number
+            return ContactResolver.find(ctx.context, contact).singleOrNull()?.numero
         }
 
         internal fun numberFailure(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
             val contact = params.required(PARAM_CONTACT)
                 ?: return ActionResult.Failure("Ni numéro ni contact indiqué")
-            return if (ContactResolver.hasPermission(ctx.context)) {
-                ActionResult.Failure("Contact introuvable : $contact")
-            } else {
-                ActionResult.Failure("Accès aux contacts refusé")
-            }
+            if (!ContactResolver.hasPermission(ctx.context)) return ActionResult.Failure("Accès aux contacts refusé")
+            val homonymes = ContactResolver.find(ctx.context, contact)
+            return ActionResult.Failure(
+                if (homonymes.size > 1) "Plusieurs contacts pour $contact : ${homonymes.take(4).joinToString(", ") { it.nom }}"
+                else "Contact introuvable : $contact"
+            )
         }
     }
 }

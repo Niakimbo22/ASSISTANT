@@ -5,7 +5,7 @@ package com.nico.assistant.ia
  * (sur le téléphone) offrent la même interface : Talos ne sait pas lequel lui répond.
  */
 interface Cerveau {
-    /** Nom montré à l'écran (« Gemini », « Sur le téléphone »). */
+    /** Nom montré à l'écran (« Gemini », « Gemma »). */
     val nom: String
 
     /** Ouvre une conversation : [systeme] fixe la personnalité, [outils] ce que l'IA peut faire. */

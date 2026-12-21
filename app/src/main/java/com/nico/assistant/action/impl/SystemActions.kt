@@ -15,6 +15,7 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import kotlin.math.roundToInt
 
 /** Vocabulaire commun des bascules système : on / off / toggle. */
 internal object ToggleParam {
@@ -190,7 +191,9 @@ class SetBrightnessAction : Action {
     )
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
-        val percent = params[PARAM_LEVEL]?.trim()?.toIntOrNull()?.coerceIn(0, 100)
+        val change = params[PARAM_CHANGE]?.trim()?.toIntOrNull()
+        val percent = (if (change != null) current(ctx.context) + change else params[PARAM_LEVEL]?.trim()?.toIntOrNull())
+            ?.coerceIn(0, 100)
             ?: return ActionResult.Failure("Niveau de luminosité invalide")
         val raw = (percent * 255 / 100).coerceIn(1, 255)
 
@@ -203,8 +206,15 @@ class SetBrightnessAction : Action {
         }
     }
 
+    private fun current(context: Context): Int = runCatching {
+        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) * 100 / 255
+    }.getOrDefault(50)
+
     companion object {
         const val PARAM_LEVEL = "level"
+
+        /** Écart par rapport au niveau actuel (« +25 »), réservé au moteur interne. Prioritaire. */
+        const val PARAM_CHANGE = "change"
     }
 }
 
@@ -239,8 +249,9 @@ class SetVolumeAction : Action {
     )
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
+        val change = params[PARAM_CHANGE]?.trim()
         val percent = params[PARAM_LEVEL]?.trim()?.toIntOrNull()?.coerceIn(0, 100)
-            ?: return ActionResult.Failure("Niveau de volume invalide")
+        if (percent == null && change == null) return ActionResult.Failure("Niveau de volume invalide")
         val stream = STREAMS[params[PARAM_STREAM]?.trim()?.lowercase()] ?: AudioManager.STREAM_MUSIC
 
         val audio = ctx.context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -248,8 +259,30 @@ class SetVolumeAction : Action {
 
         return runCatching {
             val max = audio.getStreamMaxVolume(stream)
-            audio.setStreamVolume(stream, percent * max / 100, 0)
-            ActionResult.Success("Volume à $percent %")
+            when (change) {
+                null -> {
+                    audio.setStreamVolume(stream, percent!! * max / 100, 0)
+                    ActionResult.Success("Volume à $percent %")
+                }
+                MUTE -> {
+                    audio.adjustStreamVolume(stream, AudioManager.ADJUST_MUTE, 0)
+                    ActionResult.Success("Son coupé")
+                }
+                UNMUTE -> {
+                    audio.adjustStreamVolume(stream, AudioManager.ADJUST_UNMUTE, 0)
+                    // Descendu à zéro autrement que par « coupe le son » : on remet un niveau audible.
+                    if (audio.getStreamVolume(stream) == 0) audio.setStreamVolume(stream, max * 2 / 5, 0)
+                    ActionResult.Success("Son remis")
+                }
+                else -> {
+                    val ecart = change.toIntOrNull() ?: return ActionResult.Failure("Niveau de volume invalide")
+                    // Au moins un cran, même sur les sorties qui n'en ont que quelques-uns.
+                    val crans = (ecart * max / 100f).roundToInt().let { if (it == 0) (if (ecart < 0) -1 else 1) else it }
+                    val niveau = (audio.getStreamVolume(stream) + crans).coerceIn(0, max)
+                    audio.setStreamVolume(stream, niveau, 0)
+                    ActionResult.Success("Volume à ${niveau * 100 / max} %")
+                }
+            }
         }.getOrElse {
             // Couper la sonnerie exige l'accès Ne pas déranger sur Android récent.
             ActionResult.Failure(it.message ?: "Volume inaccessible")
@@ -259,6 +292,11 @@ class SetVolumeAction : Action {
     companion object {
         const val PARAM_STREAM = "stream"
         const val PARAM_LEVEL = "level"
+
+        /** « +15 », « -15 », [MUTE] ou [UNMUTE], réservé au moteur interne. Prioritaire sur le niveau. */
+        const val PARAM_CHANGE = "change"
+        const val MUTE = "mute"
+        const val UNMUTE = "unmute"
         const val STREAM_MUSIC = "music"
         const val STREAM_RING = "ring"
         const val STREAM_ALARM = "alarm"

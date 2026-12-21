@@ -1,0 +1,139 @@
+package com.nico.assistant.core.moteur
+
+import android.content.Context
+import android.os.SystemClock
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import com.nico.assistant.apps.AppEntry
+import com.nico.assistant.apps.AppRepository
+import com.nico.assistant.core.matching.FuzzyMatcher
+import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.util.ContactResolver
+
+data class ContactTel(val nom: String, val numero: String)
+
+/** Ce que le moteur doit savoir du téléphone pour être sûr d'une demande. */
+interface Repertoire {
+    /** Un numéro par contact, ou `null` si l'accès aux contacts est refusé. */
+    fun contacts(): List<ContactTel>?
+    fun applis(): List<AppEntry>
+    /** Paquet de l'appli musique choisie. */
+    fun musique(): String?
+}
+
+class RepertoireAndroid(context: Context) : Repertoire {
+
+    private val app = context.applicationContext
+
+    @Volatile private var applis: List<AppEntry> = emptyList()
+    @Volatile private var luesA = 0L
+
+    override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
+
+    /** Lire les noms de toutes les applis prend du temps : gardés quelques minutes. */
+    override fun applis(): List<AppEntry> {
+        val maintenant = SystemClock.elapsedRealtime()
+        if (applis.isEmpty() || maintenant - luesA > 5 * 60_000L) {
+            applis = runCatching { AppRepository(app).listLaunchableApps() }.getOrDefault(emptyList())
+            luesA = maintenant
+        }
+        return applis
+    }
+
+    override fun contacts(): List<ContactTel>? {
+        if (!ContactResolver.hasPermission(app)) return null
+        val colonnes = arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER, Phone.TYPE, Phone.IS_SUPER_PRIMARY)
+        // Plusieurs numéros pour un nom : celui choisi par défaut, sinon le mobile.
+        val meilleurs = LinkedHashMap<String, Pair<Int, String>>()
+        runCatching {
+            app.contentResolver.query(Phone.CONTENT_URI, colonnes, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val nom = c.getString(0) ?: continue
+                    val numero = c.getString(1)?.takeIf { it.isNotBlank() } ?: continue
+                    val rang = if (c.getInt(3) != 0) 2 else if (c.getInt(2) == Phone.TYPE_MOBILE) 1 else 0
+                    if (rang > (meilleurs[nom]?.first ?: -1)) meilleurs[nom] = rang to numero
+                }
+            }
+        }
+        return meilleurs.map { (nom, n) -> ContactTel(nom, n.second) }
+    }
+}
+
+/** Retrouver un nom prononcé, sans jamais deviner : au moindre doute, rien. */
+internal object Noms {
+
+    private val ARTICLES = Regex("^(?:(?:mon|ma|mes|le|la|les|l|notre|nos) )+")
+
+    /** Façons différentes de nommer la même personne dans un carnet d'adresses. */
+    private val PROCHES = listOf(
+        setOf("papa", "pere", "daddy", "papounet"),
+        setOf("maman", "mere", "mamounette", "mum"),
+        setOf("papi", "papy", "grand pere", "pepe"),
+        setOf("mamie", "mamy", "grand mere"),
+        setOf("copine", "cherie", "amour", "mon amour", "mon coeur", "ma cherie", "bebe"),
+        setOf("copain", "cheri", "amour", "mon amour", "mon coeur", "mon cheri", "bebe"),
+        setOf("frere", "frerot", "frangin"),
+        setOf("soeur", "soeurette", "frangine")
+    )
+
+    private val APPLIS = listOf(
+        setOf("appareil photo", "camera", "appareil photos"),
+        setOf("reglages", "parametres", "settings"),
+        setOf("messages", "messagerie", "sms", "message", "google messages"),
+        setOf("photos", "galerie", "google photos", "photo"),
+        setOf("horloge", "clock", "reveil", "alarmes"),
+        setOf("telephone", "phone"),
+        setOf("agenda", "calendrier", "google agenda", "calendar"),
+        setOf("navigateur", "chrome", "google chrome", "internet"),
+        setOf("gmail", "mail", "mails", "boite mail"),
+        setOf("play store", "google play store", "google play"),
+        setOf("maps", "google maps", "plan", "plans"),
+        setOf("calculatrice", "calculette", "calculator"),
+        setOf("youtube music", "yt music", "you tube music"),
+        setOf("x", "twitter")
+    )
+
+    private fun sansArticle(nom: String) = nom.replace(ARTICLES, "")
+
+    /** Même son, autre orthographe : « Sarah » et « Sara », mais pas « Marie » et « Maria ». */
+    private fun son(mot: String) = mot
+        .replace("ph", "f").replace("qu", "c").replace("ck", "c").replace('k', 'c').replace('y', 'i').replace("th", "t")
+        .replace(Regex("(.)\\1"), "$1")
+        .replace(Regex("(?<=..)(?:e|h|s|t|x|z|d)+$"), "")
+
+    /** @return un seul contact, plusieurs homonymes, ou aucun */
+    fun contacts(nom: String, tous: List<ContactTel>): List<ContactTel> {
+        val court = sansArticle(nom)
+        if (court.isEmpty() || Regex("^(?:moi|toi|lui|elle|eux|ca|un|une|quelqu un)\\b").containsMatchIn(court)) return emptyList()
+        val normes = tous.map { Phrase.normer(it.nom) to it }.filter { it.first.isNotEmpty() }
+
+        val exacts = normes.filter { it.first == nom || sansArticle(it.first) == court }
+        if (exacts.isNotEmpty()) return exacts.distinctBy { it.first }.map { it.second }
+
+        PROCHES.filter { court in it }.forEach { groupe ->
+            val memes = normes.filter { it.first in groupe || sansArticle(it.first) in groupe }
+            if (memes.isNotEmpty()) return memes.map { it.second }
+        }
+
+        // « Jean » pour « Jean Dupont » : chaque mot prononcé doit se retrouver dans le nom.
+        val mots = court.split(' ')
+        fun avec(egal: (String, String) -> Boolean) =
+            normes.filter { (n, _) -> n.split(' ').let { du -> mots.all { m -> du.any { egal(m, it) } } } }.map { it.second }
+        return avec { a, b -> a == b }.ifEmpty { avec { a, b -> son(a) == son(b) } }
+    }
+
+    /** @param strict le nom doit être celui de l'appli, pas un morceau */
+    fun appli(nom: String, toutes: List<AppEntry>, strict: Boolean): AppEntry? {
+        val court = sansArticle(nom)
+        if (court.isEmpty()) return null
+        fun colle(s: String) = s.replace(" ", "")
+        val normes = toutes.map { Phrase.normer(it.label) to it }.filter { it.first.isNotEmpty() }
+        normes.firstOrNull { colle(it.first) == colle(nom) || colle(it.first) == colle(court) }?.let { return it.second }
+        APPLIS.firstOrNull { court in it }?.let { groupe -> normes.firstOrNull { it.first in groupe }?.let { return it.second } }
+        // « ouvre la porte » n'est pas « Porte-monnaie » : avec un article, il faut le vrai nom.
+        if (strict || court != nom || court.length < 3) return null
+        val debut = normes.filter { it.first.startsWith("$court ") }
+        if (debut.isNotEmpty()) return debut.minBy { it.first.length }.second
+        normes.filter { " $court" in " ${it.first}" && court in it.first.split(' ') }.singleOrNull()?.let { return it.second }
+        return normes.filter { court.length >= 5 && FuzzyMatcher.similarity(colle(court), colle(it.first)) >= 0.85f }.singleOrNull()?.second
+    }
+}

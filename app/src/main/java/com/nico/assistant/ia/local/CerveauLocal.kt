@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 /** Gemma 4 sur le téléphone, via LiteRT-LM. Même interface que Gemini. */
 class CerveauLocal(private val context: Context) : Cerveau {
 
-    override val nom = "Sur le téléphone"
+    override val nom = "Gemma"
 
     override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau {
         val moteur = MoteurLocal.obtenir(context)

@@ -392,14 +392,45 @@ class TalosIaTest {
     }
 
     @Test
-    fun `un SMS part sans question pour toi, avec un oui sinon`() = runTest {
-        val sms = AppelOutil("action_send_sms", mapOf("message" to "j'arrive"))
-        for ((qui, attendu) in listOf(Locuteur.TOI to false, null to false, Locuteur.INCERTAIN to true, Locuteur.AUTRE to true)) {
-            var demande = false
+    fun `un SMS est relu, puis envoye sur un oui`() = runTest {
+        val sms = AppelOutil("action_send_sms", mapOf("contact" to "Papa", "message" to "J'arrive"))
+        for (qui in listOf(Locuteur.TOI, null, Locuteur.INCERTAIN, Locuteur.AUTRE)) {
+            val demandes = mutableListOf<String>()
             val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(sms), txt("Fait.")))))
-            TalosIa(env).traiter("envoie", confirmateur = { demande = true; true }, qui = qui)
-            assertEquals("$qui", attendu, demande)
+            TalosIa(env).traiter("envoie", confirmateur = { demandes += it; true }, qui = qui)
+            assertEquals("$qui", listOf("J'envoie à Papa : « J'arrive » ?"), demandes)
+            assertEquals("on", env.executes.single().arguments["direct"])
         }
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(sms), txt("Annulé.")))))
+        TalosIa(env).traiter("envoie", confirmateur = { false })
+        assertTrue(env.executes.isEmpty())
+    }
+
+    @Test
+    fun `l IA apprend ce que le telephone a fait sans elle, une seule fois`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(txt("ok")))
+        val talos = TalosIa(FauxEnv(listOf(cerveau)))
+        talos.traiter("salut")
+        talos.noter("mets un minuteur de dix minutes", "Minuteur, 10 minutes.", null)
+        talos.traiter("et mets-en un autre")
+        talos.traiter("merci")
+        assertEquals(1, cerveau.ouvertures)
+        assertTrue(cerveau.phrases[1], "Minuteur, 10 minutes." in cerveau.phrases[1] && cerveau.phrases[1].endsWith("et mets-en un autre"))
+        assertEquals("merci", cerveau.phrases[2])
+    }
+
+    @Test
+    fun `un invite n apprend pas ce que l utilisateur a fait, et le vieux s oublie`() = runTest {
+        var maintenant = 0L
+        val cerveau = FauxCerveau("Gemini", listOf(txt("ok")))
+        val talos = TalosIa(FauxEnv(listOf(cerveau)), horloge = { maintenant })
+        talos.noter("appelle papa", "J'appelle Papa.", Locuteur.TOI)
+        talos.traiter("salut", qui = Locuteur.AUTRE)
+        assertEquals("salut", cerveau.phrases.last())
+        talos.noter("appelle papa", "J'appelle Papa.", Locuteur.TOI)
+        maintenant = TalosIa.FIL_MS + 1
+        talos.traiter("salut", qui = Locuteur.TOI)
+        assertEquals("salut", cerveau.phrases.last())
     }
 
     @Test

@@ -379,6 +379,7 @@ private fun iconOf(permission: Permission) = when (permission) {
     Permission.NOTIFICATIONS -> Symbols.NotificationsFilled
     Permission.OVERLAY -> Symbols.AppsFilled
     Permission.BATTERY -> Symbols.BoltFilled
+    Permission.TELEPHONE -> Symbols.CallFilled
     Permission.ACCESSIBILITY -> Symbols.TouchAppFilled
 }
 

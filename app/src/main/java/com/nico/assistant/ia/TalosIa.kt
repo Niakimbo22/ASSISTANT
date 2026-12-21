@@ -2,6 +2,9 @@ package com.nico.assistant.ia
 
 import android.util.Log
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.SendSmsAction
+import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.voix.Locuteur
 import kotlinx.coroutines.CancellationException
@@ -72,6 +75,11 @@ class TalosIa(
     /** Derniers échanges, pour changer de cerveau en cours de route sans perdre le fil. */
     private val fil = ArrayDeque<Pair<String, String>>()
 
+    /** Ce que le moteur interne a fait sans l'IA, à lui raconter à sa prochaine phrase. */
+    private data class Fait(val phrase: String, val resultat: String, val invite: Boolean, val quand: Long)
+
+    private val faits = ArrayDeque<Fait>()
+
     /** Le cerveau préféré vient d'échouer : inutile de le redemander avant cet instant. */
     private var reprise = 0L
 
@@ -90,9 +98,32 @@ class TalosIa(
     /** Nom du cerveau qui va probablement répondre, pour l'affichage. */
     val cerveauProbable: String? get() = (cerveauSession.takeIf { enConversation } ?: env.cerveaux().firstOrNull())?.nom
 
+    /** Réglage « conversation suivie ». */
+    val conversationSuivie: Boolean get() = env.conversationSuivie
+
     fun oublierConversation() {
+        oublierFil()
+        faits.clear()
+    }
+
+    private fun oublierFil() {
         fermerSession()
         fil.clear()
+    }
+
+    /**
+     * Une demande vient d'être réglée sur le téléphone, sans l'IA. Elle l'apprendra à la phrase
+     * suivante : « et mets-en un autre » garde un sens. La conversation en cours reste ouverte.
+     */
+    fun noter(phrase: String, resultat: String, qui: Locuteur?) {
+        val invite = when (qui) {
+            Locuteur.AUTRE -> true
+            Locuteur.INCERTAIN -> enConversation && avecInvite
+            Locuteur.TOI, null -> false
+        }
+        faits.addLast(Fait(phrase, resultat, invite, horloge()))
+        while (faits.size > MAX_FIL) faits.removeFirst()
+        if (enConversation) dernierUsage = horloge()
     }
 
     private fun fermerSession() {
@@ -117,7 +148,7 @@ class TalosIa(
         val candidats = env.cerveaux()
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
         if (!enConversation) {
-            oublierConversation()
+            oublierFil()
             avecInvite = false
         }
         // Un doute ne change rien à la conversation en cours. Quelqu'un d'autre prend la suite :
@@ -128,7 +159,7 @@ class TalosIa(
             Locuteur.TOI, null -> false
         }
         if (invite != avecInvite) {
-            oublierConversation()
+            oublierFil()
             avecInvite = invite
         }
         prudent = qui != null && qui != Locuteur.TOI
@@ -200,7 +231,9 @@ class TalosIa(
             Chrono.premiersMots(cerveau.nom)
             phrases.ajouter(morceau)
         }
-        var reponse = s.envoyer(phrase, ::recu)
+        // Rien de ce qu'a fait l'utilisateur n'est raconté à quelqu'un d'autre, ni l'inverse.
+        val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
+        var reponse = s.envoyer(raconter(recents) + phrase, ::recu)
         phrases.terminer()
         var tours = 0
         while (reponse.appels.isNotEmpty() && tours < MAX_TOURS) {
@@ -214,6 +247,8 @@ class TalosIa(
         dernierUsage = horloge()
 
         val texte = nettoyer(reponse.texte.ifBlank { conclusionParDefaut(lignes) })
+        faits.clear()
+        recents.forEach { fil.addLast(it.phrase to it.resultat) }
         fil.addLast(phrase to texte)
         while (fil.size > MAX_FIL) fil.removeFirst()
         return ResultatIa(
@@ -233,6 +268,10 @@ class TalosIa(
         separator = "\n", prefix = "\n\nLa conversation a déjà commencé. Derniers échanges :\n"
     ) { (lui, toi) -> "- Lui : $lui\n  Toi : $toi" }
 
+    private fun raconter(faits: List<Fait>): String = if (faits.isEmpty()) "" else faits.joinToString(
+        separator = "\n", prefix = "[Déjà fait sur le téléphone juste avant, sans passer par toi. N'en reparle que si c'est utile.\n", postfix = "]\n"
+    ) { "- Lui : « ${it.phrase} ». Toi : « ${it.resultat} »" }
+
     private suspend fun lancer(
         appel: AppelOutil,
         phrase: String,
@@ -244,9 +283,13 @@ class TalosIa(
         val libelle = outil?.libelle ?: appel.nom
         suivi(EtapeIa.Agit(libelle, outil?.type))
 
-        if (outil != null && (outil.aConfirmer || (prudent && outil.type in ENGAGENT))) {
-            val detail = appel.arguments.values.filterNotNull().joinToString(" ").take(80)
-            val ok = confirmateur.confirmer("Je lance « $libelle »${if (detail.isNotBlank()) " : $detail" else ""} ?")
+        val sms = outil?.type == ActionType.SEND_SMS
+        if (outil != null && (sms || outil.aConfirmer || (prudent && outil.type in Arbitrage.ENGAGENT))) {
+            // Un SMS est relu en entier, puis envoyé sur « oui » (choix de Nico).
+            val ok = confirmateur.confirmer(if (sms) relire(appel) else {
+                val detail = appel.arguments.values.filterNotNull().joinToString(" ").take(80)
+                "Je lance « $libelle »${if (detail.isNotBlank()) " : $detail" else ""} ?"
+            })
             if (!ok) {
                 lignes += LigneAction(libelle, outil.type, false, "Annulé")
                 return ResultatOutil(appel, false, "L'utilisateur a refusé, ne réessaie pas.")
@@ -254,7 +297,7 @@ class TalosIa(
         }
 
         val resultat = try {
-            env.executer(appel, outil, phrase)
+            env.executer(if (sms) appel.copy(arguments = appel.arguments + (SendSmsAction.PARAM_DIRECT to "on")) else appel, outil, phrase)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -265,6 +308,11 @@ class TalosIa(
             lignes += LigneAction(libelle, outil?.type, resultat.ok, resultat.message)
         }
         return resultat
+    }
+
+    private fun relire(appel: AppelOutil): String {
+        val a = (appel.arguments[CallNumberAction.PARAM_CONTACT] ?: appel.arguments[CallNumberAction.PARAM_NUMBER])?.let { " à $it" }.orEmpty()
+        return "J'envoie$a : « ${appel.arguments[SendSmsAction.PARAM_MESSAGE] ?: ""} » ?"
     }
 
     private fun conclusionParDefaut(lignes: List<LigneAction>): String = when {
@@ -292,9 +340,6 @@ class TalosIa(
             ActionType.OPEN_SETTINGS, ActionType.CALL_NUMBER, ActionType.OPEN_WHATSAPP_CHAT, ActionType.SHARE_TEXT,
             ActionType.PLAY_MUSIC_SEARCH, ActionType.PLAY_MUSIC_UI, ActionType.MEDIA_CONTROL
         )
-
-        /** Ce qui se fait au nom de l'utilisateur, auprès d'autres gens. */
-        private val ENGAGENT = setOf(ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.OPEN_WHATSAPP_CHAT)
 
         /** Garde-fou : un modèle qui appelle des outils en boucle finit par devoir conclure. */
         const val MAX_TOURS = 6

@@ -215,19 +215,19 @@ private fun AppRoot(
         pendingTalosStart = false
     }
     fun requestPermission(permission: Permission) {
-        val runtime = permission.runtimePermission
-        if (runtime != null && !permission.isGranted(context)) {
-            permissionLauncher.launch(arrayOf(runtime))
+        val runtime = permission.runtimePermissions
+        if (runtime.isNotEmpty() && !permission.isGranted(context)) {
+            permissionLauncher.launch(runtime.toTypedArray())
         } else {
             permission.openSettings(context)
         }
     }
 
-    // Premier lancement : micro et notifications, demandés d'emblée.
+    // Premier lancement : ce qu'il faut pour écouter et agir, demandé d'emblée.
     LaunchedEffect(Unit) {
-        val missing = listOfNotNull(Permission.MICRO, Permission.NOTIFICATIONS)
+        val missing = listOf(Permission.MICRO, Permission.NOTIFICATIONS, Permission.TELEPHONE)
             .filterNot { it.isGranted(context) }
-            .mapNotNull { it.runtimePermission }
+            .flatMap { it.runtimePermissions }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
 
@@ -256,7 +256,7 @@ private fun AppRoot(
             !Permission.MICRO.isGranted(context) -> {
                 pendingTalosStart = true
                 permissionLauncher.launch(
-                    listOfNotNull(Permission.MICRO.runtimePermission, Permission.NOTIFICATIONS.runtimePermission).toTypedArray()
+                    (Permission.MICRO.runtimePermissions + Permission.NOTIFICATIONS.runtimePermissions).toTypedArray()
                 )
             }
             else -> {

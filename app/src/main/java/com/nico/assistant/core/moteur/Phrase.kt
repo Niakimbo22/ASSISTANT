@@ -1,0 +1,97 @@
+package com.nico.assistant.core.moteur
+
+import com.nico.assistant.core.matching.TextNormalizer
+
+/**
+ * Une phrase entendue sous deux formes : [norme] (minuscules, sans accents ni ponctuation) pour
+ * la comprendre, et l'original, pour rendre tel quel un message, un titre ou une adresse.
+ */
+class Phrase private constructor(private val original: String, val norme: String, private val index: IntArray) {
+
+    /** Un bout de la phrase, d'après sa position dans [norme]. */
+    fun sous(plage: IntRange): Phrase {
+        var debut = plage.first
+        var fin = plage.last + 1
+        while (debut < fin && norme[debut] == ' ') debut++
+        while (fin > debut && norme[fin - 1] == ' ') fin--
+        return Phrase(original, norme.substring(debut, fin), index.copyOfRange(debut, fin))
+    }
+
+    fun depuis(debut: Int): Phrase = sous(debut until norme.length)
+
+    /** Le texte d'origine, avec ses accents, et sa ponctuation finale si [ponctuation]. */
+    fun brut(ponctuation: Boolean = false): String {
+        if (index.isEmpty()) return ""
+        var fin = index.last() + 1
+        if (ponctuation) {
+            val apres = Regex("\\s*[!?.…]+").matchAt(original, fin)
+            if (apres != null) fin = apres.range.last + 1
+        }
+        return original.substring(index.first(), fin).trim()
+    }
+
+    val vide: Boolean get() = norme.isEmpty()
+
+    companion object {
+        fun de(texte: String): Phrase {
+            val norme = StringBuilder()
+            val index = ArrayList<Int>()
+            fun ajouter(c: Char, i: Int) {
+                val precedent = norme.lastOrNull()
+                if (c == ' ') {
+                    if (precedent == null || precedent == ' ') return
+                } else if (precedent != null && precedent != ' ' && precedent.isDigit() != c.isDigit()) {
+                    // « 10h30 » → « 10 h 30 »
+                    norme.append(' ')
+                    index += i
+                }
+                norme.append(c)
+                index += i
+            }
+            texte.forEachIndexed { i, c ->
+                when (c.lowercaseChar()) {
+                    'œ' -> { ajouter('o', i); ajouter('e', i) }
+                    'æ' -> { ajouter('a', i); ajouter('e', i) }
+                    else -> TextNormalizer.stripAccents(c.lowercase()).forEach { ajouter(if (it in 'a'..'z' || it in '0'..'9') it else ' ', i) }
+                }
+            }
+            while (norme.isNotEmpty() && norme.last() == ' ') {
+                norme.setLength(norme.length - 1)
+                index.removeAt(index.lastIndex)
+            }
+            return Phrase(texte, norme.toString(), index.toIntArray())
+        }
+
+        fun normer(texte: String): String = de(texte).norme
+    }
+}
+
+/** Ce qu'on dit autour d'une demande, et qui ne change rien à son sens. */
+internal object Politesse {
+
+    private val DEBUTS = listOf(
+        "(?:ok|okay|hey|eh|euh|bon|ben|alors|donc|du coup|et|puis|ensuite|apres|maintenant|allez|vas y|oui|ouais|d accord|super|sinon|attends)",
+        "(?:dis )?(?:talos|jarvis)",
+        "(?:s il (?:te|vous) plait|stp|svp)",
+        "(?:est ce que )?(?:tu (?:peux|pourrais|veux bien|sais)|vous (?:pouvez|pourriez)|(?:peux|pourrais) tu|veux tu(?: bien)?|(?:pouvez|pourriez) vous)(?: (?:me|nous)(?! rappeler (?!de |d |dans |que ))| m(?! (?:ap|rap)))?",
+        "(?:je (?:veux|voudrais|souhaite|souhaiterais)|j aimerais|j ai envie d|j ai envie de|j ai besoin de|j ai besoin d|il faut|il faudrait|faudrait|faut)(?: bien)?(?: que tu(?: me| m)?)?"
+    ).map { Regex("^$it(?= |$)") }
+
+    private val FINS = Regex("(?:^| )(?:s il (?:te|vous) plait|stp|svp|merci(?: (?:beaucoup|bien|d avance))?|maintenant|tout de suite|talos|jarvis|hein|la maintenant|si tu peux)$")
+
+    fun sansDebut(phrase: Phrase): Phrase {
+        var p = phrase
+        while (true) {
+            val m = DEBUTS.firstNotNullOfOrNull { it.find(p.norme) } ?: return p
+            p = p.depuis(m.range.last + 1)
+        }
+    }
+
+    fun sansFin(phrase: Phrase): Phrase {
+        var p = phrase
+        while (true) {
+            val m = FINS.find(p.norme) ?: return p
+            p = p.sous(0 until m.range.first)
+        }
+    }
+}

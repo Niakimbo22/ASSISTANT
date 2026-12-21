@@ -1,0 +1,363 @@
+package com.nico.assistant.core.moteur
+
+import com.nico.assistant.action.ActionType
+import com.nico.assistant.apps.AppEntry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Calendar
+
+/** Le moteur interne face à des phrases réelles : celles qu'il doit faire, et celles qu'il doit laisser. */
+class MoteurInterneTest {
+
+    private class FauxTelephone(
+        var contacts: List<ContactTel>? = CONTACTS,
+        var musique: String? = "app.rvx.music"
+    ) : Repertoire {
+        override fun contacts() = contacts
+        override fun applis() = listOf(
+            "YouTube", "RVX Music", "Spotify", "WhatsApp", "Appareil photo", "Paramètres", "Messages", "Chrome",
+            "Porte-monnaie", "Netflix", "Minecraft", "Calculatrice", "Google Maps", "Horloge", "Clash Royale", "TikTok"
+        ).map { AppEntry(it, "app." + it.lowercase().replace(" ", ".")) }
+        override fun musique() = musique
+    }
+
+    private val telephone = FauxTelephone()
+    private val moteur = MoteurInterne(telephone)
+
+    /** Lundi 21 décembre 2026, 14 h 50. */
+    private fun a(heure: Int = 14, minute: Int = 50) = Instant(
+        Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 21, heure, minute, 0) }.timeInMillis, 56
+    )
+
+    private fun comprendre(phrase: String, vararg autres: String) = moteur.comprendre(phrase, autres.toList(), a())
+
+    /** Résumé lisible : « TYPE clé=valeur », une ligne par commande, puis « ? » s'il manque quelque chose. */
+    private fun resume(c: Comprehension?): String = c?.let {
+        (it.commandes.map { k ->
+            val action = k.actions.firstOrNull() ?: return@map k.reponse
+            val valeurs = action.params.filterKeys { cle -> cle !in setOf("app", "direct") }.filterValues { v -> v.isNotEmpty() }.values
+            (listOf(action.type.name) + valeurs).joinToString(" ")
+        } + listOfNotNull(it.question?.question)).joinToString(" | ")
+    } ?: "IA"
+
+    private fun verifier(vararg cas: Pair<String, String>) {
+        val rates = cas.mapNotNull { (phrase, attendu) ->
+            resume(comprendre(phrase)).takeIf { it != attendu }?.let { "« $phrase »\n   attendu : $attendu\n   obtenu  : $it" }
+        }
+        assertTrue(rates.joinToString("\n", "\n"), rates.isEmpty())
+    }
+
+    private fun laisser(vararg phrases: String) = verifier(*phrases.map { it to "IA" }.toTypedArray())
+
+    @Test
+    fun `appeler, dans toutes les tournures`() {
+        val papa = "CALL_NUMBER 0611111111"
+        verifier(
+            "appelle papa" to papa,
+            "Appelle papa." to papa,
+            "Tu peux appeler papa ?" to papa,
+            "est-ce que tu peux appeler papa s'il te plaît" to papa,
+            "peux-tu appeler mon père" to papa,
+            "j'aimerais appeler papa" to papa,
+            "je voudrais que tu appelles papa" to papa,
+            "Passe un coup de fil à papa" to papa,
+            "téléphone à mon père" to papa,
+            "ok Talos appelle papa maintenant" to papa,
+            "rappelle papa" to papa,
+            "oui appelle papa merci" to papa,
+            "appelle ma mère" to "CALL_NUMBER 0622222222",
+            "appelle Maman sur son portable" to "CALL_NUMBER 0622222222",
+            "appelle Sarah" to "CALL_NUMBER 0633333333",
+            "appelle Lucas Martin" to "CALL_NUMBER 0644444444",
+            "appelle le docteur Bernard" to "CALL_NUMBER 0476000000",
+            "appelle le 06 12 34 56 78" to "CALL_NUMBER 0612345678",
+            "appelle le 15" to "CALL_NUMBER 15",
+            "appelle les pompiers" to "CALL_NUMBER 18"
+        )
+    }
+
+    @Test
+    fun `un appel douteux va a l IA`() = laisser(
+        "appelle-moi Chef", "appelle moi papa", "tu peux m'appeler Nico", "pourquoi papa m'appelle", "comment s'appelle papa",
+        "appelle Géraldine", "appelle papa à 18 heures", "appelle papa quand j'arrive", "n'appelle pas papa", "appelle pas papa",
+        "papa m'a appelé", "rappelle-moi d'appeler papa", "je vais appeler papa", "appelle papa et maman", "appelle un taxi",
+        "appelle Maria", "est-ce que papa a appelé", "j'ai appelé papa", "appelle ça comme tu veux", "tu as appelé papa ?"
+    )
+
+    @Test
+    fun `des homonymes font demander lequel`() {
+        val c = comprendre("appelle Lucas")!!
+        assertEquals("J'appelle qui : Lucas Martin ou Lucas Petit ?", c.question!!.question)
+        assertEquals("CALL_NUMBER 0655555555", resume(c.question!!.suite("Petit")))
+        assertEquals("CALL_NUMBER 0644444444", resume(c.question!!.suite("le premier")))
+        assertEquals("CALL_NUMBER 0644444444", resume(c.question!!.suite("Lucas Martin")))
+        assertNull(c.question!!.suite("je sais pas"))
+    }
+
+    @Test
+    fun `une autre transcription rattrape un nom mal entendu`() {
+        assertEquals("CALL_NUMBER 0611111111", resume(comprendre("appelle Papin", "appelle papa")))
+        // Mais elle ne transforme pas une question en appel.
+        assertNull(comprendre("pourquoi papa m'appelle", "appelle papa"))
+    }
+
+    @Test
+    fun `sans acces aux contacts, il le dit`() {
+        telephone.contacts = null
+        assertTrue(resume(comprendre("appelle papa")).startsWith("Il me faut l'accès à tes contacts"))
+        assertTrue(resume(comprendre("envoie un sms à papa j'arrive")).startsWith("Il me faut l'accès à tes contacts"))
+        assertNull(comprendre("appelle-moi Chef"))
+    }
+
+    @Test
+    fun `sms et whatsapp gardent le texte tel quel`() {
+        verifier(
+            "envoie un SMS à papa j'arrive dans dix minutes" to "SEND_SMS 0611111111 J'arrive dans dix minutes",
+            "Envoie un message à maman pour lui dire que j'ai raté le bus." to "SEND_SMS 0622222222 J'ai raté le bus.",
+            "dis à papa que j'arrive et que j'ai le pain" to "SEND_SMS 0611111111 J'arrive et que j'ai le pain",
+            "préviens maman que je suis en retard" to "SEND_SMS 0622222222 Je suis en retard",
+            "tu peux envoyer un texto à mon père : tu es où ?" to "SEND_SMS 0611111111 Tu es où ?",
+            "écris à Lucas Martin on mange où ce soir" to "SEND_SMS 0644444444 On mange où ce soir",
+            "envoie un message à papa sur WhatsApp j'arrive" to "OPEN_WHATSAPP_CHAT 0611111111 J'arrive",
+            "envoie un WhatsApp à maman coucou" to "OPEN_WHATSAPP_CHAT 0622222222 Coucou",
+            "réponds à papa que c'est d'accord" to "SEND_SMS 0611111111 C'est d'accord"
+        )
+        val c = comprendre("envoie un message à papa")!!
+        assertEquals("Je lui écris quoi ?", c.question!!.question)
+        assertEquals("SEND_SMS 0611111111 Je suis là", resume(c.question!!.suite("je suis là")))
+    }
+
+    @Test
+    fun `un sms est toujours relu`() {
+        val c = comprendre("envoie un sms à papa j'arrive")!!.commandes.single()
+        assertEquals("J'envoie à Papa : « J'arrive » ?", c.toujours)
+        assertEquals("on", c.actions.single().params["direct"])
+    }
+
+    @Test
+    fun `un message a reformuler va a l IA`() = laisser(
+        "dis à maman que je l'aime", "dis à papa de m'appeler", "dis à papa bonjour", "écris un poème sur papa", "envoie un message à Géraldine salut",
+        "dis-moi que tout va bien", "écris-moi un message pour l'anniversaire de papa", "qu'est-ce que je peux dire à papa", "envoie un mail à papa",
+        "dis à papa qu'il est en retard", "envoie un sms à papa et à maman j'arrive"
+    )
+
+    @Test
+    fun `minuteurs, avec des durees parlees`() = verifier(
+        "mets un minuteur de dix minutes" to "SET_TIMER 600",
+        "minuteur 5 minutes" to "SET_TIMER 300",
+        "lance un timer de 30 secondes" to "SET_TIMER 30",
+        "mets un minuteur d'une heure et demie" to "SET_TIMER 5400",
+        "mets-moi un minuteur de 1h30" to "SET_TIMER 5400",
+        "tu peux mettre un minuteur d'un quart d'heure" to "SET_TIMER 900",
+        "minuteur de trois quarts d'heure" to "SET_TIMER 2700",
+        "minuteur d'une demi-heure" to "SET_TIMER 1800",
+        "mets un minuteur de vingt et une minutes" to "SET_TIMER 1260",
+        "minuteur de deux minutes trente" to "SET_TIMER 150",
+        "mets un minuteur de 12 minutes pour les pâtes" to "SET_TIMER 720 les pâtes",
+        "rappelle-moi dans dix minutes de sortir le plat" to "SET_TIMER 600 sortir le plat",
+        "rappelle-moi de sortir le plat dans 10 minutes" to "SET_TIMER 600 sortir le plat",
+        "mets un minuteur" to "De combien de temps ?"
+    )
+
+    @Test
+    fun `la duree demandee se dit comme on veut`() {
+        val suite = comprendre("mets un minuteur")!!.question!!.suite
+        for (dit in listOf("dix minutes", "10", "de dix minutes s'il te plaît", "dix")) assertEquals(dit, "SET_TIMER 600", resume(suite(dit)))
+        assertNull(suite("quelle heure est-il"))
+    }
+
+    @Test
+    fun `reveils`() {
+        verifier(
+            "réveille-moi à 7h30" to "SET_ALARM 07:30",
+            "mets un réveil à sept heures" to "SET_ALARM 07:00",
+            "mets une alarme pour demain matin à huit heures et quart" to "SET_ALARM 08:15",
+            "réveille-moi demain à 7 heures moins le quart" to "SET_ALARM 06:45",
+            "mets un réveil à 7:45" to "SET_ALARM 07:45",
+            "réveille-moi ce soir à 8 heures" to "SET_ALARM 20:00",
+            "mets une alarme à midi" to "SET_ALARM 12:00",
+            "réveille-moi dans 20 minutes" to "SET_ALARM 15:10",
+            "mets un réveil" to "Pour quelle heure ?"
+        )
+        // Demandé le matin, « demain à 15 h » sonnerait aujourd'hui.
+        assertTrue(resume(moteur.comprendre("réveille-moi demain à 15 heures", emptyList(), a(10))).startsWith("Je ne sais régler"))
+        laisser("réveille-moi lundi à 7 heures", "à quelle heure est mon réveil", "arrête le réveil", "annule le minuteur", "combien de temps reste au minuteur")
+    }
+
+    @Test
+    fun `lampe et connexions`() = verifier(
+        "allume la lampe" to "TOGGLE_TORCH on",
+        "tu peux allumer la lampe torche s'il te plaît" to "TOGGLE_TORCH on",
+        "éteins la lampe" to "TOGGLE_TORCH off",
+        "éteint la lumière" to "TOGGLE_TORCH off",
+        "lampe torche" to "TOGGLE_TORCH on",
+        "active le Wi-Fi" to "TOGGLE_WIFI on",
+        "coupe le wifi" to "TOGGLE_WIFI off",
+        "désactive le Bluetooth" to "TOGGLE_BLUETOOTH off",
+        "mets le mode avion" to "TOGGLE_AIRPLANE on",
+        "enlève le mode avion" to "TOGGLE_AIRPLANE off",
+        "active ne pas déranger" to "TOGGLE_DND on",
+        "mets le téléphone en silencieux" to "SET_VOLUME ring 0"
+    )
+
+    @Test
+    fun `une condition, un lieu ou une negation, c est pour l IA`() = laisser(
+        "allume la lampe quand je rentre", "allume la lumière du salon", "n'allume pas la lampe", "éteins le wifi dans dix minutes",
+        "pourquoi le wifi est coupé", "est-ce que le bluetooth est activé", "c'est quoi le mode avion", "bluetooth", "wifi",
+        "le wifi ne marche pas", "éteins le téléphone", "allume la télé"
+    )
+
+    @Test
+    fun `volume et luminosite`() = verifier(
+        "monte le son" to "SET_VOLUME music +15",
+        "baisse un peu le son" to "SET_VOLUME music -8",
+        "baisse le son un peu" to "SET_VOLUME music -8",
+        "baisse la musique" to "SET_VOLUME music -15",
+            "monte le volume à 80 %" to "SET_VOLUME music 80",
+        "mets le volume à cinquante pour cent" to "SET_VOLUME music 50",
+        "mets le son à fond" to "SET_VOLUME music 100",
+        "volume 30" to "SET_VOLUME music 30",
+        "coupe le son" to "SET_VOLUME music mute",
+        "remets le son" to "SET_VOLUME music unmute",
+        "plus fort" to "SET_VOLUME music +15",
+        "monte le volume de la sonnerie" to "SET_VOLUME ring +15",
+        "baisse la luminosité" to "SET_BRIGHTNESS -25",
+        "mets la luminosité au maximum" to "SET_BRIGHTNESS 100",
+        "luminosité à 20" to "SET_BRIGHTNESS 20"
+    )
+
+    @Test
+    fun `musique`() = verifier(
+        "pause" to "MEDIA_CONTROL pause",
+        "mets la musique en pause" to "MEDIA_CONTROL pause",
+        "arrête la musique" to "MEDIA_CONTROL pause",
+        "chanson suivante" to "MEDIA_CONTROL next",
+        "passe à la musique suivante" to "MEDIA_CONTROL next",
+        "change de musique" to "MEDIA_CONTROL next",
+        "reviens à la chanson précédente" to "MEDIA_CONTROL previous",
+        "relance la musique" to "MEDIA_CONTROL play",
+        "mets de la musique" to "MEDIA_CONTROL play",
+        "mets du Daft Punk" to "PLAY_MUSIC_SEARCH Daft Punk",
+        "mets Daft Punk" to "PLAY_MUSIC_SEARCH Daft Punk",
+        "joue Angus et Julia Stone" to "PLAY_MUSIC_SEARCH Angus et Julia Stone",
+        "tu peux mettre la chanson La Bohème" to "PLAY_MUSIC_SEARCH La Bohème",
+        "je veux écouter Stromaé" to "PLAY_MUSIC_SEARCH Stromaé",
+        "mets l'album Discovery de Daft Punk" to "PLAY_MUSIC_SEARCH Discovery de Daft Punk",
+        "mets une chanson triste" to "PLAY_MUSIC_SEARCH chanson triste",
+            "lance une musique de Gims" to "PLAY_MUSIC_SEARCH Gims"
+    )
+
+    @Test
+    fun `l appli citee remplace l appli musique`() {
+        val c = comprendre("mets Daft Punk sur Spotify")!!.commandes.single()
+        assertEquals("app.spotify", c.actions.first().params["app"])
+        assertEquals("Daft Punk", c.actions.first().params["query"])
+    }
+
+    @Test
+    fun `sans appli musique, l IA s en occupe, ou celle d un raccourci sert`() {
+        telephone.musique = null
+        assertNull(comprendre("mets du Daft Punk"))
+        assertNotNull(moteur.comprendre("mets du Daft Punk", emptyList(), a(), musique = "app.autre"))
+    }
+
+    @Test
+    fun `mets, joue, ecoute et lance ne veulent pas toujours dire musique`() = laisser(
+        "mets-en un autre", "et mets-en un autre", "mets-toi à ma place", "mets à jour l'appli", "mets la table", "mets plus de détails",
+        "mets ça dans mes notes", "mets le chauffage", "mets-moi au courant", "joue avec moi", "joue à un jeu", "écoute, j'ai une question",
+        "écoute papa arrive", "écoute-moi", "lance une blague", "lance les dés", "mets Daft Punk dans dix minutes", "mets papa en copie",
+        "mets une minute de silence", "mets un mot gentil", "mets du sel", "mets de la musique sur Spotify", "mets papa dans le message", "mets papa sur haut-parleur"
+    )
+
+    @Test
+    fun `ouvrir une appli`() {
+        verifier(
+            "ouvre YouTube" to "LAUNCH_APP app.youtube",
+            "ouvre you tube" to "LAUNCH_APP app.youtube",
+            "lance Minecraft" to "LAUNCH_APP app.minecraft",
+            "tu peux ouvrir l'appareil photo" to "LAUNCH_APP app.appareil.photo",
+            "ouvre l'application calculatrice" to "LAUNCH_APP app.calculatrice",
+            "lance clash" to "LAUNCH_APP app.clash.royale",
+            "ouvre maps" to "LAUNCH_APP app.google.maps",
+            "ouvre les réglages" to "OPEN_SETTINGS general",
+            "ouvre les paramètres du wifi" to "OPEN_SETTINGS wifi",
+            "mets Netflix" to "LAUNCH_APP app.netflix"
+        )
+        laisser("ouvre la porte", "ouvre un fichier", "ouvre YouTube et cherche des chats", "lance-toi", "ouvre-moi le garage")
+    }
+
+    @Test
+    fun `heure, date et batterie`() {
+        verifier(
+            "quelle heure est-il ?" to "Il est 14 h 50.",
+            "il est quelle heure" to "Il est 14 h 50.",
+            "tu peux me dire l'heure" to "Il est 14 h 50.",
+            "tu peux me dire quelle heure il est" to "Il est 14 h 50.",
+            "on est quel jour" to "On est lundi 21 décembre.",
+            "quelle est la date d'aujourd'hui" to "On est lundi 21 décembre.",
+            "il me reste combien de batterie" to "Batterie à 56 %.",
+            "niveau de batterie" to "Batterie à 56 %."
+        )
+        laisser("quelle heure est-il à Tokyo", "à quelle heure ferme la pharmacie", "quel jour est Noël", "comment économiser la batterie")
+    }
+
+    @Test
+    fun `itineraire, note et capture`() {
+        verifier(
+            "emmène-moi à la gare de Grenoble" to "NAVIGATE_TO la gare de Grenoble",
+            "lance un itinéraire vers Crolles" to "NAVIGATE_TO Crolles",
+            "GPS vers 12 rue Félix Viallet" to "NAVIGATE_TO 12 rue Félix Viallet",
+            "note que je dois acheter du pain et du lait" to "CREATE_NOTE Je dois acheter du pain et du lait",
+            "prends une note : code du portail 4512" to "CREATE_NOTE Code du portail 4512",
+            "prends une note" to "Je note quoi ?",
+            "fais une capture d'écran" to "TAKE_SCREENSHOT",
+            "screenshot" to "TAKE_SCREENSHOT"
+        )
+        laisser("emmène-moi à la maison", "emmène-moi en voyage", "note mon devoir sur vingt", "note ça", "note de musique", "comment aller à Crolles", "quelle note j'ai eue")
+    }
+
+    @Test
+    fun `deux demandes a la suite`() {
+        verifier(
+            "mets un minuteur de dix minutes et coupe le son" to "SET_TIMER 600 | SET_VOLUME music mute",
+            "mets un minuteur et coupe le son" to "SET_VOLUME music mute | De combien de temps ?",
+            "allume la lampe puis appelle papa" to "TOGGLE_TORCH on | CALL_NUMBER 0611111111",
+            "coupe le wifi et le bluetooth" to "TOGGLE_WIFI off | TOGGLE_BLUETOOTH off",
+            "mets un minuteur de 5 minutes et un réveil à 7 heures" to "SET_TIMER 300 | SET_ALARM 07:00",
+            "mets Daft Punk et monte le son" to "PLAY_MUSIC_SEARCH Daft Punk | SET_VOLUME music +15",
+            "coupe le son et le wifi et allume la lampe" to "SET_VOLUME music mute | TOGGLE_WIFI off | TOGGLE_TORCH on"
+        )
+        // Une seule moitié comprise : l'IA s'occupe du tout.
+        laisser("allume la lampe et raconte-moi une blague", "mets un minuteur de dix minutes et explique-moi la photosynthèse")
+    }
+
+    @Test
+    fun `la conversation ordinaire n est jamais prise`() = laisser(
+        "salut ça va", "raconte-moi une blague", "merci", "oui", "non", "et toi", "c'est quoi la capitale du Pérou", "explique-moi la relativité",
+        "quel temps fait-il", "combien font 12 fois 8", "tu peux répéter", "continue", "vas-y", "plus court", "encore", "je suis fatigué", "s'il te plaît",
+        "tu peux faire quoi", "arrête de parler", "reprends depuis le début", "suivant", "et demain", "le deuxième", ""
+    )
+
+    @Test
+    fun `durees et heures se disent bien`() {
+        assertEquals("1 heure 30", Quantites.dire(5400))
+        assertEquals("10 minutes", Quantites.dire(600))
+        assertEquals("2 minutes 30", Quantites.dire(150))
+        assertEquals("45 secondes", Quantites.dire(45))
+        assertEquals("7 h 05", Quantites.direHeure(425))
+        assertNull(Quantites.duree("un quart de finale"))
+        assertNull(Quantites.heure("7"))
+        assertNull(Quantites.heure("25 heures"))
+    }
+
+    private companion object {
+        val CONTACTS = listOf(
+            ContactTel("Papa", "0611111111"), ContactTel("Maman ❤", "0622222222"), ContactTel("Sara Benali", "0633333333"),
+            ContactTel("Lucas Martin", "0644444444"), ContactTel("Lucas Petit", "0655555555"), ContactTel("Docteur Bernard", "0476000000"),
+            ContactTel("Marie", "0666666666")
+        )
+    }
+}
