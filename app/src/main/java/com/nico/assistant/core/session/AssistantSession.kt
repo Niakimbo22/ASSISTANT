@@ -1,6 +1,7 @@
 package com.nico.assistant.core.session
 
 import android.content.Context
+import android.util.Log
 import com.nico.assistant.core.interruption.EcouteInterruption
 import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.matching.MatchResult
@@ -38,6 +39,14 @@ import kotlinx.coroutines.selects.select
  * rend à la fin.
  */
 object AssistantSession {
+
+    private const val TAG = "NICO_SESSION"
+
+    /** Entre la fin de sa phrase et la réouverture du micro. */
+    private const val TEMPS_MORT_MS = 700L
+
+    /** Environ quatre secondes de parole. */
+    private const val REPONSE_COURTE = 60
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
@@ -100,6 +109,8 @@ object AssistantSession {
                 // Conversation suivie : une fois la réponse dite (ou coupée), le micro se rouvre
                 // pour la suite. Un silence la termine sans bruit.
                 while (coupe || (current as? AssistantState.Answered)?.followUp == true) {
+                    // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
+                    if (!coupe) delay(TEMPS_MORT_MS)
                     coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply)
                     current = pipeline.state.value
                 }
@@ -134,7 +145,8 @@ object AssistantSession {
             }
             val guet = launch {
                 // Le micro sert d'abord à écouter la demande : on ne guette que pendant la réponse.
-                pipeline.state.first { it is AssistantState.Answered && it.coupableALaVoix && tts.isSpeaking }
+                val dite = pipeline.state.first { it is AssistantState.Answered && it.coupableALaVoix && !tropCourte(it) && tts.isSpeaking }
+                Log.d(TAG, "Coupure à la voix possible (${(dite as AssistantState.Answered).reply.length} caractères)")
                 val ecoute = EcouteInterruption(appContext)
                 ecoute.attendre(ReglagesIa(appContext).interruption, tts)
                 debutDePhrase = ecoute.debut
@@ -153,6 +165,12 @@ object AssistantSession {
             guet.cancelAndJoin()
             coupe
         }
+
+    /**
+     * « On est mardi 22 décembre » : trop bref pour qu'on ait à le couper, et trop bref pour que
+     * Talos apprenne à reconnaître son propre écho. Il se coupait lui-même. Le toucher marche toujours.
+     */
+    internal fun tropCourte(reponse: AssistantState.Answered): Boolean = reponse.reply.length < REPONSE_COURTE
 
     /** Coupe la parole à Talos d'un toucher : il se tait et réécoute. */
     fun interrompre() {
