@@ -23,6 +23,7 @@ object TexteOral {
         t = Regex("""\bn°\s?(?=\d)""", RegexOption.IGNORE_CASE).replace(t, "numéro ")
         t = nombres(t)
         t = infinitifs(t)
+        t = initiales(t)
         return t
     }
 
@@ -143,6 +144,25 @@ object TexteOral {
             if (mot.lowercase() in GARDER_ER || mot.length < 4 || mot.any { it.isUpperCase() } && mot.drop(1).any { it.isUpperCase() }) mot
             else m.groupValues[1] + "é"
         }
+
+    // --- Lettres seules ------------------------------------------------------------------
+
+    /**
+     * « Hugo H » : une initiale seule se lit mal (« Hugo heu… »). On l'écrit comme elle se dit.
+     * Les sigles (SMS, GPS) sont déjà bien lus. « A » et « Y » restent : ce sont aussi des mots.
+     */
+    private fun initiales(texte: String): String =
+        Regex("""(?<![\p{L}\d'’.-])([B-XZ])\.?(?![\p{L}\d'’-])""").replace(texte) { m ->
+            val nom = LETTRES[m.groupValues[1][0]] ?: return@replace m.value
+            // Le point d'une initiale n'est pas une fin de phrase, sauf tout au bout.
+            nom + if (m.value.endsWith(".") && m.range.last == texte.trimEnd().lastIndex) "." else ""
+        }
+
+    private val LETTRES = mapOf(
+        'B' to "bé", 'C' to "cé", 'D' to "dé", 'E' to "eu", 'F' to "èf", 'G' to "jé", 'H' to "ache", 'I' to "i",
+        'J' to "ji", 'K' to "ka", 'L' to "èl", 'M' to "èm", 'N' to "ène", 'O' to "o", 'P' to "pé", 'Q' to "ku",
+        'R' to "ère", 'S' to "èsse", 'T' to "té", 'U' to "u", 'V' to "vé", 'W' to "double vé", 'X' to "ixe", 'Z' to "zède"
+    )
 
     private val UNITES_MOTS = listOf(
         "zéro", "un", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf",
