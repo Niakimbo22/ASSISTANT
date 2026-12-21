@@ -90,6 +90,13 @@ def entrainer(pos, sources, steps, lot=1024, depart=None):
     return model
 
 
+def exporter(model, sortie):
+    model.eval()
+    torch.onnx.export(model, torch.zeros(1, 16, 96), sortie, input_names=["x"], output_names=["out"],
+                      dynamic_axes={"x": {0: "n"}, "out": {0: "n"}}, opset_version=13, dynamo=False)
+    print("exporté", sortie, flush=True)
+
+
 def durs(model, blocs, seuil=0.1, maxi=60_000):
     """Les faux réveils du modèle dans du son réel."""
     trouves = []
@@ -122,17 +129,20 @@ if __name__ == "__main__":
         torch.save(model.state_dict(), "talos_base.pt")
     difficiles = np.zeros((0, 16, 96), np.float16)
     for passe in range(2):
-        flux = [ACAV[i:i + 100_000] for i in range(0, N_ACAV, 100_000)]
-        difficiles = np.concatenate([difficiles, durs(model, flux + [fenetres(f, 2) for f in francais + [anglais]] + [proches])])
+        if not os.path.exists(f"durs_{passe}.npy"):
+            flux = [ACAV[i:i + 100_000] for i in range(0, N_ACAV, 100_000)]
+            np.save(f"durs_{passe}.npy", durs(model, flux + [fenetres(f, 2) for f in francais + [anglais]] + [proches]))
+        difficiles = np.concatenate([difficiles, np.load(f"durs_{passe}.npy")])
         # Positifs que tout le monde rate : des clips mal prononcés, pas des « Talos ».
         s = scores(model, pos)
         garde = s > 0.02
+        if os.path.exists(f"talos_{passe}.pt"):
+            model.load_state_dict(torch.load(f"talos_{passe}.pt"))
+            pos = pos[garde]
+            continue
         print(f"passe {passe + 2} : {np.mean(~garde):.1%} de positifs écartés", flush=True)
         pos = pos[garde]
         model = entrainer(pos, [(0.2, proches), (0.25, general), (0.2, parole), (0.35, difficiles)], int(14000 * ampleur), depart=model)
         torch.save(model.state_dict(), f"talos_{passe}.pt")
     sortie = sys.argv[1] if len(sys.argv) > 1 else "talos.onnx"
-    model.eval()
-    torch.onnx.export(model, torch.zeros(1, 16, 96), sortie, input_names=["x"], output_names=["out"],
-                      dynamic_axes={"x": {0: "n"}, "out": {0: "n"}}, opset_version=13, dynamo=False)
-    print("exporté", sortie)
+    exporter(model, sortie)
