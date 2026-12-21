@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.core.wake.VoixApprise
 import com.nico.assistant.core.wake.WakeWord
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.ui.theme.Ios
@@ -44,7 +45,8 @@ import com.nico.assistant.ui.theme.TalosOrb
 @Composable
 fun TalosSetupScreen(
     onBack: () -> Unit,
-    onRequestPermission: (Permission) -> Unit
+    onRequestPermission: (Permission) -> Unit,
+    onApprendreVoix: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
@@ -111,7 +113,7 @@ fun TalosSetupScreen(
                 WakeWord.entries.forEach { option ->
                     row {
                         IosRow(
-                            title = if (option == WakeWord.TALOS) "${option.label} (bêta)" else option.label,
+                            title = option.label,
                             subtitle = option.hint,
                             icon = {
                                 IosIconTile(
@@ -129,6 +131,39 @@ fun TalosSetupScreen(
                             }
                         )
                     }
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "voix") {
+            val apprise = remember(word, resume) { VoixApprise.existe(context, word) }
+            var maVoix by remember { mutableStateOf(prefs.wakeMyVoice) }
+            IosSection(
+                header = "Ta voix",
+                footer = if (apprise) "Il compare chaque appel à ta façon de dire son nom. Quelqu'un d'autre peut encore le réveiller. S'il te rate, recommence."
+                else "En 11 phrases, il apprend comment tu dis son nom et à quoi ressemble ta voix normale. Tout reste sur ton téléphone.",
+                separatorInset = 60.dp
+            ) {
+                if (apprise) row {
+                    IosRow(
+                        title = "S'aider de ma voix",
+                        icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.green) },
+                        accessory = IosAccessory.Switch(maVoix) {
+                            maVoix = it
+                            prefs.wakeMyVoice = it
+                            TalosService.restart(context)
+                        }
+                    )
+                }
+                row {
+                    IosRow(
+                        title = if (apprise) "Réapprendre ma voix" else "Apprendre ma voix",
+                        subtitle = if (apprise) null else "Moins de réveils pour rien",
+                        icon = { IosIconTile(Symbols.MicFilled, colors.purple) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = { if (Permission.MICRO.isGranted(context)) onApprendreVoix() else onRequestPermission(Permission.MICRO) }
+                    )
                 }
             }
             IosSectionGap()

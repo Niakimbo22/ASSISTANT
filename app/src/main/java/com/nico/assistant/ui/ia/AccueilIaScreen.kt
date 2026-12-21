@@ -322,7 +322,7 @@ private fun Pret(reglages: ReglagesIa, cleValide: Boolean, modele: ModeleLocal.E
                 }
             )
         }
-        Recap(ok = true, texte = "Appui long sur le bouton power, ou « Hey Jarvis », puis parle")
+        Recap(ok = true, texte = "Appui long sur le bouton power, ou son nom, puis parle")
         Spacer(Modifier.height(18.dp))
         Text(
             "Essaie : « Mets un minuteur de 5 minutes et dis-moi une blague ».",
