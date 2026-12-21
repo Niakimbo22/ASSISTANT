@@ -64,6 +64,8 @@ fun SystemSettingsScreen(
     onOpenTalos: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenIa: () -> Unit,
+    onOpenPropositions: () -> Unit,
+    onRejouerAccueil: () -> Unit,
     onRequestPermission: (Permission) -> Unit
 ) {
     val context = LocalContext.current
@@ -117,6 +119,16 @@ fun SystemSettingsScreen(
                         value = ia.cerveau.titre,
                         accessory = IosAccessory.Chevron,
                         onClick = onOpenIa
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Propositions",
+                        subtitle = "Mode avion, casque, batterie, nuit",
+                        icon = { IosIconTile(Symbols.TouchAppFilled, colors.orange) },
+                        value = if (remember(resume) { com.nico.assistant.propositions.ReglagesPropositions(context).actives }) "Activées" else "Coupées",
+                        accessory = IosAccessory.Chevron,
+                        onClick = onOpenPropositions
                     )
                 }
                 row {
@@ -300,6 +312,15 @@ fun SystemSettingsScreen(
 
         item(key = "avance") {
             IosSection(header = "Pour les curieux", separatorInset = 60.dp) {
+                row {
+                    IosRow(
+                        title = "Rejouer le premier accueil",
+                        subtitle = "Tes réglages restent, sauf ce que tu y changes",
+                        icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.purple) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = onRejouerAccueil
+                    )
+                }
                 row {
                     IosRow(
                         title = "Historique des demandes",

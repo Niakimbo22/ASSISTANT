@@ -147,6 +147,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Propositions de Talos : boutons « Oui » et « Non » de la notification. -->
+        <receiver
+            android:name=".propositions.RecepteurProposition"
+            android:exported="false" />
+
         <!-- Mise à jour intégrée : réponses de l'installateur système. -->
         <receiver
             android:name=".maj.RecepteurInstallation"

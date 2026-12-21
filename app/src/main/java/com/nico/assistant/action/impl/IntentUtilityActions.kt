@@ -130,6 +130,7 @@ class SetAlarmAction : Action {
             .putExtra(AlarmClock.EXTRA_MINUTES, minutes)
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .putExtra(AlarmClock.EXTRA_MESSAGE, params[PARAM_MESSAGE].orEmpty())
+        joursCalendrier(params[PARAM_DAYS]).takeIf { it.isNotEmpty() }?.let { intent.putExtra(AlarmClock.EXTRA_DAYS, it) }
 
         return ctx.launch(intent, "Réveil à %02d:%02d".format(hours, minutes))
     }
@@ -137,6 +138,13 @@ class SetAlarmAction : Action {
     companion object {
         const val PARAM_TIME = "time"
         const val PARAM_MESSAGE = "message"
+
+        /** Jours de répétition, « 1,2,5 » (1 = lundi), réservé aux propositions. Vide : une seule fois. */
+        const val PARAM_DAYS = "days"
+
+        /** Lundi = 1 chez nous, dimanche = 1 chez Android. */
+        internal fun joursCalendrier(jours: String?): ArrayList<Int> =
+            ArrayList(jours.orEmpty().split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..7 }.map { it % 7 + 1 })
     }
 }
 

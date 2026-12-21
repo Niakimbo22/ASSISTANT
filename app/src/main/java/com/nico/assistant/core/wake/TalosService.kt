@@ -26,6 +26,7 @@ import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.session.MicArbiter
 import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.propositions.Guetteur
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.ui.assist.AssistActivity
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +95,8 @@ class TalosService : Service(), MicArbiter.Holder {
             refreshNotification()
         }
         garde.demarrer()
+        // Ce service vit en permanence : il sert aussi à remarquer mode avion, casque, chargeur…
+        Guetteur.brancher(this, HOTE)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -285,6 +288,7 @@ class TalosService : Service(), MicArbiter.Holder {
     }
 
     override fun onDestroy() {
+        Guetteur.debrancher(HOTE)
         garde.arreter()
         MicArbiter.unregister(this)
         engine.stop()
@@ -295,6 +299,7 @@ class TalosService : Service(), MicArbiter.Holder {
 
     companion object {
         private const val TAG = "NICO_WAKE"
+        private const val HOTE = "ecoute"
         /** Nouveau canal : l'importance d'un canal ne se change plus une fois créé. */
         private const val CHANNEL_LISTENING = "talos_ecoute_discret"
         private const val OLD_CHANNEL_LISTENING = "talos_ecoute"
