@@ -227,10 +227,12 @@ private fun Bienvenue() {
         actif = true
         // Pas de voix robotique : Talos ne se présente que si sa voix naturelle est là. Sinon,
         // elle se télécharge dès maintenant (en Wi-Fi) et sera prête à la fin de l'accueil.
-        if (VoixNaturelle.estDisponible(context)) {
-            TtsManager.shared(context).speak("Bonjour. Je suis Talos. À partir de maintenant, parle-moi normalement.")
-        } else {
-            ModeleVoix.telecharger(context, wifiSeulement = true)
+        runCatching {
+            if (VoixNaturelle.estDisponible(context)) {
+                TtsManager.shared(context).speak("Bonjour. Je suis Talos. À partir de maintenant, parle-moi normalement.")
+            } else {
+                ModeleVoix.telecharger(context, wifiSeulement = true)
+            }
         }
     }
     Column(

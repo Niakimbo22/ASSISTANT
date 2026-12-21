@@ -80,7 +80,13 @@ object ModeleLocal {
             .setDestinationUri(Uri.fromFile(partiel(app)))
             .setAllowedOverMetered(!wifiSeulement)
             .setAllowedOverRoaming(false)
-        val id = gestionnaire(app).enqueue(requete)
+        val id = try {
+            gestionnaire(app).enqueue(requete)
+        } catch (e: Exception) {
+            Log.e(TAG, "Téléchargement impossible", e)
+            _etat.value = Etat.Erreur("Téléchargement impossible : ${e.message ?: "erreur inconnue"}")
+            return
+        }
         prefs(app).edit().putLong(K_ID, id).apply()
         _etat.value = Etat.EnCours(0, 0)
         suivre(app, id)
