@@ -57,6 +57,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_WAKE_MY_VOICE, true)
         set(value) = sp.edit().putBoolean(KEY_WAKE_MY_VOICE, value).apply()
 
+    /** Reconnaître l'utilisateur à sa voix, et répondre aux autres sans rien de personnel. */
+    var knowMe: Boolean
+        get() = sp.getBoolean(KEY_KNOW_ME, true)
+        set(value) = sp.edit().putBoolean(KEY_KNOW_ME, value).apply()
+
+    /** Résultat du test du son partagé : nom de `PartageMicro`. */
+    var partageMicro: String
+        get() = sp.getString(KEY_PARTAGE_MICRO, "INCONNU").orEmpty()
+        set(value) = sp.edit().putString(KEY_PARTAGE_MICRO, value).apply()
+
     /** Petit son quand Talos se réveille. */
     var wakeChime: Boolean
         get() = sp.getBoolean(KEY_WAKE_CHIME, true)
@@ -88,6 +98,8 @@ class Prefs(context: Context) {
         private const val KEY_WAKE_WORD = "wake_word_modele"
         private const val KEY_WAKE_SENSITIVITY = "wake_sensitivity"
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
+        private const val KEY_KNOW_ME = "know_me"
+        private const val KEY_PARTAGE_MICRO = "partage_micro"
         private const val KEY_WAKE_CHIME = "wake_chime"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
         private const val KEY_APPEARANCE = "appearance"

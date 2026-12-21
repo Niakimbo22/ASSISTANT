@@ -23,6 +23,8 @@ import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.core.wake.VoixApprise
 import com.nico.assistant.core.wake.WakeWord
+import com.nico.assistant.core.voix.PartageMicro
+import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosAccessory
@@ -138,6 +140,9 @@ fun TalosSetupScreen(
 
         item(key = "voix") {
             val apprise = remember(word, resume) { VoixApprise.existe(context, word) }
+            val connu = remember(resume) { QuiParle.existe(context) }
+            val partage = remember(resume) { PartageMicro.de(prefs.partageMicro).possible }
+            var moi by remember { mutableStateOf(prefs.knowMe) }
             var maVoix by remember { mutableStateOf(prefs.wakeMyVoice) }
             IosSection(
                 header = "Ta voix",
@@ -154,6 +159,14 @@ fun TalosSetupScreen(
                             prefs.wakeMyVoice = it
                             TalosService.restart(context)
                         }
+                    )
+                }
+                if (connu) row {
+                    IosRow(
+                        title = "Savoir que c'est moi",
+                        subtitle = if (partage) "Aux autres, il répond sans rien dire de personnel" else "Impossible avec le moteur vocal de ce téléphone",
+                        icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.indigo) },
+                        accessory = if (partage) IosAccessory.Switch(moi) { moi = it; prefs.knowMe = it } else IosAccessory.None
                     )
                 }
                 row {

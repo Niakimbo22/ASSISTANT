@@ -26,6 +26,11 @@ import kotlin.math.sqrt
  */
 class EcouteInterruption(private val context: Context) {
 
+    /** Le début de la phrase dite par-dessus Talos, pour ne pas le perdre. */
+    @Volatile
+    var debut = ShortArray(0)
+        private set
+
     /** Suspend jusqu'à ce que l'utilisateur coupe la parole à Talos. À annuler quand Talos a fini. */
     suspend fun attendre(mode: ModeInterruption, tts: TtsManager) {
         if (mode == ModeInterruption.TOUCHER) awaitCancellation()
@@ -65,12 +70,16 @@ class EcouteInterruption(private val context: Context) {
         DetecteurVoix(context).use { voix ->
             val detecteur = DetecteurInterruption()
             val brut = ShortArray(DetecteurInterruption.TRAME)
+            val derniers = ArrayDeque<ShortArray>()
             while (actif()) {
                 if (!lire(micro, brut, actif)) return false
+                derniers.addLast(brut.copyOf())
+                if (derniers.size > DEBUT) derniers.removeFirst()
                 val trame = FloatArray(brut.size) { brut[it] / 32768f }
                 val volume = sqrt(trame.fold(0f) { s, x -> s + x * x } / trame.size)
                 if (detecteur.trame(volume, tts.volumeJoue(), voix.probabilite(trame))) {
                     Log.i(TAG, "Coupé à la voix")
+                    debut = ShortArray(derniers.size * brut.size) { derniers[it / brut.size][it % brut.size] }
                     return true
                 }
             }
@@ -123,5 +132,8 @@ class EcouteInterruption(private val context: Context) {
     private companion object {
         const val TAG = "NICO_COUPURE"
         const val FREQUENCE = 16_000
+
+        /** ~450 ms : le temps qu'il a fallu pour être sûr que quelqu'un parlait. */
+        const val DEBUT = 14
     }
 }

@@ -15,7 +15,9 @@ data class ProfilTalos(
     val souvenirs: List<String>,
     val maintenant: Long,
     /** Le cerveau local est petit : on lui parle plus simplement. */
-    val compact: Boolean = false
+    val compact: Boolean = false,
+    /** Quelqu'un d'autre que le propriétaire du téléphone parle. */
+    val invite: Boolean = false
 )
 
 /**
@@ -28,6 +30,13 @@ object Personnalite {
         val nom = p.appellation.ifBlank { null }
         appendLine("Tu es Talos, l'assistant vocal personnel installé sur le téléphone Android de ${nom ?: "l'utilisateur"}.")
         appendLine(caractere(p.ton, nom, p.humour))
+        if (p.invite) {
+            appendLine(
+                "La voix qui te parle n'est pas celle du propriétaire du téléphone. Aide cette personne normalement, " +
+                    "mais ne révèle rien de personnel sur lui (messages, contacts, habitudes, ce qui a été dit avant). " +
+                    "Si on te demande ce genre de chose, dis simplement que tu ne le partages qu'avec lui."
+            )
+        }
         appendLine()
         appendLine("Façon de parler :")
         appendLine("- Tes réponses sont lues à voix haute. ${p.longueur.consigne}")

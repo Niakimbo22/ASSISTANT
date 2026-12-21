@@ -3,6 +3,7 @@ package com.nico.assistant.ia
 import android.util.Log
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.core.voix.Locuteur
 import kotlinx.coroutines.CancellationException
 
 /** Ce que Talos est en train de faire, pour la carte d'écoute. */
@@ -38,9 +39,10 @@ interface EnvironnementIa {
     /** Cerveaux utilisables, par ordre de préférence. Vide : IA désactivée ou pas configurée. */
     fun cerveaux(): List<Cerveau>
 
-    suspend fun systeme(compact: Boolean): String
+    /** @param invite quelqu'un d'autre que l'utilisateur parle : rien de personnel */
+    suspend fun systeme(compact: Boolean, invite: Boolean = false): String
 
-    suspend fun outils(): List<OutilIa>
+    suspend fun outils(invite: Boolean = false): List<OutilIa>
 
     /** Exécute un outil (sans confirmation : l'agent s'en charge avant). */
     suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil
@@ -73,6 +75,13 @@ class TalosIa(
     /** Le cerveau préféré vient d'échouer : inutile de le redemander avant cet instant. */
     private var reprise = 0L
 
+    /** La conversation en cours est menée par quelqu'un d'autre que l'utilisateur. */
+    var avecInvite = false
+        private set
+
+    /** Pas sûr que ce soit l'utilisateur : on demande avant d'appeler ou d'écrire en son nom. */
+    private var prudent = false
+
     val estPrete: Boolean get() = env.cerveaux().isNotEmpty()
 
     /** Une conversation récente est encore ouverte : la suite va directement à l'IA. */
@@ -102,11 +111,27 @@ class TalosIa(
         phrase: String,
         suivi: (EtapeIa) -> Unit = {},
         confirmateur: Confirmateur = Confirmateur.REFUSE,
-        parole: Parole = Parole.MUETTE
+        parole: Parole = Parole.MUETTE,
+        qui: Locuteur? = null
     ): ResultatIa {
         val candidats = env.cerveaux()
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
-        if (!enConversation) oublierConversation()
+        if (!enConversation) {
+            oublierConversation()
+            avecInvite = false
+        }
+        // Un doute ne change rien à la conversation en cours. Quelqu'un d'autre prend la suite :
+        // il repart de zéro, sans entendre ce que Talos sait de l'utilisateur.
+        val invite = when (qui) {
+            Locuteur.AUTRE -> true
+            Locuteur.INCERTAIN -> avecInvite
+            Locuteur.TOI, null -> false
+        }
+        if (invite != avecInvite) {
+            oublierConversation()
+            avecInvite = invite
+        }
+        prudent = qui != null && qui != Locuteur.TOI
 
         // La conversation garde son cerveau, sauf s'il n'était qu'un remplaçant : l'IA du
         // téléphone est bien plus lente, on revient à Gemini dès qu'il a une chance de répondre.
@@ -157,8 +182,8 @@ class TalosIa(
         suivi(EtapeIa.Reflechit(cerveau.nom))
         val s = session?.takeIf { cerveauSession === cerveau } ?: run {
             fermerSession()
-            outilsSession = env.outils()
-            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI) + rappel(), outilsSession).also {
+            outilsSession = env.outils(avecInvite)
+            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI, invite = avecInvite) + rappel(), outilsSession).also {
                 session = it
                 cerveauSession = cerveau
             }
@@ -219,7 +244,7 @@ class TalosIa(
         val libelle = outil?.libelle ?: appel.nom
         suivi(EtapeIa.Agit(libelle, outil?.type))
 
-        if (outil?.aConfirmer == true) {
+        if (outil != null && (outil.aConfirmer || (prudent && outil.type in ENGAGENT))) {
             val detail = appel.arguments.values.filterNotNull().joinToString(" ").take(80)
             val ok = confirmateur.confirmer("Je lance « $libelle »${if (detail.isNotBlank()) " : $detail" else ""} ?")
             if (!ok) {
@@ -267,6 +292,9 @@ class TalosIa(
             ActionType.OPEN_SETTINGS, ActionType.CALL_NUMBER, ActionType.OPEN_WHATSAPP_CHAT, ActionType.SHARE_TEXT,
             ActionType.PLAY_MUSIC_SEARCH, ActionType.PLAY_MUSIC_UI, ActionType.MEDIA_CONTROL
         )
+
+        /** Ce qui se fait au nom de l'utilisateur, auprès d'autres gens. */
+        private val ENGAGENT = setOf(ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.OPEN_WHATSAPP_CHAT)
 
         /** Garde-fou : un modèle qui appelle des outils en boucle finit par devoir conclure. */
         const val MAX_TOURS = 6

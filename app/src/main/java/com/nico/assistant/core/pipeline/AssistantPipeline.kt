@@ -14,6 +14,7 @@ import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.repo.AutomationRepository
+import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.ia.Confirmateur
 import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.ErreurCerveau
@@ -25,6 +26,7 @@ import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
@@ -106,21 +108,21 @@ class AssistantPipeline(
      * @param discret réveillé par le mot d'activation : si personne ne parle, c'était sans doute
      * un faux réveil, et Talos se rendort sans rien dire.
      */
-    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false) {
+    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false, avant: ShortArray = ShortArray(0)) {
         _state.value = AssistantState.Listening(lastReply = lastReply)
-        speech.listen().collect { event ->
+        speech.listen(avant = avant).collect { event ->
             when (event) {
                 is SpeechEvent.Ready -> _state.value = AssistantState.Listening(lastReply = lastReply)
                 is SpeechEvent.Level -> updateLevel(event.rms)
                 is SpeechEvent.Partial -> updatePartial(event.text)
-                is SpeechEvent.Final -> handle(event.best, event.alternatives, followUp)
+                is SpeechEvent.Final -> handle(event.best, event.alternatives, followUp, event.qui)
                 is SpeechEvent.Failed -> if (followUp || (discret && event.rienEntendu)) _state.value = AssistantState.Idle else fail(event.message)
             }
         }
     }
 
     /** Point d'entrée testable : ce que ferait le pipeline pour une phrase déjà transcrite. */
-    suspend fun handle(rawHeard: String, rawAlternatives: List<String> = emptyList(), followUp: Boolean = false) {
+    suspend fun handle(rawHeard: String, rawAlternatives: List<String> = emptyList(), followUp: Boolean = false, qui: Deferred<Locuteur?>? = null) {
         // Dit d'une traite, le mot d'activation arrive parfois dans la transcription.
         val words = wakeWords()
         val heard = stripWakeWord(rawHeard, words)
@@ -140,14 +142,14 @@ class AssistantPipeline(
         if (brain != null && (followUp || brain.enConversation)) {
             val outcome = engine.match(heard, alternatives)
             if (!followUp && outcome is MatchOutcome.Confident) return execute(outcome.result, heard)
-            return askAi(brain, heard)
+            return askAi(brain, heard, qui)
         }
 
         // La voie rapide : un raccourci sûr part tout de suite, sans IA ni réseau.
         when (val outcome = engine.match(heard, alternatives)) {
             is MatchOutcome.Confident -> execute(outcome.result, heard)
-            is MatchOutcome.Ambiguous -> if (brain != null) askAi(brain, heard) else ask(heard, outcome.top)
-            MatchOutcome.NoMatch -> if (brain != null) askAi(brain, heard) else notUnderstood(heard)
+            is MatchOutcome.Ambiguous -> if (brain != null) askAi(brain, heard, qui) else ask(heard, outcome.top)
+            MatchOutcome.NoMatch -> if (brain != null) askAi(brain, heard, qui) else notUnderstood(heard)
         }
     }
 
@@ -166,9 +168,11 @@ class AssistantPipeline(
         ia?.oublierConversation()
     }
 
-    private suspend fun askAi(brain: TalosIa, heard: String) {
+    private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?) {
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
         var cerveau = brain.cerveauProbable.orEmpty()
+        // Calculé pendant la transcription ; s'il tarde, on fait comme dans le doute.
+        val locuteur = qui?.let { withTimeoutOrNull(QUI_MS) { it.await() to true }?.let { r -> r.first } ?: if (it.isCompleted) null else Locuteur.INCERTAIN }
         var ecranQuitte = false
         val dit = StringBuilder()
         val echange = currentCoroutineContext().job
@@ -204,12 +208,13 @@ class AssistantPipeline(
                     }
                 },
                 confirmateur = Confirmateur { question -> confirm(heard, question) },
-                parole = parole
+                parole = parole,
+                qui = locuteur
             )
             if (!result.dejaDit) speaker.ajouter(result.texte)
             speaker.finir()
             _state.value = AssistantState.Answered(
-                heard, result.texte, result.actions, result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte
+                heard, result.texte, result.actions, if (brain.avecInvite) "${result.cerveau} · invité" else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte
             )
         } catch (e: CancellationException) {
             throw e
@@ -326,6 +331,7 @@ class AssistantPipeline(
 
     companion object {
         private const val TAG = "NICO_MATCH"
+        private const val QUI_MS = 700L
         private const val CONFIRM_TIMEOUT_MS = 30_000L
 
         private val YES = setOf("oui", "ouais", "yes", "vas y", "vas-y", "ok", "d'accord", "d accord", "carrément", "exactement", "confirme", "go")

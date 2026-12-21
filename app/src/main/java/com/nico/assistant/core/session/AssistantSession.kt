@@ -84,6 +84,7 @@ object AssistantSession {
         val tts = TtsManager.shared(appContext)
         // Talos parlait encore : il se tait, sinon le micro l'entendrait.
         tts.stop()
+        debutDePhrase = ShortArray(0)
         // Pendant qu'on parle, la voix naturelle se charge et la connexion à l'IA s'ouvre : la
         // réponse partira sans attente.
         tts.warmUp()
@@ -110,6 +111,10 @@ object AssistantSession {
         }
     }
 
+    /** Ce que l'utilisateur a dit pour couper Talos, à ajouter à la phrase qui suit. */
+    @Volatile
+    private var debutDePhrase = ShortArray(0)
+
     /** Complété quand l'utilisateur touche la carte pour couper Talos. */
     private var toucher: CompletableDeferred<Unit>? = null
 
@@ -122,13 +127,17 @@ object AssistantSession {
             val tts = TtsManager.shared(appContext)
             val coupure = CompletableDeferred<Unit>().also { toucher = it }
             val travail = async {
-                pipeline.listenAndRun(followUp, lastReply, discret)
+                val avant = debutDePhrase
+                debutDePhrase = ShortArray(0)
+                pipeline.listenAndRun(followUp, lastReply, discret, avant)
                 if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = 120_000)
             }
             val guet = launch {
                 // Le micro sert d'abord à écouter la demande : on ne guette que pendant la réponse.
                 pipeline.state.first { it is AssistantState.Answered && it.coupableALaVoix && tts.isSpeaking }
-                EcouteInterruption(appContext).attendre(ReglagesIa(appContext).interruption, tts)
+                val ecoute = EcouteInterruption(appContext)
+                ecoute.attendre(ReglagesIa(appContext).interruption, tts)
+                debutDePhrase = ecoute.debut
                 coupure.complete(Unit)
             }
             val coupe = select {

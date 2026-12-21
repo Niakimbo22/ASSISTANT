@@ -63,6 +63,17 @@ Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, 
 - **« S'aider de ma voix »** (`ApprentissageVoix`, `SignatureVoix`) : 11 phrases lues, et une petite régression logistique apprise sur le téléphone. Aucun enregistrement gardé. Elle écarte presque tous les faux réveils, mais **ne distingue pas les personnes** : simulé, le « Talos » de quelqu'un d'autre passe 9 fois sur 10.
 - Entraînement et mesures : `outils/talos/LISEZMOI.md`.
 
+## Qui parle
+
+Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon il répond quand même, sans rien de personnel.
+
+- **Sur la phrase, pas sur le mot** (`core/voix/QuiParle`) : CAM++ (512 nombres), appris sur les phrases longues de la séance. Mesuré sur 36 vrais lecteurs français, avec 7 phrases d'apprentissage : à 2 s de parole, la bonne personne est reconnue 98 % du temps, une autre est prise pour elle 1,5 % du temps.
+- **Trois réponses** : `TOI` (tout comme avant), `AUTRE` (conversation neuve, sans prénom, ni souvenirs, ni mémorisation), `INCERTAIN` (la conversation en cours continue). Hors `TOI`, un appel, un SMS ou WhatsApp demande un « oui ».
+- **Les raccourcis** partent toujours, quelle que soit la voix.
+- **Le son** (`core/voix/MicroPartage`) : Talos tient le micro et passe le son au moteur vocal (`EXTRA_AUDIO_SOURCE`, Android 13+). Tous les moteurs ne l'acceptent pas : la séance se termine par un test, en lui repassant une phrase enregistrée. S'il échoue, l'écoute reste comme avant et la reconnaissance est coupée.
+- **Phrase dite par-dessus Talos** : avec le son partagé, son début est renvoyé au moteur vocal au lieu d'être perdu.
+- Ça personnalise, **ça ne protège pas** : un enregistrement ou une voix proche peut tromper le modèle.
+
 ## Écrans
 
 - **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et peut être revu depuis les réglages. Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, personnalité et voix, récapitulatif avec « Essayer maintenant ».

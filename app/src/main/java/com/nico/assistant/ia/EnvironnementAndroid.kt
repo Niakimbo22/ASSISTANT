@@ -50,27 +50,29 @@ class EnvironnementAndroid(
         return CerveauGemini(reglages.cleGemini, nouveau)
     }
 
-    override suspend fun systeme(compact: Boolean): String = Personnalite.systeme(
+    override suspend fun systeme(compact: Boolean, invite: Boolean): String = Personnalite.systeme(
         ProfilTalos(
-            appellation = reglages.appellation,
+            invite = invite,
+            appellation = if (invite) "" else reglages.appellation,
             ton = reglages.ton,
             longueur = reglages.longueur,
             humour = reglages.humour,
             piloter = reglages.piloter,
-            memoire = reglages.memoire,
-            souvenirs = if (reglages.memoire) memoire.souvenirs.value.map { it.texte } else emptyList(),
+            memoire = reglages.memoire && !invite,
+            souvenirs = if (reglages.memoire && !invite) memoire.souvenirs.value.map { it.texte } else emptyList(),
             maintenant = horloge(),
             compact = compact
         )
     )
 
-    override suspend fun outils(): List<OutilIa> {
+    override suspend fun outils(invite: Boolean): List<OutilIa> {
+        val memoire = reglages.memoire && !invite
         if (!reglages.piloter) {
-            return CatalogueOutils.construire(emptyList(), emptyList(), reglages.memoire)
+            return CatalogueOutils.construire(emptyList(), emptyList(), memoire)
         }
         val actions = ActionRegistry.all.filter { disponible(it.backend) || it.hasFallback }
         val raccourcis = runCatching { repository.enabledAutomations().map { it.name } }.getOrDefault(emptyList())
-        return CatalogueOutils.construire(actions, raccourcis, reglages.memoire)
+        return CatalogueOutils.construire(actions, raccourcis, memoire)
     }
 
     private fun disponible(backend: Backend): Boolean = when (backend) {

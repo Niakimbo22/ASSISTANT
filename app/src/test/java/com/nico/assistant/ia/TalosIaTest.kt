@@ -1,6 +1,7 @@
 package com.nico.assistant.ia
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.voix.Locuteur
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,8 +60,8 @@ class TalosIaTest {
         var reparations = 0
 
         override fun cerveaux() = cerveaux
-        override suspend fun systeme(compact: Boolean) = if (compact) "compact" else "complet"
-        override suspend fun outils() = outils
+        override suspend fun systeme(compact: Boolean, invite: Boolean) = (if (compact) "compact" else "complet") + if (invite) " invité" else ""
+        override suspend fun outils(invite: Boolean) = outils
         override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
             executes += appel
             return resultat(appel)
@@ -76,6 +77,7 @@ class TalosIaTest {
         val OUTILS = listOf(
             OutilIa("action_set_timer", "Minuteur.", libelle = "Minuteur", type = ActionType.SET_TIMER),
             OutilIa("action_run_shell", "Shell.", libelle = "Commande", type = ActionType.RUN_SHELL, aConfirmer = true),
+            OutilIa("action_send_sms", "SMS.", libelle = "SMS", type = ActionType.SEND_SMS),
             OutilIa(CatalogueOutils.MEMORISER, "Retient.", libelle = "Je retiens")
         )
         val MINUTEUR = AppelOutil("action_set_timer", mapOf("duree" to 5L))
@@ -370,6 +372,34 @@ class TalosIaTest {
         val r = talos.traiter("trois")
         assertEquals("Gemini", r.cerveau)
         assertTrue(gemini.systemeRecu!!.contains("Je suis lent."))
+    }
+
+    @Test
+    fun `quelqu un d autre repart de zero et sans rien de personnel`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(txt("un"), txt("deux"), txt("trois"), txt("quatre")))
+        val talos = TalosIa(FauxEnv(listOf(cerveau)), horloge = { 1_000L })
+        talos.traiter("moi", qui = Locuteur.TOI)
+        assertEquals("complet", cerveau.systemeRecu)
+        talos.traiter("un pote", qui = Locuteur.AUTRE)
+        assertEquals("complet invité", cerveau.systemeRecu)
+        assertTrue(talos.avecInvite)
+        // Un doute ne change pas d'interlocuteur.
+        talos.traiter("oui", qui = Locuteur.INCERTAIN)
+        assertEquals(2, cerveau.ouvertures)
+        talos.traiter("c'est encore moi", qui = Locuteur.TOI)
+        assertEquals("complet", cerveau.systemeRecu)
+        assertFalse(talos.avecInvite)
+    }
+
+    @Test
+    fun `un SMS part sans question pour toi, avec un oui sinon`() = runTest {
+        val sms = AppelOutil("action_send_sms", mapOf("message" to "j'arrive"))
+        for ((qui, attendu) in listOf(Locuteur.TOI to false, null to false, Locuteur.INCERTAIN to true, Locuteur.AUTRE to true)) {
+            var demande = false
+            val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(sms), txt("Fait.")))))
+            TalosIa(env).traiter("envoie", confirmateur = { demande = true; true }, qui = qui)
+            assertEquals("$qui", attendu, demande)
+        }
     }
 
     @Test
