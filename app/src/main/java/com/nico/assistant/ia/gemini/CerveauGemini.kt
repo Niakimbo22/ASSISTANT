@@ -9,7 +9,10 @@ import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
 import com.nico.assistant.ia.SessionCerveau
 import com.nico.assistant.ia.TypeParam
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -29,8 +32,10 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /** Réponse HTTP brute. */
 data class ReponseHttp(val code: Int, val corps: String)
@@ -40,36 +45,75 @@ interface TransportHttp {
     fun post(url: String, entetes: Map<String, String>, corps: String): ReponseHttp
     fun get(url: String, entetes: Map<String, String>): ReponseHttp
 
+    /**
+     * Comme [post], mais [surLigne] reçoit la réponse ligne par ligne, dès son arrivée. Le corps
+     * rendu ne sert qu'aux erreurs. Annulable : couper la parole à Talos ferme la connexion.
+     */
+    suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp =
+        withContext(Dispatchers.IO) { post(url, entetes, corps) }.also { r ->
+            if (r.code in 200..299) r.corps.lineSequence().forEach(surLigne)
+        }
+
     companion object {
         val DEFAUT: TransportHttp = object : TransportHttp {
             override fun post(url: String, entetes: Map<String, String>, corps: String) = appel(url, "POST", entetes, corps)
             override fun get(url: String, entetes: Map<String, String>) = appel(url, "GET", entetes, null)
 
-            private fun appel(url: String, methode: String, entetes: Map<String, String>, corps: String?): ReponseHttp {
+            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp {
                 val cnx = URL(url).openConnection() as HttpURLConnection
-                try {
-                    cnx.requestMethod = methode
-                    cnx.connectTimeout = 10_000
-                    cnx.readTimeout = 30_000
-                    entetes.forEach { (k, v) -> cnx.setRequestProperty(k, v) }
-                    if (corps != null) {
-                        cnx.doOutput = true
-                        cnx.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                        cnx.outputStream.use { it.write(corps.toByteArray(Charsets.UTF_8)) }
+                return suspendCancellableCoroutine { suite ->
+                    suite.invokeOnCancellation {
+                        // Hors du fil principal : fermer une connexion touche au réseau.
+                        Dispatchers.IO.asExecutor().execute { runCatching { cnx.disconnect() } }
                     }
-                    val code = cnx.responseCode
-                    val flux = if (code in 200..299) cnx.inputStream else cnx.errorStream
-                    return ReponseHttp(code, flux?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty())
-                } finally {
-                    cnx.disconnect()
+                    Dispatchers.IO.asExecutor().execute {
+                        val resultat = runCatching {
+                            val code = envoyer(cnx, "POST", entetes, corps)
+                            if (code in 200..299) {
+                                cnx.inputStream.bufferedReader(Charsets.UTF_8).useLines { lignes ->
+                                    lignes.forEach { if (suite.isActive) surLigne(it) }
+                                }
+                                ReponseHttp(code, "")
+                            } else {
+                                ReponseHttp(code, lire(cnx.errorStream))
+                            }
+                        }
+                        // Sans effet si l'échange a été annulé entre-temps.
+                        suite.resumeWith(resultat)
+                    }
                 }
             }
+
+            private fun appel(url: String, methode: String, entetes: Map<String, String>, corps: String?): ReponseHttp {
+                val cnx = URL(url).openConnection() as HttpURLConnection
+                val code = envoyer(cnx, methode, entetes, corps)
+                return ReponseHttp(code, lire(if (code in 200..299) cnx.inputStream else cnx.errorStream))
+            }
+
+            /**
+             * Pas de `disconnect()` après coup : lue jusqu'au bout, la connexion reste ouverte et
+             * sert à la demande suivante, sans refaire la poignée de main TLS.
+             */
+            private fun envoyer(cnx: HttpURLConnection, methode: String, entetes: Map<String, String>, corps: String?): Int {
+                cnx.requestMethod = methode
+                cnx.connectTimeout = 5_000
+                cnx.readTimeout = 25_000
+                entetes.forEach { (k, v) -> cnx.setRequestProperty(k, v) }
+                if (corps != null) {
+                    cnx.doOutput = true
+                    cnx.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    cnx.outputStream.use { it.write(corps.toByteArray(Charsets.UTF_8)) }
+                }
+                return cnx.responseCode
+            }
+
+            private fun lire(flux: InputStream?): String = flux?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
         }
     }
 }
 
 /**
- * Gemini, via l'API REST gratuite de Google AI Studio. Pas de SDK : un appel HTTP par tour,
+ * Gemini, via l'API REST gratuite de Google AI Studio. Pas de SDK : un appel HTTP par tour (en flux),
  * l'historique est renvoyé à chaque fois (c'est comme ça que l'API garde le fil).
  */
 class CerveauGemini(
@@ -83,6 +127,14 @@ class CerveauGemini(
     override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau =
         SessionGemini(systeme, outils)
 
+    /** Ouvre la connexion chiffrée pendant que l'utilisateur parle encore. */
+    override suspend fun prechauffer() {
+        val t = System.currentTimeMillis()
+        if (t - derniereChauffe < CHAUFFE_MS) return
+        derniereChauffe = t
+        withContext(Dispatchers.IO) { runCatching { http.get("$BASE/models/$modele", mapOf("x-goog-api-key" to cle)) } }
+    }
+
     private inner class SessionGemini(
         private val systeme: String,
         private val outils: List<OutilIa>
@@ -94,38 +146,62 @@ class CerveauGemini(
         /** Taille de l'historique avant la demande en cours : on y revient si le tour échoue. */
         private var debutTour = 0
 
-        override suspend fun envoyer(texte: String): Reponse {
+        override suspend fun envoyer(texte: String): Reponse = envoyer(texte) {}
+
+        override suspend fun rendre(resultats: List<ResultatOutil>): Reponse = rendre(resultats) {}
+
+        override suspend fun envoyer(texte: String, surTexte: (String) -> Unit): Reponse {
+            // Échange précédent interrompu pendant une action : un appel d'outil resté sans
+            // réponse rendrait tout l'historique invalide.
+            if (FormatGemini.attendUneReponse(contenus.lastOrNull())) annulerTour()
             debutTour = contenus.size
             contenus += FormatGemini.messageUtilisateur(texte)
-            return tour()
+            return tour(surTexte)
         }
 
-        override suspend fun rendre(resultats: List<ResultatOutil>): Reponse {
+        override suspend fun rendre(resultats: List<ResultatOutil>, surTexte: (String) -> Unit): Reponse {
             contenus += FormatGemini.resultatsOutils(resultats)
-            return tour()
+            return tour(surTexte)
         }
 
-        private suspend fun tour(): Reponse {
-            val requete = FormatGemini.requete(systeme, contenus, outils)
-            val reponse = withContext(Dispatchers.IO) {
-                try {
-                    http.post(
-                        "$BASE/models/$modele:generateContent",
-                        mapOf("x-goog-api-key" to cle),
-                        requete.toString()
-                    )
-                } catch (e: IOException) {
-                    annulerTour()
-                    throw ErreurCerveau("Pas de connexion à Internet", ErreurCerveau.Type.RESEAU, e)
-                }
+        private suspend fun tour(surTexte: (String) -> Unit): Reponse {
+            val flux = FluxGemini()
+            var reponse = demander(flux, surTexte)
+            if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && modele !in SANS_REFLEXION) {
+                // Ce modèle n'accepte pas notre réglage de réflexion : on s'en passe désormais.
+                SANS_REFLEXION += modele
+                reponse = demander(flux, surTexte)
             }
             if (reponse.code !in 200..299) {
                 annulerTour()
                 throw FormatGemini.erreur(reponse.code, reponse.corps)
             }
-            val (contenu, lu) = FormatGemini.lireReponse(reponse.corps)
+            flux.erreur?.let {
+                annulerTour()
+                throw it
+            }
+            val (contenu, lu) = flux.conclure()
             contenu?.let { contenus += it }
             return lu
+        }
+
+        private suspend fun demander(flux: FluxGemini, surTexte: (String) -> Unit): ReponseHttp {
+            val reflexion = if (modele in SANS_REFLEXION) null else FormatGemini.reflexion(modele)
+            val requete = FormatGemini.requete(systeme, contenus, outils, reflexion)
+            return try {
+                http.postFlux("$BASE/models/$modele:streamGenerateContent?alt=sse", mapOf("x-goog-api-key" to cle), requete.toString()) { ligne ->
+                    val morceau = flux.ajouter(ligne)
+                    if (morceau.isNotEmpty()) surTexte(morceau)
+                }
+            } catch (e: IOException) {
+                annulerTour()
+                throw ErreurCerveau("Pas de connexion à Internet", ErreurCerveau.Type.RESEAU, e)
+            } catch (e: CancellationException) {
+                // Coupé en pleine réponse : ce qui a été dit reste dans le fil, le reste s'oublie.
+                val dit = flux.texte
+                if (dit.isBlank()) annulerTour() else contenus += FormatGemini.messageModele(dit)
+                throw e
+            }
         }
 
         /**
@@ -139,6 +215,15 @@ class CerveauGemini(
 
     companion object {
         const val BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+        /** Une connexion ouverte reste réutilisable quelques minutes. */
+        private const val CHAUFFE_MS = 45_000L
+
+        @Volatile
+        private var derniereChauffe = 0L
+
+        /** Modèles qui refusent `thinkingConfig`, appris en route. */
+        private val SANS_REFLEXION: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         /**
          * Vérifie la clé et choisit le meilleur modèle autorisé pour [mode].
@@ -159,6 +244,69 @@ class CerveauGemini(
     }
 }
 
+/**
+ * Assemble une réponse reçue en continu (SSE : des lignes `data: {…}`), morceau par morceau. Le
+ * contenu final est le même que sans flux, signatures de pensée comprises.
+ */
+class FluxGemini {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val parts = mutableListOf<JsonObject>()
+    private val visible = StringBuilder()
+    private var fin: JsonElement? = null
+    private var blocage: JsonElement? = null
+
+    /** Texte déjà reçu, hors réflexion interne. */
+    val texte: String get() = visible.toString()
+
+    /** Erreur arrivée en cours de flux (surcharge, quota). */
+    var erreur: ErreurCerveau? = null
+        private set
+
+    /** @return le nouveau texte à dire, vide s'il n'y en a pas */
+    fun ajouter(ligne: String): String {
+        val donnees = ligne.trim().removePrefix("data:").trim()
+        if (!donnees.startsWith("{")) return ""
+        val racine = runCatching { json.parseToJsonElement(donnees).jsonObject }.getOrNull() ?: return ""
+        (racine["error"] as? JsonObject)?.let { e ->
+            erreur = FormatGemini.erreur((e["code"] as? JsonPrimitive)?.longOrNull?.toInt() ?: 500, donnees)
+            return ""
+        }
+        racine["promptFeedback"]?.let { blocage = it }
+        val candidat = (racine["candidates"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return ""
+        candidat["finishReason"]?.let { fin = it }
+        val nouveau = StringBuilder()
+        ((candidat["content"] as? JsonObject)?.get("parts") as? JsonArray).orEmpty().forEach { element ->
+            val part = element as? JsonObject ?: return@forEach
+            val t = (part["text"] as? JsonPrimitive)?.content
+            if (t != null && (part["thought"] as? JsonPrimitive)?.booleanOrNull != true) nouveau.append(t)
+            val derniere = parts.lastOrNull()
+            // Le texte simple se recolle ; tout le reste (outils, signatures) est gardé tel quel.
+            if (derniere != null && part.keys == setOf("text") && derniere.keys == setOf("text")) {
+                parts[parts.lastIndex] = buildJsonObject { put("text", derniere["text"]!!.jsonPrimitive.content + t) }
+            } else {
+                parts += part
+            }
+        }
+        visible.append(nouveau)
+        return nouveau.toString()
+    }
+
+    fun conclure(): Pair<JsonObject?, Reponse> = FormatGemini.lireReponse(
+        buildJsonObject {
+            blocage?.let { put("promptFeedback", it) }
+            putJsonArray("candidates") {
+                add(buildJsonObject {
+                    if (parts.isNotEmpty()) putJsonObject("content") {
+                        put("role", "model")
+                        put("parts", JsonArray(parts.toList()))
+                    }
+                    fin?.let { put("finishReason", it) }
+                })
+            }
+        }
+    )
+}
+
 /** Conversion entre nos types et le JSON de l'API Gemini. Fonctions pures, testées. */
 object FormatGemini {
 
@@ -167,6 +315,25 @@ object FormatGemini {
     fun messageUtilisateur(texte: String): JsonObject = buildJsonObject {
         put("role", "user")
         putJsonArray("parts") { add(buildJsonObject { put("text", texte) }) }
+    }
+
+    fun messageModele(texte: String): JsonObject = buildJsonObject {
+        put("role", "model")
+        putJsonArray("parts") { add(buildJsonObject { put("text", texte) }) }
+    }
+
+    /** Vrai si [contenu] demande un outil dont le résultat n'a jamais été rendu. */
+    fun attendUneReponse(contenu: JsonObject?): Boolean =
+        (contenu?.get("parts") as? JsonArray).orEmpty().any { (it as? JsonObject)?.containsKey("functionCall") == true }
+
+    /**
+     * À la voix, chaque seconde compte : on réduit la réflexion interne au minimum utile. Les
+     * Gemini 3 se règlent par niveau, les 2.5 par budget ; Flash-Lite 2.5 ne réfléchit pas.
+     */
+    fun reflexion(modele: String): JsonObject? = when {
+        modele.startsWith("gemini-3") -> buildJsonObject { put("thinkingLevel", if ("lite" in modele) "minimal" else "low") }
+        modele.startsWith("gemini-2.5-flash") && "lite" !in modele -> buildJsonObject { put("thinkingBudget", 0) }
+        else -> null
     }
 
     fun resultatsOutils(resultats: List<ResultatOutil>): JsonObject = buildJsonObject {
@@ -207,7 +374,7 @@ object FormatGemini {
         }
     }
 
-    fun requete(systeme: String, contenus: List<JsonObject>, outils: List<OutilIa>): JsonObject = buildJsonObject {
+    fun requete(systeme: String, contenus: List<JsonObject>, outils: List<OutilIa>, reflexion: JsonObject? = null): JsonObject = buildJsonObject {
         putJsonObject("systemInstruction") {
             putJsonArray("parts") { add(buildJsonObject { put("text", systeme) }) }
         }
@@ -220,6 +387,7 @@ object FormatGemini {
         putJsonObject("generationConfig") {
             put("temperature", 0.7)
             put("maxOutputTokens", 1024)
+            reflexion?.let { put("thinkingConfig", it) }
         }
     }
 
@@ -227,8 +395,9 @@ object FormatGemini {
      * @return le contenu du modèle tel quel (à remettre dans l'historique) et ce qu'on en tire.
      * Le contenu est `null` quand Gemini n'a rien produit (réponse bloquée).
      */
-    fun lireReponse(corps: String): Pair<JsonObject?, Reponse> {
-        val racine = json.parseToJsonElement(corps).jsonObject
+    fun lireReponse(corps: String): Pair<JsonObject?, Reponse> = lireReponse(json.parseToJsonElement(corps).jsonObject)
+
+    fun lireReponse(racine: JsonObject): Pair<JsonObject?, Reponse> {
         val candidat = racine["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
         val contenu = candidat?.get("content") as? JsonObject
         val parts = (contenu?.get("parts") as? JsonArray).orEmpty().map { it.jsonObject }

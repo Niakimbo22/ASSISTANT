@@ -1,6 +1,7 @@
 package com.nico.assistant.core.session
 
 import android.content.Context
+import com.nico.assistant.core.interruption.EcouteInterruption
 import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.matching.TextNormalizer
@@ -8,15 +9,22 @@ import com.nico.assistant.core.pipeline.AssistantPipeline
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
+import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 
 /**
  * Une seule session d'écoute pour tout le processus.
@@ -40,8 +48,20 @@ object AssistantSession {
     }
 
     /** Respecte le réglage « Réponses à voix haute ». */
-    private val speaker = Speaker { text ->
-        if (Prefs(appContext).speakReplies) TtsManager.shared(appContext).speak(text)
+    private val speaker = object : Speaker {
+        private val tts get() = TtsManager.shared(appContext)
+        private val aVoixHaute get() = Prefs(appContext).speakReplies
+
+        override fun speak(text: String) {
+            if (aVoixHaute) tts.speak(text)
+        }
+
+        override fun ajouter(text: String) {
+            if (aVoixHaute) tts.ajouter(text)
+        }
+
+        override fun finir() = tts.finir()
+        override fun taire() = tts.stop()
     }
 
     val state: StateFlow<AssistantState> get() = pipeline.state
@@ -61,27 +81,86 @@ object AssistantSession {
     fun listen(context: Context, fromWakeWord: Boolean = false) {
         init(context)
         job?.cancel()
-        // La voix naturelle se charge pendant qu'on parle : la réponse partira sans attente.
-        TtsManager.shared(appContext).warmUp()
+        val tts = TtsManager.shared(appContext)
+        // Talos parlait encore : il se tait, sinon le micro l'entendrait.
+        tts.stop()
+        // Pendant qu'on parle, la voix naturelle se charge et la connexion à l'IA s'ouvre : la
+        // réponse partira sans attente.
+        tts.warmUp()
+        scope.launch { pipeline.prechauffer() }
         job = scope.launch {
             MicArbiter.borrow()
             try {
-                pipeline.listenAndRun()
+                var coupe = echange(discret = fromWakeWord)
                 var current = pipeline.state.value
                 if (fromWakeWord && current is AssistantState.Choosing) {
                     answerByVoice(current)
                 }
-                // Conversation suivie : une fois la réponse dite, le micro se rouvre pour la suite.
-                // Un silence la termine sans bruit.
-                while (current is AssistantState.Answered && current.followUp) {
-                    TtsManager.shared(appContext).awaitSilence(timeoutMs = 60_000)
-                    pipeline.listenAndRun(followUp = true, lastReply = current.reply)
+                // Conversation suivie : une fois la réponse dite (ou coupée), le micro se rouvre
+                // pour la suite. Un silence la termine sans bruit.
+                while (coupe || (current as? AssistantState.Answered)?.followUp == true) {
+                    coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply)
                     current = pipeline.state.value
                 }
             } finally {
                 MicArbiter.giveBack()
             }
+            // À part : pendant ces quelques secondes, Talos peut déjà être rappelé.
+            scope.launch { rangerReponse() }
         }
+    }
+
+    /** Complété quand l'utilisateur touche la carte pour couper Talos. */
+    private var toucher: CompletableDeferred<Unit>? = null
+
+    /**
+     * Un échange complet : écouter, répondre, laisser parler Talos jusqu'au bout.
+     * @return vrai s'il a été coupé (à la voix ou d'un toucher) : il faut réécouter tout de suite
+     */
+    private suspend fun echange(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false): Boolean =
+        coroutineScope {
+            val tts = TtsManager.shared(appContext)
+            val coupure = CompletableDeferred<Unit>().also { toucher = it }
+            val travail = async {
+                pipeline.listenAndRun(followUp, lastReply, discret)
+                if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = 120_000)
+            }
+            val guet = launch {
+                // Le micro sert d'abord à écouter la demande : on ne guette que pendant la réponse.
+                pipeline.state.first { it is AssistantState.Answered && it.coupableALaVoix && tts.isSpeaking }
+                EcouteInterruption(appContext).attendre(ReglagesIa(appContext).interruption, tts)
+                coupure.complete(Unit)
+            }
+            val coupe = select {
+                travail.onAwait { false }
+                coupure.onAwait { true }
+            }
+            toucher = null
+            if (coupe) {
+                tts.stop()
+                travail.cancelAndJoin()
+            }
+            // Le micro doit être rendu avant que la reconnaissance vocale ne l'ouvre.
+            guet.cancelAndJoin()
+            coupe
+        }
+
+    /** Coupe la parole à Talos d'un toucher : il se tait et réécoute. */
+    fun interrompre() {
+        if (pipeline.state.value is AssistantState.Answered) toucher?.complete(Unit)
+    }
+
+    /** Une réponse sans suite reste le temps d'être lue, puis la carte se referme. */
+    private suspend fun rangerReponse() {
+        val reponse = pipeline.state.value as? AssistantState.Answered ?: return
+        val lecture = if (Prefs(appContext).speakReplies) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
+        delay(lecture)
+        pipeline.ranger(reponse)
+    }
+
+    /** Referme la carte sans couper la phrase en cours (résultat d'un raccourci). */
+    fun ranger() {
+        if (::appContext.isInitialized) pipeline.ranger(pipeline.state.value)
     }
 
     fun choose(result: MatchResult, heard: String) {
@@ -91,7 +170,9 @@ object AssistantSession {
 
     fun cancel() {
         job?.cancel()
-        if (::appContext.isInitialized) pipeline.cancel()
+        if (!::appContext.isInitialized) return
+        TtsManager.shared(appContext).stop()
+        pipeline.cancel()
     }
 
     /** Oui / Non aux boutons de la carte, quand l'IA demande confirmation. */

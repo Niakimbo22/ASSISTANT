@@ -71,7 +71,11 @@ fun BoxScope.ListeningIsland(
     onRetry: () -> Unit,
     onChoose: (MatchResult, String) -> Unit,
     onCreateAutomation: (String) -> Unit,
-    onConfirm: (Boolean) -> Unit = {}
+    onConfirm: (Boolean) -> Unit = {},
+    /** La carte a fini de servir : la refermer sans couper Talos. */
+    onFini: () -> Unit = onStop,
+    /** Toucher la réponse coupe Talos, qui réécoute. */
+    onInterrompre: () -> Unit = {}
 ) {
     val haptics = rememberHaptics()
 
@@ -81,15 +85,11 @@ fun BoxScope.ListeningIsland(
             is AssistantState.Done -> {
                 if (state.report.success) haptics.confirm() else haptics.reject()
                 delay(if (state.report.success) 2_400 else 5_000)
-                onStop()
+                onFini()
             }
-            is AssistantState.Answered -> {
-                // Une réponse qui enchaîne sur l'écoute reste ; sinon, le temps de l'écouter.
+            // Tant que la réponse arrive phrase par phrase, on ne vibre pas à chacune.
+            is AssistantState.Answered -> if (!state.enCours) {
                 if (state.steps.any { !it.ok }) haptics.reject() else haptics.confirm()
-                if (!state.followUp) {
-                    delay((2_500L + state.reply.length * 55L).coerceAtMost(16_000L))
-                    onStop()
-                }
             }
             is AssistantState.NotUnderstood, is AssistantState.Failed -> haptics.reject()
             is AssistantState.Choosing, is AssistantState.Confirming -> haptics.tick()
@@ -128,7 +128,8 @@ fun BoxScope.ListeningIsland(
                 .clip(shape)
                 .background(if (colors.isDark) Color(0xF2241A33) else Color(0xF7FFFFFF))
                 // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
-                .clickable(interactionSource = null, indication = null) {}
+                // Pendant une réponse, il coupe la parole à Talos.
+                .clickable(interactionSource = null, indication = null, onClick = onInterrompre)
                 .semantics { liveRegion = LiveRegionMode.Polite }
         ) { current ->
             Column(Modifier.padding(18.dp)) {
@@ -277,7 +278,11 @@ private fun Answer(answer: AssistantState.Answered, onStop: () -> Unit) {
     }
     Spacer(Modifier.height(10.dp))
     Text(
-        if (answer.followUp) "${answer.brain} · je t'écoute ensuite" else answer.brain,
+        when {
+            answer.enCours -> "${answer.brain} · touche pour me couper"
+            answer.followUp -> "${answer.brain} · je t'écoute ensuite, touche pour me couper"
+            else -> answer.brain
+        },
         style = IosType.caption,
         color = colors.tertiaryLabel
     )

@@ -74,6 +74,9 @@ class AssistActivity : ComponentActivity() {
                     ListeningIsland(
                         state = state,
                         onStop = ::close,
+                        // Le retour au repos referme la vue ; la phrase en cours, elle, se termine.
+                        onFini = AssistantSession::ranger,
+                        onInterrompre = AssistantSession::interrompre,
                         onRetry = { AssistantSession.listen(this@AssistActivity) },
                         onChoose = { result, heard -> AssistantSession.choose(result, heard) },
                         onConfirm = AssistantSession::confirm,

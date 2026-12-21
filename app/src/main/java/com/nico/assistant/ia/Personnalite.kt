@@ -87,6 +87,15 @@ object Personnalite {
         "stop", "arrête", "à plus", "a plus", "bonne nuit", "ciao", "ok merci", "parfait"
     )
 
+    private val STOPS = setOf(
+        "stop", "ok stop", "tais-toi", "tais toi", "chut", "silence", "arrête", "arrête-toi", "ça suffit",
+        "laisse tomber", "c'est bon", "c'est bon stop", "non rien", "rien", "annule", "stop stop"
+    )
+
+    /** Coupé d'un mot : Talos se tait, sans même répondre. */
+    fun estUnStop(phrase: String): Boolean =
+        phrase.lowercase().replace('’', '\'').trim().trimEnd('.', '!', ' ').replace(",", "").removeSuffix(" talos") in STOPS
+
     /** L'utilisateur clôt l'échange : Talos répond mais ne relance pas l'écoute. */
     fun estUneFin(phrase: String): Boolean {
         val p = phrase.lowercase().trim().trimEnd('.', '!', ' ')

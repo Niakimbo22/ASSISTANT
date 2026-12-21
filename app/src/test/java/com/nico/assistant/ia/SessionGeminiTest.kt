@@ -34,7 +34,8 @@ class SessionGeminiTest {
         override fun get(url: String, entetes: Map<String, String>): ReponseHttp = error("pas de GET attendu")
     }
 
-    private fun ok(corps: String) = ReponseHttp(200, corps)
+    /** Le flux arrive en lignes « data: » (SSE). */
+    private fun ok(vararg morceaux: String) = ReponseHttp(200, morceaux.joinToString("\r\n\r\n") { "data: $it" })
 
     private val appelOutil = ok(
         """{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"id":"c1","name":"action_set_timer","args":{"duree":5}}}]}}]}"""
@@ -72,7 +73,7 @@ class SessionGeminiTest {
         val http = FauxTransport(mutableListOf(texte("Salut")))
         CerveauGemini("MA_CLE", "gemini-test", http).ouvrir("s", emptyList()).envoyer("coucou")
         assertEquals("MA_CLE", http.entetes.single()["x-goog-api-key"])
-        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent", http.urls.single())
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/models/gemini-test:streamGenerateContent?alt=sse", http.urls.single())
         assertFalse(http.urls.single().contains("MA_CLE"))
     }
 
@@ -132,5 +133,64 @@ class SessionGeminiTest {
         }
         session.envoyer("trois")
         assertEquals(listOf("user", "model", "user"), roles(http.corps[2]))
+    }
+
+    @Test
+    fun `le texte arrive morceau par morceau et l historique garde la reponse entiere`() = runTest {
+        fun bout(t: String) = """{"candidates":[{"content":{"role":"model","parts":[{"text":"$t"}]}}]}"""
+        val http = FauxTransport(mutableListOf(ok(bout("Il fait "), bout("beau. "), bout("Voilà.")), texte("Ok")))
+        val session = CerveauGemini("K", "m", http).ouvrir("s", emptyList())
+        val recus = mutableListOf<String>()
+        val r = session.envoyer("météo") { recus += it }
+        assertEquals(listOf("Il fait ", "beau. ", "Voilà."), recus)
+        assertEquals("Il fait beau. Voilà.", r.texte)
+        session.envoyer("merci")
+        val modele = contenus(http.corps[1])[1]
+        assertEquals("Il fait beau. Voilà.", modele["parts"]!!.jsonArray.single().jsonObject["text"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `un modele qui refuse le reglage de reflexion est redemande sans`() = runTest {
+        val refus = ReponseHttp(400, """{"error":{"code":400,"message":"Thinking level is not supported for this model."}}""")
+        val http = FauxTransport(mutableListOf(refus, texte("Salut"), texte("Re")))
+        val session = CerveauGemini("K", "gemini-3-essai", http).ouvrir("s", emptyList())
+        assertEquals("Salut", session.envoyer("coucou").texte)
+        assertTrue("thinkingConfig" in http.corps[0])
+        assertFalse("thinkingConfig" in http.corps[1])
+        session.envoyer("encore")
+        assertFalse("thinkingConfig" in http.corps[2])
+    }
+
+    @Test
+    fun `un outil reste sans reponse est retire avant la demande suivante`() = runTest {
+        val http = FauxTransport(mutableListOf(appelOutil, texte("Oui ?")))
+        val session = CerveauGemini("K", "m", http).ouvrir("s", listOf(outil))
+        session.envoyer("minuteur")
+        // Coupé pendant l'action : rendre() n'est jamais appelé.
+        session.envoyer("non, attends")
+        assertEquals(listOf("user"), roles(http.corps[1]))
+        assertFalse("functionCall" in http.corps[1])
+    }
+
+    @Test
+    fun `une erreur en cours de flux est signalee`() = runTest {
+        val http = FauxTransport(mutableListOf(ok("""{"error":{"code":503,"message":"overloaded"}}""")))
+        try {
+            CerveauGemini("K", "m", http).ouvrir("s", emptyList()).envoyer("coucou")
+            fail("ErreurCerveau attendue")
+        } catch (e: ErreurCerveau) {
+            assertEquals(ErreurCerveau.Type.RESEAU, e.type)
+        }
+    }
+
+    @Test
+    fun `la signature de pensee survit au flux`() {
+        val flux = com.nico.assistant.ia.gemini.FluxGemini()
+        flux.ajouter("""data: {"candidates":[{"content":{"parts":[{"text":"Bon","thought":true}]}}]}""")
+        assertEquals("Fait", flux.ajouter("""data: {"candidates":[{"content":{"parts":[{"text":"Fait"}]}}]}"""))
+        flux.ajouter("""data: {"candidates":[{"content":{"parts":[{"text":"","thoughtSignature":"abc"}]},"finishReason":"STOP"}]}""")
+        val (contenu, r) = flux.conclure()
+        assertEquals("Fait", r.texte)
+        assertEquals("abc", contenu!!["parts"]!!.jsonArray.last().jsonObject["thoughtSignature"]!!.jsonPrimitive.content)
     }
 }

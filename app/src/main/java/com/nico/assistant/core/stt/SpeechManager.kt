@@ -7,11 +7,15 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.ia.ReglagesIa
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 
 /** Ce que la reconnaissance vocale rapporte, au fil de l'écoute. */
 sealed interface SpeechEvent {
@@ -24,7 +28,11 @@ sealed interface SpeechEvent {
      * est ce qui règle l'essentiel du problème des noms propres mal reconnus.
      */
     data class Final(val best: String, val alternatives: List<String>) : SpeechEvent
-    data class Failed(val code: Int, val message: String) : SpeechEvent
+    data class Failed(val code: Int, val message: String) : SpeechEvent {
+        /** Personne n'a parlé (et non une panne). */
+        val rienEntendu: Boolean
+            get() = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+    }
 }
 
 /**
@@ -44,15 +52,25 @@ class SpeechManager(context: Context) {
      * Une session d'écoute. Le flux se termine de lui-même sur le résultat final ou sur erreur.
      *
      * `SpeechRecognizer` exige le thread principal, d'où le [flowOn].
+     *
+     * @param silenceMs au bout de ce silence, on conclut sans attendre la marge du moteur vocal ;
+     * `null` : on le laisse décider.
      */
-    fun listen(preferOffline: Boolean = true): Flow<SpeechEvent> = callbackFlow {
+    fun listen(preferOffline: Boolean = true, silenceMs: Long? = reactivite().silenceMs): Flow<SpeechEvent> = callbackFlow {
         if (!isAvailable) {
             trySend(SpeechEvent.Failed(-1, "Reconnaissance vocale indisponible"))
             close()
             return@callbackFlow
         }
 
+        val fin = FinDeParole(silenceMs ?: Long.MAX_VALUE / 4)
         val recognizer = SpeechRecognizer.createSpeechRecognizer(appContext)
+        var arrete = false
+        fun conclure(texte: String) {
+            Chrono.phraseReconnue(fin.finEstimee)
+            trySend(SpeechEvent.Final(texte, emptyList()))
+            close()
+        }
         recognizer.setRecognitionListener(object : RecognitionListener {
 
             override fun onReadyForSpeech(params: Bundle?) {
@@ -60,12 +78,16 @@ class SpeechManager(context: Context) {
             }
 
             override fun onRmsChanged(rmsdB: Float) {
+                fin.niveau(rmsdB, Chrono.maintenant())
                 trySend(SpeechEvent.Level(rmsdB))
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
                 hypotheses(partialResults).firstOrNull()
-                    ?.let { trySend(SpeechEvent.Partial(it)) }
+                    ?.let {
+                        fin.partiel(it, Chrono.maintenant())
+                        trySend(SpeechEvent.Partial(it))
+                    }
             }
 
             override fun onResults(results: Bundle?) {
@@ -74,12 +96,19 @@ class SpeechManager(context: Context) {
                     trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_NO_MATCH, "Rien entendu"))
                 } else {
                     Log.i(TAG, "Entendu : ${all.joinToString(" | ")}")
+                    Chrono.phraseReconnue(fin.finEstimee)
                     trySend(SpeechEvent.Final(all.first(), all.drop(1)))
                 }
                 close()
             }
 
             override fun onError(error: Int) {
+                // Arrêté par nous en pleine phrase, certains moteurs répondent « rien compris »
+                // alors qu'ils avaient déjà donné le texte : on garde ce qu'ils ont dit.
+                if (arrete && fin.dernierTexte.isNotBlank()) {
+                    conclure(fin.dernierTexte)
+                    return
+                }
                 trySend(SpeechEvent.Failed(error, errorMessage(error)))
                 close()
             }
@@ -92,13 +121,26 @@ class SpeechManager(context: Context) {
 
         recognizer.startListening(buildIntent(preferOffline))
 
+        val guetteur = if (silenceMs == null) null else launch {
+            while (!fin.estFinie(Chrono.maintenant())) delay(50)
+            // Le résultat complet (avec ses variantes) arrive d'habitude dans la foulée.
+            arrete = true
+            recognizer.stopListening()
+            delay(RESULTAT_MS)
+            conclure(fin.dernierTexte)
+        }
+
         awaitClose {
+            // Sans ça, le flux attendrait ce guetteur pour se terminer.
+            guetteur?.cancel()
             runCatching {
                 recognizer.stopListening()
                 recognizer.destroy()
             }
         }
     }.flowOn(Dispatchers.Main.immediate)
+
+    private fun reactivite() = Reactivite.de(ReglagesIa(appContext).reactivite)
 
     private fun buildIntent(preferOffline: Boolean): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -134,6 +176,9 @@ class SpeechManager(context: Context) {
     private companion object {
         const val TAG = "NICO_STT"
         const val LANGUAGE = "fr-FR"
+
+        /** Délai laissé au moteur pour rendre son résultat une fois arrêté ; ensuite, on garde le texte partiel. */
+        const val RESULTAT_MS = 500L
 
         /** Essentiel : le matching teste les 5 hypothèses, pas seulement la première. */
         const val MAX_RESULTS = 5

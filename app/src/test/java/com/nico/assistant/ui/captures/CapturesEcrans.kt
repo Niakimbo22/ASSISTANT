@@ -251,6 +251,26 @@ class CapturesEcrans {
     }
 
     @Test
+    fun iaRythme() = capture("16-ia-rythme-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) {
+                com.nico.assistant.ui.ia.SectionRythme(com.nico.assistant.ia.ReglagesIa(app))
+            }
+        }
+    }
+
+    @Test
+    fun iaReponseEnCours() = capture("17-ia-reponse-en-cours", Appearance.LIGHT) {
+        com.nico.assistant.ui.theme.IosBackground {}
+        Box(Modifier.fillMaxSize()) {
+            ListeningIsland(
+                state = AssistantState.Answered("la tour eiffel", "La tour Eiffel mesure trois cent trente mètres.", emptyList(), "Gemini", followUp = false, enCours = true),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    @Test
     fun icone() = capture("09-icone", Appearance.DARK) {
         androidx.compose.foundation.layout.Row(Modifier.padding(24.dp)) {
             for (taille in listOf(180, 96, 48)) {

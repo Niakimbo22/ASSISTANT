@@ -39,6 +39,13 @@ enum class Longueur(val titre: String, val consigne: String) {
     DETAILLEE("Détaillées", "Développe quand c'est utile, mais reste agréable à écouter (6 phrases au plus).")
 }
 
+/** Ce qui fait taire Talos pendant qu'il répond. Toucher la carte marche toujours. */
+enum class ModeInterruption(val titre: String, val detail: String) {
+    VOIX("Ma voix", "Parle par-dessus lui : il se tait et t'écoute."),
+    MOT("Son nom", "Dis son mot d'activation pour le couper. Mieux avec la télé ou du monde autour."),
+    TOUCHER("Toucher", "Touche la carte pour le couper.")
+}
+
 /**
  * Réglages de l'IA de Talos. Fichier séparé des préférences de l'app : il contient la clé
  * Gemini, qui ne doit pas partir dans la sauvegarde Google (voir backup_rules.xml).
@@ -118,6 +125,16 @@ class ReglagesIa(context: Context) {
         get() = sp.getFloat(K_HAUTEUR, 0.92f)
         set(value) = sp.edit().putFloat(K_HAUTEUR, value.coerceIn(0.6f, 1.5f)).apply()
 
+    /** Silence avant de répondre : nom de [com.nico.assistant.core.stt.Reactivite]. */
+    var reactivite: String
+        get() = sp.getString(K_REACTIVITE, "RAPIDE").orEmpty()
+        set(value) = sp.edit().putString(K_REACTIVITE, value).apply()
+
+    /** Comment couper la parole à Talos. */
+    var interruption: ModeInterruption
+        get() = enumOr(sp.getString(K_INTERRUPTION, null), ModeInterruption.VOIX)
+        set(value) = sp.edit().putString(K_INTERRUPTION, value.name).apply()
+
     var accueilVu: Boolean
         get() = sp.getBoolean(K_ACCUEIL, false)
         set(value) = sp.edit().putBoolean(K_ACCUEIL, value).apply()
@@ -146,6 +163,8 @@ class ReglagesIa(context: Context) {
         private const val K_MEMOIRE = "memoire"
         private const val K_VITESSE = "vitesse_voix"
         private const val K_HAUTEUR = "hauteur_voix"
+        private const val K_REACTIVITE = "reactivite"
+        private const val K_INTERRUPTION = "interruption"
         private const val K_ACCUEIL = "accueil_vu"
     }
 }

@@ -2,6 +2,7 @@ package com.nico.assistant.ia
 
 import android.util.Log
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.pipeline.Chrono
 import kotlinx.coroutines.CancellationException
 
 /** Ce que Talos est en train de faire, pour la carte d'écoute. */
@@ -18,7 +19,9 @@ data class ResultatIa(
     val actions: List<LigneAction>,
     val cerveau: String,
     /** Rouvrir le micro après la réponse : la conversation continue. */
-    val relancer: Boolean
+    val relancer: Boolean,
+    /** La réponse est déjà partie à la voix, phrase par phrase. */
+    val dejaDit: Boolean = false
 )
 
 /** Demande un « oui » avant une action sensible. Faux = refusé ou sans réponse. */
@@ -64,6 +67,12 @@ class TalosIa(
     private var outilsSession: List<OutilIa> = emptyList()
     private var dernierUsage = 0L
 
+    /** Derniers échanges, pour changer de cerveau en cours de route sans perdre le fil. */
+    private val fil = ArrayDeque<Pair<String, String>>()
+
+    /** Le cerveau préféré vient d'échouer : inutile de le redemander avant cet instant. */
+    private var reprise = 0L
+
     val estPrete: Boolean get() = env.cerveaux().isNotEmpty()
 
     /** Une conversation récente est encore ouverte : la suite va directement à l'IA. */
@@ -73,36 +82,63 @@ class TalosIa(
     val cerveauProbable: String? get() = (cerveauSession.takeIf { enConversation } ?: env.cerveaux().firstOrNull())?.nom
 
     fun oublierConversation() {
+        fermerSession()
+        fil.clear()
+    }
+
+    private fun fermerSession() {
         session?.close()
         session = null
         cerveauSession = null
     }
 
-    suspend fun traiter(phrase: String, suivi: (EtapeIa) -> Unit = {}, confirmateur: Confirmateur = Confirmateur.REFUSE): ResultatIa {
+    /** Pendant que l'utilisateur parle : le cerveau qui répondra prépare sa connexion. */
+    suspend fun prechauffer() {
+        runCatching { (cerveauSession.takeIf { enConversation } ?: env.cerveaux().firstOrNull())?.prechauffer() }
+    }
+
+    /** @param parole reçoit les phrases de la réponse au fil de l'eau */
+    suspend fun traiter(
+        phrase: String,
+        suivi: (EtapeIa) -> Unit = {},
+        confirmateur: Confirmateur = Confirmateur.REFUSE,
+        parole: Parole = Parole.MUETTE
+    ): ResultatIa {
         val candidats = env.cerveaux()
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
         if (!enConversation) oublierConversation()
 
-        // La conversation en cours garde son cerveau ; sinon, on suit l'ordre de préférence.
-        val ordre = cerveauSession?.let { actuel -> listOf(actuel) + candidats.filter { it.nom != actuel.nom } } ?: candidats
+        // La conversation garde son cerveau, sauf s'il n'était qu'un remplaçant : l'IA du
+        // téléphone est bien plus lente, on revient à Gemini dès qu'il a une chance de répondre.
+        val actuel = cerveauSession
+        val ordre = when {
+            actuel == null -> candidats
+            actuel.nom != candidats.first().nom && horloge() >= reprise -> candidats
+            else -> listOf(actuel) + candidats.filter { it.nom != actuel.nom }
+        }
 
         var derniere: ErreurCerveau? = null
         for (cerveau in ordre) {
             try {
-                return dialoguer(cerveau, phrase, suivi, confirmateur)
+                return dialoguer(cerveau, phrase, suivi, confirmateur, parole)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ErreurCerveau) {
                 Log.w(TAG, "${cerveau.nom} : ${e.message}")
                 derniere = e
-                oublierConversation()
+                parole.annuler()
+                fermerSession()
+                if (cerveau.nom == candidats.first().nom) {
+                    reprise = horloge() + if (e.type == ErreurCerveau.Type.QUOTA) REPRISE_QUOTA_MS else REPRISE_MS
+                }
                 val repare = env.reparer(cerveau, e)
                 if (repare != null) {
                     try {
-                        return dialoguer(repare, phrase, suivi, confirmateur)
+                        return dialoguer(repare, phrase, suivi, confirmateur, parole)
                     } catch (e2: ErreurCerveau) {
                         derniere = e2
-                        oublierConversation()
+                        parole.annuler()
+                        fermerSession()
                     }
                 }
                 if (!e.repliPossible) break
@@ -111,11 +147,18 @@ class TalosIa(
         throw derniere ?: ErreurCerveau("Aucune IA disponible", ErreurCerveau.Type.AUTRE)
     }
 
-    private suspend fun dialoguer(cerveau: Cerveau, phrase: String, suivi: (EtapeIa) -> Unit, confirmateur: Confirmateur): ResultatIa {
+    private suspend fun dialoguer(
+        cerveau: Cerveau,
+        phrase: String,
+        suivi: (EtapeIa) -> Unit,
+        confirmateur: Confirmateur,
+        parole: Parole
+    ): ResultatIa {
         suivi(EtapeIa.Reflechit(cerveau.nom))
         val s = session?.takeIf { cerveauSession === cerveau } ?: run {
+            fermerSession()
             outilsSession = env.outils()
-            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI), outilsSession).also {
+            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI) + rappel(), outilsSession).also {
                 session = it
                 cerveauSession = cerveau
             }
@@ -123,27 +166,47 @@ class TalosIa(
         dernierUsage = horloge()
 
         val lignes = mutableListOf<LigneAction>()
-        var reponse = s.envoyer(phrase)
+        val dit = StringBuilder()
+        val phrases = DecoupeurPhrases {
+            dit.append(it).append(' ')
+            parole.phrase(it)
+        }
+        fun recu(morceau: String) {
+            Chrono.premiersMots(cerveau.nom)
+            phrases.ajouter(morceau)
+        }
+        var reponse = s.envoyer(phrase, ::recu)
+        phrases.terminer()
         var tours = 0
         while (reponse.appels.isNotEmpty() && tours < MAX_TOURS) {
             tours++
             val resultats = reponse.appels.map { appel -> lancer(appel, phrase, suivi, confirmateur, lignes) }
             suivi(EtapeIa.Reflechit(cerveau.nom))
-            reponse = s.rendre(resultats)
+            dit.clear()
+            reponse = s.rendre(resultats, ::recu)
+            phrases.terminer()
         }
         dernierUsage = horloge()
 
-        val texte = reponse.texte.ifBlank { conclusionParDefaut(lignes) }
+        val texte = nettoyer(reponse.texte.ifBlank { conclusionParDefaut(lignes) })
+        fil.addLast(phrase to texte)
+        while (fil.size > MAX_FIL) fil.removeFirst()
         return ResultatIa(
-            texte = nettoyer(texte),
+            texte = texte,
             actions = lignes,
             cerveau = cerveau.nom,
             relancer = env.conversationSuivie && !Personnalite.estUneFin(phrase) &&
                 // Une appli vient de s'ouvrir ou de la musique de partir : rouvrir le micro
                 // capterait le son de l'appli, et l'utilisateur est passé à autre chose.
-                lignes.none { it.ok && it.type in QUITTENT_L_ECRAN }
+                lignes.none { it.ok && it.type in QUITTENT_L_ECRAN },
+            dejaDit = dit.isNotBlank()
         )
     }
+
+    /** Le fil de la conversation, pour un cerveau qui la prend en cours. */
+    private fun rappel(): String = if (fil.isEmpty()) "" else fil.joinToString(
+        separator = "\n", prefix = "\n\nLa conversation a déjà commencé. Derniers échanges :\n"
+    ) { (lui, toi) -> "- Lui : $lui\n  Toi : $toi" }
 
     private suspend fun lancer(
         appel: AppelOutil,
@@ -191,6 +254,12 @@ class TalosIa(
 
         /** Le fil de la conversation se perd après ce délai sans parler. */
         const val FIL_MS = 5 * 60_000L
+
+        private const val MAX_FIL = 5
+
+        /** Après un échec, délai avant de redonner sa chance au cerveau préféré. */
+        const val REPRISE_MS = 30_000L
+        const val REPRISE_QUOTA_MS = 5 * 60_000L
 
         /** Actions après lesquelles on ne relance pas l'écoute. */
         val QUITTENT_L_ECRAN = setOf(

@@ -38,7 +38,16 @@ data class SubRunOutcome(val success: Boolean, val message: String)
 
 /** Minimum vital de la synthèse vocale, côté actions. */
 fun interface Speaker {
+    /** Dit [text] tout de suite, en coupant ce qui était en cours. */
     fun speak(text: String)
+
+    /** Ajoute une phrase à la suite de celles en cours (réponse qui arrive au fil de l'eau). */
+    fun ajouter(text: String) = speak(text)
+
+    /** Plus rien à ajouter : la lecture se termine d'elle-même. */
+    fun finir() = Unit
+
+    fun taire() = Unit
 
     companion object {
         /** Pour les tests et les exécutions silencieuses. */

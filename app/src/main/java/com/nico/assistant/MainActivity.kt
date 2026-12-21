@@ -361,6 +361,8 @@ private fun AppRoot(
             ListeningIsland(
                 state = voiceState,
                 onStop = voiceViewModel::reset,
+                onFini = voiceViewModel::ranger,
+                onInterrompre = voiceViewModel::interrompre,
                 onRetry = voiceViewModel::listen,
                 onChoose = voiceViewModel::choose,
                 onConfirm = voiceViewModel::confirm,

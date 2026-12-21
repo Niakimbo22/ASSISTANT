@@ -19,11 +19,15 @@ import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.ErreurCerveau
 import com.nico.assistant.ia.EtapeIa
 import com.nico.assistant.ia.LigneAction
+import com.nico.assistant.ia.Parole
+import com.nico.assistant.ia.Personnalite
 import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,13 +51,17 @@ sealed interface AssistantState {
 
     /**
      * L'IA a répondu. [followUp] : le micro va se rouvrir pour la suite de la conversation.
+     * [enCours] : la suite de la réponse arrive encore. [coupableALaVoix] : faux quand Talos vient
+     * de lancer de la musique ou une appli, dont les voix le couperaient.
      */
     data class Answered(
         val heard: String,
         val reply: String,
         val steps: List<LigneAction>,
         val brain: String,
-        val followUp: Boolean
+        val followUp: Boolean,
+        val enCours: Boolean = false,
+        val coupableALaVoix: Boolean = true
     ) : AssistantState
 
     /** L'IA veut lancer une action sensible : elle attend un oui (bouton ou voix). */
@@ -95,8 +103,10 @@ class AssistantPipeline(
      *
      * @param followUp suite d'une conversation avec l'IA : la phrase va droit à l'IA, et un
      * silence clôt simplement l'échange au lieu d'afficher une erreur.
+     * @param discret réveillé par le mot d'activation : si personne ne parle, c'était sans doute
+     * un faux réveil, et Talos se rendort sans rien dire.
      */
-    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null) {
+    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false) {
         _state.value = AssistantState.Listening(lastReply = lastReply)
         speech.listen().collect { event ->
             when (event) {
@@ -104,7 +114,7 @@ class AssistantPipeline(
                 is SpeechEvent.Level -> updateLevel(event.rms)
                 is SpeechEvent.Partial -> updatePartial(event.text)
                 is SpeechEvent.Final -> handle(event.best, event.alternatives, followUp)
-                is SpeechEvent.Failed -> if (followUp) _state.value = AssistantState.Idle else fail(event.message)
+                is SpeechEvent.Failed -> if (followUp || (discret && event.rienEntendu)) _state.value = AssistantState.Idle else fail(event.message)
             }
         }
     }
@@ -117,6 +127,13 @@ class AssistantPipeline(
         val alternatives = rawAlternatives.map { stripWakeWord(it, words) }
         _state.value = AssistantState.Thinking(heard)
         Log.i(TAG, "Entendu « $heard » (+${alternatives.size} alternatives)")
+
+        // « Stop », « tais-toi » : l'échange s'arrête là, sans rien répondre.
+        if (followUp && Personnalite.estUnStop(heard)) {
+            speaker.taire()
+            _state.value = AssistantState.Idle
+            return
+        }
 
         val brain = ia?.takeIf { it.estPrete }
         // En pleine conversation, la suite revient à l'IA : elle a le contexte, pas les raccourcis.
@@ -139,6 +156,11 @@ class AssistantPipeline(
         pendingConfirmation?.complete(yes)
     }
 
+    /** À lancer pendant que l'utilisateur parle : la réponse partira plus vite. */
+    suspend fun prechauffer() {
+        ia?.prechauffer()
+    }
+
     /** Oublie le fil de la conversation avec l'IA (« Nouvelle conversation »). */
     fun forgetConversation() {
         ia?.oublierConversation()
@@ -146,19 +168,49 @@ class AssistantPipeline(
 
     private suspend fun askAi(brain: TalosIa, heard: String) {
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
+        var cerveau = brain.cerveauProbable.orEmpty()
+        var ecranQuitte = false
+        val dit = StringBuilder()
+        val echange = currentCoroutineContext().job
+        val parole = object : Parole {
+            override fun phrase(texte: String) {
+                // Coupé entre-temps : les phrases encore en route ne comptent plus.
+                if (!echange.isActive) return
+                if (dit.isNotEmpty()) dit.append(' ')
+                dit.append(texte)
+                speaker.ajouter(texte)
+                _state.value = AssistantState.Answered(heard, dit.toString(), emptyList(), cerveau, followUp = false, enCours = true, coupableALaVoix = !ecranQuitte)
+            }
+
+            override fun annuler() {
+                dit.clear()
+                speaker.taire()
+            }
+        }
         try {
             val result = brain.traiter(
                 phrase = heard,
                 suivi = { step ->
+                    dit.clear()
                     _state.value = when (step) {
-                        is EtapeIa.Reflechit -> AssistantState.Thinking(heard, step.cerveau)
-                        is EtapeIa.Agit -> AssistantState.Running(step.libelle, step.type)
+                        is EtapeIa.Reflechit -> {
+                            cerveau = step.cerveau
+                            AssistantState.Thinking(heard, step.cerveau)
+                        }
+                        is EtapeIa.Agit -> {
+                            if (step.type in TalosIa.QUITTENT_L_ECRAN) ecranQuitte = true
+                            AssistantState.Running(step.libelle, step.type)
+                        }
                     }
                 },
-                confirmateur = Confirmateur { question -> confirm(heard, question) }
+                confirmateur = Confirmateur { question -> confirm(heard, question) },
+                parole = parole
             )
-            speaker.speak(result.texte)
-            _state.value = AssistantState.Answered(heard, result.texte, result.actions, result.cerveau, result.relancer)
+            if (!result.dejaDit) speaker.ajouter(result.texte)
+            speaker.finir()
+            _state.value = AssistantState.Answered(
+                heard, result.texte, result.actions, result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: ErreurCerveau) {
@@ -190,6 +242,11 @@ class AssistantPipeline(
     /** Choix fait par l'utilisateur dans l'état [AssistantState.Choosing]. */
     suspend fun confirm(result: MatchResult, heard: String) {
         execute(result, heard)
+    }
+
+    /** Referme la carte si elle montre encore [vu] (l'utilisateur a pu relancer Talos entre-temps). */
+    fun ranger(vu: AssistantState) {
+        _state.compareAndSet(vu, AssistantState.Idle)
     }
 
     fun cancel() {

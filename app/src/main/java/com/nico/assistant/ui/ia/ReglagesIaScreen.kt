@@ -86,6 +86,10 @@ fun ReglagesIaScreen(onBack: () -> Unit, onRevoirAccueil: () -> Unit) {
                 SectionCapacites(reglages)
                 IosSectionGap()
             }
+            item(key = "rythme") {
+                SectionRythme(reglages)
+                IosSectionGap()
+            }
             item(key = "personnalite") {
                 SectionPersonnalite(reglages)
                 IosSectionGap()
