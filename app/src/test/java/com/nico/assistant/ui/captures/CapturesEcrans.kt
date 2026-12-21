@@ -63,7 +63,7 @@ class CapturesEcrans {
         assumeTrue(System.getProperty("captures") != null)
     }
 
-    private fun capture(nom: String, appearance: Appearance, avant: () -> Unit = {}, content: @Composable () -> Unit) {
+    private fun capture(nom: String, appearance: Appearance, avant: () -> Unit = {}, plusMs: Long = 0, content: @Composable () -> Unit) {
         // Les animations infinies (orbe) empêcheraient l'interface d'être « au repos ».
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -74,7 +74,7 @@ class CapturesEcrans {
             avant()
             androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         }
-        compose.mainClock.advanceTimeBy(1_500)
+        compose.mainClock.advanceTimeBy(1_500 + plusMs)
         val vue = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
         vue.draw(android.graphics.Canvas(bitmap))
@@ -157,7 +157,7 @@ class CapturesEcrans {
         com.nico.assistant.ui.settings.SystemSettingsScreen(
             viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
             appearance = Appearance.DARK,
-            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onOpenPropositions = {}, onRejouerAccueil = {}, onRequestPermission = {}
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onOpenPropositions = {}, onVoirNouveautes = {}, onRejouerAccueil = {}, onRequestPermission = {}
         )
     }
 
@@ -384,4 +384,16 @@ class CapturesEcrans {
             androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) { com.nico.assistant.ui.propositions.SectionPropositions() }
         }
     }
+
+    @Test
+    fun quoiDeNeufSombre() = capture("31-neuf-sombre", Appearance.DARK) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
+
+    @Test
+    fun quoiDeNeufClair() = capture("32-neuf-clair", Appearance.LIGHT) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
+
+    @Test
+    fun quoiDeNeufMilieu() = capture("33-neuf-milieu", Appearance.DARK, plusMs = 3_000) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
+
+    @Test
+    fun quoiDeNeufFini() = capture("34-neuf-fini", Appearance.DARK, plusMs = 9_000) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
 }

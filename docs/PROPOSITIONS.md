@@ -19,6 +19,10 @@ Demande de Nico (21/12/2026) : « je mets le mode avion, il me propose de couper
 - **Valeurs de départ** : soir de 21 h à 3 h, batterie à 20 %, muet. Tout se règle dans Réglages › Propositions.
 - « Il écoute » n'ouvre le micro que si l'écoute permanente tourne ; sinon Talos parle seulement.
 
+## Quoi de neuf
+
+Après une mise à jour, `ui/nouveautes/QuoiDeNeuf.kt` montre une fois la liste `NOUVEAUTES` (emoji, titre, détail), avec 7 s de lecture. À réécrire dans chaque PR visible ; ne pas y toucher pour une mise à jour discrète.
+
 ## Tests
 
 `PropositionsTest` (règles, phrases, apprentissage), `ParcoursTest` (mode avion de bout en bout, fenêtre flottante), captures 23 à 30.

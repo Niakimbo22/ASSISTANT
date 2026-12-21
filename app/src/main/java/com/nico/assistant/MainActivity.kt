@@ -51,6 +51,8 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
+import com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen
 import com.nico.assistant.ui.propositions.PropositionsScreen
 import com.nico.assistant.ui.settings.ApprendreVoixScreen
 import com.nico.assistant.ui.settings.DefaultAssistant
@@ -162,6 +164,8 @@ private enum class Screen(val depth: Int) {
     LOGS(2),
     IA(2),
     PROPOSITIONS(2),
+    /** « Quoi de neuf », une fois après une mise à jour, puis depuis Réglages. */
+    NOUVEAUTES(2),
     /** Séance où Talos apprend la voix de l'utilisateur. */
     VOIX(3),
     /** Accueil de l'IA : montré une fois après la mise à jour, puis rejoué depuis Réglages. */
@@ -195,7 +199,9 @@ private fun AppRoot(
 
     // Première ouverture depuis l'arrivée de l'IA : son accueil d'abord.
     var backStack by remember {
-        mutableStateOf(if (ReglagesIa(context).accueilVu) listOf(Screen.HOME) else listOf(Screen.HOME, Screen.ACCUEIL_IA))
+        val premiereFois = !ReglagesIa(context).accueilVu
+        val nouveau = QuoiDeNeuf.aMontrer(context, premiereFois)
+        mutableStateOf(listOfNotNull(Screen.HOME, Screen.ACCUEIL_IA.takeIf { premiereFois }, Screen.NOUVEAUTES.takeIf { nouveau }))
     }
     val screen = backStack.last()
     fun push(target: Screen) {
@@ -341,6 +347,7 @@ private fun AppRoot(
                     onOpenTalos = { push(Screen.TALOS) },
                     onOpenLogs = { push(Screen.LOGS) },
                     onOpenIa = { push(Screen.IA) },
+                    onVoirNouveautes = { push(Screen.NOUVEAUTES) },
                     onOpenPropositions = { push(Screen.PROPOSITIONS) },
                     // Comme au premier lancement : mêmes demandes, même parcours, retour à l'écran d'accueil.
                     onRejouerAccueil = {
@@ -361,6 +368,17 @@ private fun AppRoot(
                 Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
 
                 Screen.IA -> ReglagesIaScreen(onBack = { pop() })
+
+                Screen.NOUVEAUTES -> {
+                    val deja = remember { !QuoiDeNeuf.aMontrer(context, premiereFois = false) }
+                    QuoiDeNeufScreen(
+                        attendre = !deja,
+                        onFermer = {
+                            QuoiDeNeuf.noterVu(context)
+                            pop()
+                        }
+                    )
+                }
 
                 Screen.PROPOSITIONS -> PropositionsScreen(
                     onBack = { pop() },
