@@ -43,6 +43,7 @@ import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
+import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.tts.naturelle.VoixSupertonic
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosAccessory
@@ -395,6 +396,7 @@ fun SectionVoix(reglages: ReglagesIa) {
     var vitesse by remember { mutableFloatStateOf(reglages.vitesseVoix) }
     var hauteur by remember { mutableFloatStateOf(reglages.hauteurVoix) }
     var wifiSeulement by remember { mutableStateOf(true) }
+    val erreurVoix by VoixNaturelle.erreur.collectAsState()
     LaunchedEffect(Unit) { ModeleVoix.rafraichir(context) }
     val naturellePrete = modele is ModeleVoix.Etat.Pret
 
@@ -447,6 +449,16 @@ fun SectionVoix(reglages: ReglagesIa) {
                 }
             }
         } else {
+            erreurVoix?.let { message ->
+                row {
+                    IosRow(
+                        title = "La voix naturelle a échoué, voix d'Android utilisée",
+                        subtitle = message,
+                        titleColor = colors.red,
+                        icon = { IosIconTile(Symbols.WarningFilled, colors.red) }
+                    )
+                }
+            }
             VoixSupertonic.entries.forEach { voix ->
                 row {
                     IosRow(

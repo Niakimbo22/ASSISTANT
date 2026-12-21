@@ -38,6 +38,11 @@ object VoixNaturelle {
     @Volatile
     private var generation = 0
 
+    private val _erreur = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    /** Dernière raison d'un repli sur la voix d'Android, affichée dans les réglages ; `null` si tout va bien. */
+    val erreur: kotlinx.coroutines.flow.StateFlow<String?> = _erreur
+
     /** Vrai du début du calcul à la dernière milliseconde jouée. */
     @Volatile
     var parle: Boolean = false
@@ -85,10 +90,12 @@ object VoixNaturelle {
                 }
                 // Laisser la fin se jouer avant d'annoncer le silence.
                 while (isActive && p.playbackHeadPosition < ecrits) delay(40)
+                _erreur.value = null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 Log.e(TAG, "Voix naturelle indisponible", e)
+                _erreur.value = "${e::class.simpleName} : ${e.message.orEmpty().take(160)}"
                 surEchec()
             } finally {
                 piste?.let { runCatching { it.pause(); it.flush(); it.release() } }
@@ -114,13 +121,14 @@ object VoixNaturelle {
 
     private suspend fun preparer(app: Context, voix: VoixSupertonic): Pair<MoteurSupertonic, StyleVoix> = verrou.withLock {
         liberation?.cancel()
-        val dossier = ModeleVoix.dossier(app)
-        val m = moteur ?: MoteurSupertonic(dossier).also {
+        // Les modèles sont dans le sous-dossier onnx/ : c'était la cause de la voix robotique
+        // du build 39 (fichiers introuvables → repli silencieux sur la voix d'Android).
+        val m = moteur ?: MoteurSupertonic(ModeleVoix.dossierModele(app)).also {
             moteur = it
             Log.i(TAG, "Voix naturelle chargée")
         }
         val s = style?.takeIf { it.first == voix }?.second
-            ?: MoteurSupertonic.lireStyle(java.io.File(dossier, "voice_styles/${voix.name}.json")).also { style = voix to it }
+            ?: MoteurSupertonic.lireStyle(ModeleVoix.fichierStyle(app, voix)).also { style = voix to it }
         m to s
     }
 
