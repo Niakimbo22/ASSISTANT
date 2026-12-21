@@ -57,6 +57,12 @@ Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, 
 - Coupé, Talos se tait aussitôt et réécoute. Gemini garde dans le fil ce qui avait été dit. « Stop » ou « tais-toi » referme l'échange.
 - Pas de coupure à la voix quand Talos vient de lancer de la musique ou une appli : leurs voix le couperaient.
 
+## Mot d'activation
+
+- **Règle de réveil** (`core/wake/DecisionReveil`) : deux trames d'affilée au-dessus du seuil, puis 2 s de garde.
+- **« S'aider de ma voix »** (`ApprentissageVoix`, `SignatureVoix`) : 11 phrases lues, et une petite régression logistique apprise sur le téléphone. Aucun enregistrement gardé. Elle écarte presque tous les faux réveils, mais **ne distingue pas les personnes** : simulé, le « Talos » de quelqu'un d'autre passe 9 fois sur 10.
+- Entraînement et mesures : `outils/talos/LISEZMOI.md`.
+
 ## Écrans
 
 - **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et peut être revu depuis les réglages. Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, personnalité et voix, récapitulatif avec « Essayer maintenant ».

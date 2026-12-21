@@ -113,7 +113,7 @@ fun TalosSetupScreen(
                 WakeWord.entries.forEach { option ->
                     row {
                         IosRow(
-                            title = if (option == WakeWord.TALOS) "${option.label} (bêta)" else option.label,
+                            title = option.label,
                             subtitle = option.hint,
                             icon = {
                                 IosIconTile(
@@ -141,13 +141,13 @@ fun TalosSetupScreen(
             var maVoix by remember { mutableStateOf(prefs.wakeMyVoice) }
             IosSection(
                 header = "Ta voix",
-                footer = if (apprise) "Il ignore son nom dit par quelqu'un d'autre ou à la télé. S'il ne te reconnaît pas bien, recommence."
-                else "En 11 phrases, il apprend à ne se réveiller que pour toi. Tout reste sur ton téléphone.",
+                footer = if (apprise) "Il compare chaque appel à ta façon de dire son nom. Quelqu'un d'autre peut encore le réveiller. S'il te rate, recommence."
+                else "En 11 phrases, il apprend comment tu dis son nom et à quoi ressemble ta voix normale. Tout reste sur ton téléphone.",
                 separatorInset = 60.dp
             ) {
                 if (apprise) row {
                     IosRow(
-                        title = "Ne répondre qu'à ma voix",
+                        title = "S'aider de ma voix",
                         icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.green) },
                         accessory = IosAccessory.Switch(maVoix) {
                             maVoix = it
@@ -159,7 +159,7 @@ fun TalosSetupScreen(
                 row {
                     IosRow(
                         title = if (apprise) "Réapprendre ma voix" else "Apprendre ma voix",
-                        subtitle = if (apprise) null else "Beaucoup moins de réveils pour rien",
+                        subtitle = if (apprise) null else "Moins de réveils pour rien",
                         icon = { IosIconTile(Symbols.MicFilled, colors.purple) },
                         accessory = IosAccessory.Chevron,
                         onClick = { if (Permission.MICRO.isGranted(context)) onApprendreVoix() else onRequestPermission(Permission.MICRO) }

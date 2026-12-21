@@ -64,4 +64,14 @@ class DecisionReveilTest {
         assertTrue(phrases.count { it.avecMot && it.texte.length > 30 } >= 4)
         assertFalse(phrases.all { it.avecMot })
     }
+
+    @Test
+    fun `la sensibilite va de strict a laxiste, sans trou`() {
+        for (mot in WakeWord.entries) {
+            val seuils = (10..95).map { WakeEngine.thresholdFor(it / 100f, mot) }
+            assertTrue(seuils.zipWithNext().all { (a, b) -> b <= a && a - b < 0.03f })
+            assertTrue(seuils.first() < 1f && seuils.last() > 0.1f)
+        }
+        assertEquals(0.8f, WakeEngine.thresholdFor(0.6f, WakeWord.TALOS), 0.001f)
+    }
 }

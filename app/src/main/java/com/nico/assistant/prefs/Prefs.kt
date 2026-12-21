@@ -52,7 +52,7 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_WAKE_SENSITIVITY, 0.6f)
         set(value) = sp.edit().putFloat(KEY_WAKE_SENSITIVITY, value.coerceIn(0.1f, 0.95f)).apply()
 
-    /** Ne réagir qu'à la voix apprise, quand il y en a une. */
+    /** Vérifier chaque réveil avec la voix apprise, quand il y en a une. */
     var wakeMyVoice: Boolean
         get() = sp.getBoolean(KEY_WAKE_MY_VOICE, true)
         set(value) = sp.edit().putBoolean(KEY_WAKE_MY_VOICE, value).apply()

@@ -26,10 +26,10 @@ sealed interface WakeProblem {
 
 /** Les mots d'activation livrés avec l'app (modèles openWakeWord dans les assets). */
 enum class WakeWord(val label: String, val asset: String, val hint: String) {
-    HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Le plus fiable, prononcé à l'anglaise"),
+    HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Prononcé à l'anglaise"),
 
-    /** Modèle maison, encore en apprentissage : il sera remplacé par mise à jour. */
-    TALOS("Talos", "talos.onnx", "Rate parfois le mot, se réveille parfois pour rien");
+    /** Modèle maison, entraîné par les scripts de `outils/talos`. */
+    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Réentraîné en décembre 2026");
 
     companion object {
         fun from(name: String?): WakeWord = entries.firstOrNull { it.name == name } ?: HEY_JARVIS
@@ -157,14 +157,22 @@ class WakeEngine(private val context: Context) {
         const val SAMPLE_RATE = 16_000
 
         /** La règle de réveil avec les réglages du moment : mot, sensibilité, voix apprise. */
-        fun decision(context: Context, word: WakeWord, prefs: Prefs): DecisionReveil = DecisionReveil(
-            seuil = thresholdFor(prefs.wakeSensitivity),
-            signature = if (prefs.wakeMyVoice) VoixApprise.charger(context, word) else null
-        )
+        fun decision(context: Context, word: WakeWord, prefs: Prefs): DecisionReveil {
+            val signature = if (prefs.wakeMyVoice) VoixApprise.charger(context, word) else null
+            val seuil = thresholdFor(prefs.wakeSensitivity, word)
+            // La voix apprise écarte presque tous les faux réveils : le modèle peut tendre l'oreille.
+            return DecisionReveil(if (signature != null) seuil * 0.75f else seuil, signature)
+        }
 
         /** Sensibilité (0,1 strict → 0,95 laxiste) → seuil de score du modèle. */
-        fun thresholdFor(sensitivity: Float): Float =
-            (0.85f - 0.7f * sensitivity.coerceIn(0.1f, 0.95f)).coerceIn(0.15f, 0.8f)
+        fun thresholdFor(sensitivity: Float, word: WakeWord = WakeWord.HEY_JARVIS): Float {
+            val s = sensitivity.coerceIn(0.1f, 0.95f)
+            return when (word) {
+                WakeWord.HEY_JARVIS -> (0.85f - 0.7f * s).coerceIn(0.15f, 0.8f)
+                // « Talos » est très sûr de lui quand il a raison : le réglage normal (0,6) demande 0,8.
+                WakeWord.TALOS -> if (s <= 0.6f) 0.97f - 0.34f * (s - 0.1f) else 0.8f - 1.28f * (s - 0.6f)
+            }
+        }
     }
 }
 

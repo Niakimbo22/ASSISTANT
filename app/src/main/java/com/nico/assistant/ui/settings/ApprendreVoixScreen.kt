@@ -117,7 +117,7 @@ fun ApprendreVoixScreen(onBack: () -> Unit) {
             etape = if (apprentissage.terminer()) {
                 Prefs(context).wakeMyVoice = true
                 haptics.confirm()
-                EtapeVoix.Fin(true, "Il se réveille à ta voix, et ignore les autres. Tu peux couper ça ou recommencer dans les réglages.")
+                EtapeVoix.Fin(true, "Il sait comment tu l'appelles, et devrait beaucoup moins se réveiller pour rien. Tu peux couper ça ou recommencer dans les réglages.")
             } else {
                 EtapeVoix.Fin(false, "Je n'ai pas assez bien entendu « ${mot.label} ». Recommence dans un endroit calme, le téléphone à une trentaine de centimètres.")
             }
@@ -179,14 +179,14 @@ internal fun ContenuApprendreVoix(
                         when (e) {
                             EtapeVoix.Presentation -> Textes(
                                 "Apprendre ta voix",
-                                "Lis ${phrases.size} phrases à voix haute, dans un endroit calme. Certaines disent « $mot », d'autres non : il apprend à te reconnaître, et à ne pas se réveiller quand tu parles d'autre chose.\n\nRien n'est enregistré ni envoyé."
+                                "Lis ${phrases.size} phrases à voix haute, dans un endroit calme. Certaines disent « $mot », d'autres non : il apprend ta façon de l'appeler, et à ne pas se réveiller quand tu parles d'autre chose.\n\nRien n'est enregistré ni envoyé."
                             )
                             is EtapeVoix.Phrase -> {
                                 val phrase = phrases[e.numero]
                                 Textes(phrase.texte, e.remarque ?: phrase.consigne, alerte = e.remarque != null)
                             }
                             EtapeVoix.Calcul -> Textes("J'apprends…", "Quelques secondes.")
-                            is EtapeVoix.Fin -> Textes(if (e.reussi) "Je te reconnais" else "Ça n'a pas marché", e.message)
+                            is EtapeVoix.Fin -> Textes(if (e.reussi) "C'est appris" else "Ça n'a pas marché", e.message)
                         }
                     }
                 }
