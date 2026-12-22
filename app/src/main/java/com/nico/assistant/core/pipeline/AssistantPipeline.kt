@@ -368,7 +368,7 @@ class AssistantPipeline(
             if (!result.dejaDit) speaker.ajouter(result.texte)
             speaker.finir()
             _state.value = AssistantState.Answered(
-                heard, result.texte, result.actions, if (brain.avecInvite) "${result.cerveau} · invité" else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte
+                heard, result.texte, result.actions, if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte
             )
         } catch (e: CancellationException) {
             throw e
@@ -509,7 +509,7 @@ class AssistantPipeline(
         private const val QUI_MS = 700L
         private const val ANNULE = "D'accord, j'annule."
         private const val PAS_A_TOI = "Je ne lis ces messages qu'à leur propriétaire."
-        private const val MESSAGES_LUS = "Messages lus à voix haute."
+        private const val MESSAGES_LUS = EnvironnementAndroid.MESSAGES_LUS
 
         /** Affiché à la place du nom de l'IA quand elle n'a servi à rien. */
         const val SUR_LE_TELEPHONE = "Sur le téléphone"

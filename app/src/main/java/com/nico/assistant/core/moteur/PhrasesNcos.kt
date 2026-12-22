@@ -75,8 +75,8 @@ internal object PhrasesNcos {
     // --- Messages ----------------------------------------------------------------
 
     private const val MSG = "(?:messages?|sms|textos?)"
-    private const val LIS = "(?:(?:re)?lis|(?:re)?lire|donne|dis|montre)(?: moi)?"
-    private val NON_LUS = Regex("$LIS (?:tous )?(?:mes|les|mon) (?:nouveaux? |derniers? )?$MSG(?: non lus?| recus?)?|(?:est ce que )?(?:j ai|ai je)(?: recu| eu)? (?:des |un |de )?(?:nouveaux? )?$MSG|(?:est ce que )?(?:quelqu un|qui) m a (?:ecrit|envoye un $MSG)|(?:quels sont )?mes (?:nouveaux |derniers )$MSG")
+    private const val LIS = "(?:(?:re)?lis|(?:re)?lire|(?:re)?lises|donne|dis|montre)(?: moi)?"
+    private val NON_LUS = Regex("$LIS (?:tous )?(?:mes|les|mon|le) (?:nouveaux? |derniers? )?$MSG(?: non lus?| recus?| que j ai (?:recus?|eus?|pas lus?))?(?: (?:de|sur|dans) ping)?|(?:lis|lire) (?:moi )?ping|(?:est ce que )?(?:j ai|ai je) (?:recu |eu )?quoi comme (?:nouveaux? )?$MSG|(?:est ce que )?(?:j ai|ai je)(?: recu| eu)? (?:des |un |de )?(?:nouveaux? )?$MSG|(?:est ce que )?(?:quelqu un|qui) m a (?:ecrit|envoye un $MSG)|(?:quels sont )?mes (?:nouveaux |derniers )$MSG")
     private val LUS = Regex("marqu(?:e|er) (?:tous )?(?:mes |les )?$MSG (?:comme |en )?lus?|marqu(?:e|er) tout (?:comme |en )?lu")
     private val DE_CONTACT = listOf(
         Regex("$LIS (?:le |les )(?:derniers? )?$MSG (?:de |d |du )(.+)"),

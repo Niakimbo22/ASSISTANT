@@ -8,6 +8,7 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.impl.CallNumberAction
 import com.nico.assistant.action.impl.NcosAction
 import com.nico.assistant.action.impl.NcosAppelsAction
+import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.SendSmsAction
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.data.model.ActionSpec
@@ -80,17 +81,18 @@ class EnvironnementAndroid(
         if (!reglages.piloter) {
             return CatalogueOutils.construire(emptyList(), emptyList(), memoire)
         }
-        val pretes = ClientNcos.pretes(app)
+        // Une appli pas encore raccordée est proposée aussi : Talos dira comment faire.
+        val installees = ClientNcos.installees(app)
         val actions = ActionRegistry.all.filter { disponible(it.backend) || it.hasFallback }
-            .filter { it !is NcosAction || it.app in pretes }
-            // Le contenu des messages ne part pas chez Google : seul le moteur interne les lit.
-            .filter { it.type != ActionType.NCOS_MESSAGES }
-        val raccourcis = runCatching { raccourcis().map { it.name } }.getOrDefault(emptyList())
+            .filter { it !is NcosAction || it.app in installees }
+            // Ses messages ne se lisent pas à la voix d'un autre.
+            .filter { !invite || it.type != ActionType.NCOS_MESSAGES }
+        val raccourcis = runCatching { raccourcis(invite).map { it.name } }.getOrDefault(emptyList())
         return CatalogueOutils.construire(actions, raccourcis, memoire)
     }
 
-    /** Sans ceux qui lisent des messages : leur réponse reviendrait au cerveau. */
-    private suspend fun raccourcis() = repository.enabledAutomations().filterNot { Arbitrage.litDesMessages(it, repository::getById) }
+    private suspend fun raccourcis(invite: Boolean) =
+        repository.enabledAutomations().filterNot { invite && Arbitrage.litDesMessages(it, repository::getById) }
 
     private fun disponible(backend: Backend): Boolean = when (backend) {
         Backend.INTENT, Backend.INTERNAL -> true
@@ -101,7 +103,7 @@ class EnvironnementAndroid(
     override suspend fun verifier(appel: AppelOutil, outil: OutilIa?): Verification? {
         fun arg(cle: String) = appel.arguments[cle]?.toString()?.trim().orEmpty()
         if (appel.nom == CatalogueOutils.RACCOURCI) {
-            val raccourci = raccourcis().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
+            val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
             val engagement = Arbitrage.engagement(raccourci, repository::getById) ?: return null
             return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
         }
@@ -111,7 +113,8 @@ class EnvironnementAndroid(
             return if (message.isEmpty() || arg(NcosAppelsAction.PARAM_COMMAND) != NcosAppelsAction.REFUSER) null
             else Verification(Question("Je refuse l'appel et j'écris : « $message » ?"), appel)
         }
-        val type = CatalogueOutils.typeDe(appel.nom)?.takeIf { it in Arbitrage.ENGAGENT } ?: return null
+        val video = CatalogueOutils.typeDe(appel.nom) == ActionType.NCOS_MESSAGES && arg(NcosMessagesAction.PARAM_COMMAND) == NcosMessagesAction.VIDEO
+        val type = CatalogueOutils.typeDe(appel.nom)?.takeIf { it in Arbitrage.ENGAGENT || video } ?: return null
         val numero = arg(CallNumberAction.PARAM_NUMBER)
         val contact = if (numero.isNotEmpty()) null else {
             val nom = arg(CallNumberAction.PARAM_CONTACT)
@@ -123,6 +126,7 @@ class EnvironnementAndroid(
         val message = arg(SendSmsAction.PARAM_MESSAGE)
         val question = when (type) {
             ActionType.CALL_NUMBER -> "J'appelle $qui${if (arg(CallNumberAction.PARAM_SPEAKER) == "on") " en haut-parleur" else ""} ?"
+            ActionType.NCOS_MESSAGES -> "J'appelle $qui en vidéo ?"
             ActionType.SEND_SMS -> "J'envoie à $qui : « $message » ?"
             else -> "J'écris à $qui sur WhatsApp${if (message.isEmpty()) "" else " : « $message »"} ?"
         }
@@ -146,20 +150,19 @@ class EnvironnementAndroid(
 
             CatalogueOutils.RACCOURCI -> {
                 val nom = arg("nom")
-                val raccourci = raccourcis().firstOrNull { it.name.equals(nom, ignoreCase = true) }
+                val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(nom, ignoreCase = true) }
                     ?: return ResultatOutil(appel, false, "raccourci introuvable : $nom")
+                val prive = Arbitrage.litDesMessages(raccourci, repository::getById)
                 val rapport = executor.run(raccourci, heardText = phrase, matchScore = 0f)
-                ResultatOutil(appel, rapport.success, rapport.errorMessage ?: rapport.feedbackText())
+                resultat(appel, rapport.success, rapport.errorMessage ?: rapport.feedbackText(), prive)
             }
 
             else -> {
                 val type = CatalogueOutils.typeDe(appel.nom)
                 val action = type?.let { ActionRegistry.find(it) }
                     ?: return ResultatOutil(appel, false, "outil inconnu : ${appel.nom}")
-                val automatisation = Automation(
-                    name = outil?.libelle ?: action.label,
-                    actions = listOf(ActionSpec(type = type, params = CatalogueOutils.parametresAction(action, appel.arguments), critical = true))
-                )
+                val spec = ActionSpec(type = type, params = CatalogueOutils.parametresAction(action, appel.arguments), critical = true)
+                val automatisation = Automation(name = outil?.libelle ?: action.label, actions = listOf(spec))
                 // Pas de conditions : c'est une demande directe, pas un raccourci programmé.
                 val rapport = executor.run(automatisation, heardText = phrase, matchScore = 0f, checkConditions = false)
                 val resultat = rapport.outcomes.firstOrNull()?.result
@@ -168,8 +171,17 @@ class EnvironnementAndroid(
                     is com.nico.assistant.action.ActionResult.Failure -> resultat.reason
                     null -> rapport.errorMessage ?: "rien n'a été fait"
                 }
-                ResultatOutil(appel, rapport.success, message)
+                resultat(appel, rapport.success, message, Arbitrage.litDesMessages(spec))
             }
         }
+    }
+
+    /** Le contenu des messages ne part pas chez Google : Talos le dit, le cerveau sait juste que c'est fait. */
+    private fun resultat(appel: AppelOutil, ok: Boolean, texte: String, prive: Boolean) =
+        if (!prive) ResultatOutil(appel, ok, texte)
+        else ResultatOutil(appel, ok, if (ok) MESSAGES_LUS else "Messages pas lus.", aDire = texte)
+
+    companion object {
+        const val MESSAGES_LUS = "Messages lus à voix haute."
     }
 }

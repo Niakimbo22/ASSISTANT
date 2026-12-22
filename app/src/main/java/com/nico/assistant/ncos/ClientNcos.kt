@@ -67,6 +67,8 @@ object ClientNcos {
     fun installee(context: Context, app: AppNcos): Boolean =
         runCatching { context.packageManager.getPackageInfo(app.paquet, 0) }.isSuccess
 
+    fun installees(context: Context): Set<AppNcos> = AppNcos.entries.filter { installee(context, it) }.toSet()
+
     /**
      * Les applis prêtes, telles que vues la dernière fois. Lu à chaque phrase : interroger les
      * applis elles-mêmes les réveillerait toutes les quatre pour rien.
@@ -127,6 +129,8 @@ object ClientNcos {
             retenir(context, app, false)
             return RetourNcos.Impossible("Autorise-moi d'abord dans mes réglages, Applis NC.OS, ${app.titre}.")
         }
+        // Elle a pu être en pleine mise à jour la dernière fois : la revoilà.
+        retenir(context, app, true)
         val ok = reponse.getBoolean("ok")
         if (ok) ecran(reponse)?.let { if (!ouvrir(context, it)) return RetourNcos.Reponse(false, "Android m'empêche d'ouvrir ${app.titre} d'ici.") }
         return RetourNcos.Reponse(ok, reponse.getString("texte").orEmpty())

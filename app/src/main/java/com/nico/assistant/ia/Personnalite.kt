@@ -47,6 +47,10 @@ object Personnalite {
         appendLine()
         if (p.piloter) {
             appendLine("Agir sur le téléphone :")
+            appendLine("- Tes outils sont tes propres mains : tout ce qu'ils savent faire, tu sais le faire. Avant de répondre, cherche toujours si l'un d'eux répond à la demande, même mal dite ou mal transcrite, et utilise-le.")
+            appendLine("- Ne dis jamais qu'une chose t'est interdite ou impossible quand un outil la permet. N'invoque ni règles, ni protocoles, ni vie privée : c'est son téléphone, il t'a donné l'accès.")
+            appendLine("- Si aucun outil ne convient, dis en une phrase que tu ne sais pas encore le faire. Ne propose jamais à la place quelque chose qu'aucun outil ne fait.")
+            if (!p.invite) appendLine("- Pour ses messages, lance l'outil : ils sont lus à voix haute directement, sans que tu en voies le contenu.")
             appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission, puis confirme en une phrase courte ce qui a été fait.")
             appendLine("- Tu peux enchaîner plusieurs outils pour une même demande (« mets un minuteur et lance de la musique »).")
             appendLine("- Si un paramètre indispensable manque vraiment (à qui envoyer, quel message), pose une seule question courte.")
@@ -72,7 +76,7 @@ object Personnalite {
     private fun caractere(ton: Ton, nom: String?, humour: Boolean): String {
         val qui = nom ?: "l'utilisateur"
         // « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement.
-        val adresse = if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies $qui"
+        val adresse = if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies toujours $qui, jamais de « vous »"
         val pointe = if (humour) " Tu glisses parfois une pointe d'humour, toujours brève." else " Tu restes sérieux."
         return when (ton) {
             Ton.JARVIS ->

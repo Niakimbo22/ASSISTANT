@@ -1,6 +1,7 @@
 package com.nico.assistant.core.pipeline
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.nico.assistant.action.Action
@@ -25,6 +26,7 @@ import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.data.seed.SeedAutomations
+import com.nico.assistant.data.seed.SeedInstaller
 import com.nico.assistant.ia.AppelOutil
 import com.nico.assistant.ia.Cerveau
 import com.nico.assistant.ia.EnvironnementAndroid
@@ -46,6 +48,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Qui répond : un raccourci, le moteur interne ou l'IA ? Et ce que Talos en dit. */
@@ -263,15 +266,42 @@ class PipelineMoteurTest {
         assertFalse(demandeIa.single(), "1234" in demandeIa.single())
     }
 
+    private fun environnement() =
+        EnvironnementAndroid(context, ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse), repository)
+
     @Test
-    fun `l IA ne voit ni l outil des messages ni les raccourcis qui les lisent`() = runTest {
+    fun `l IA fait lire les messages sans en voir le contenu, meme par un raccourci`() = runTest {
+        lireDesMessages()
         repository.save(raccourciMessages)
-        repository.save(Automation(id = "lampe", name = "Lumière", phrases = listOf("lumière"), actions = listOf(ActionSpec(type = ActionType.OPEN_URL))))
-        val env = EnvironnementAndroid(context, ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse), repository)
-        val outils = env.outils(false).toString()
-        assertTrue(outils, "Lumière" in outils)
-        assertFalse(outils, "Courrier" in outils)
-        assertFalse(outils, "ncos_messages" in outils.lowercase())
+        val env = environnement()
+        val directe = env.executer(AppelOutil("action_ncos_messages", mapOf("command" to "lire_nouveaux")), null, "x")
+        val raccourci = env.executer(AppelOutil("lancer_raccourci", mapOf("nom" to "Courrier")), null, "x")
+        for (r in listOf(directe, raccourci)) {
+            assertEquals(secret, r.aDire)
+            assertFalse(r.enDonnees().toString(), "1234" in r.enDonnees().toString())
+        }
+    }
+
+    @Test
+    fun `les outils des messages dependent de qui parle, et de Ping`() = runTest {
+        repository.save(raccourciMessages)
+        assertFalse("Ping absent", environnement().outils().any { it.type == ActionType.NCOS_MESSAGES })
+        shadowOf(context.packageManager).installPackage(PackageInfo().apply { packageName = AppNcos.PING.paquet })
+        val lui = environnement().outils()
+        assertTrue(lui.any { it.type == ActionType.NCOS_MESSAGES } && "Courrier" in lui.toString())
+        val invite = environnement().outils(invite = true)
+        assertFalse(invite.any { it.type == ActionType.NCOS_MESSAGES } || "Courrier" in invite.toString())
+    }
+
+    @Test
+    fun `les raccourcis livres en double sont retires, pas les autres`() = runTest {
+        livrer()
+        livrer()
+        val attendus = SeedAutomations.all().size
+        repository.save(Automation(name = "Lampe", phrases = listOf("ma phrase à moi"), actions = listOf(ActionSpec(type = ActionType.OPEN_URL))))
+        assertEquals(attendus, SeedInstaller.dedoublonner(repository))
+        assertEquals(attendus + 1, repository.count())
+        assertEquals(0, SeedInstaller.dedoublonner(repository))
     }
 
     @Test
