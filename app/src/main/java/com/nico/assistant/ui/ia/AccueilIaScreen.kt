@@ -51,10 +51,13 @@ import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.VoixNaturelle
+import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.ui.ncos.SectionNcos
 import com.nico.assistant.ui.propositions.SectionPropositions
+import com.nico.assistant.ui.settings.ApprendreVoixScreen
+import com.nico.assistant.ui.settings.Permission
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosBarButton
@@ -69,7 +72,7 @@ import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** Les étapes de l'accueil. Gemini et l'IA locale n'apparaissent que si le cerveau choisi en a besoin. */
-private enum class Etape { BIENVENUE, TOI, CERVEAU, GEMINI, LOCAL, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
+private enum class Etape { BIENVENUE, TOI, VOIX, CERVEAU, GEMINI, LOCAL, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
 
 /**
  * Accueil de l'IA de Talos, façon Clock : un écran par sujet, un seul bouton pour avancer,
@@ -81,7 +84,7 @@ private enum class Etape { BIENVENUE, TOI, CERVEAU, GEMINI, LOCAL, CAPACITES, PR
  * @param onEssayer termine l'accueil et ouvre directement l'écoute.
  */
 @Composable
-fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
+fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPermission: (Permission) -> Unit) {
     val context = LocalContext.current
     val reglages = remember { ReglagesIa(context) }
     val haptics = rememberHaptics()
@@ -130,13 +133,25 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
     }
     BackHandler(enabled = index > 0) { precedent() }
 
+    // La séance s'ouvre par-dessus : au retour, l'accueil reprend où il en était.
+    var seance by remember { mutableStateOf(false) }
+    var voixApprise by remember { mutableStateOf(QuiParle.existe(context)) }
+
     // Le bouton principal dit ce qui va se passer, et devient « Plus tard » quand l'étape n'est pas faite.
     val (libelle, pret) = when (etape) {
         Etape.BIENVENUE -> "Commencer" to true
         Etape.GEMINI -> (if (cleValide) "Continuer" else "Plus tard") to cleValide
         Etape.LOCAL -> (if (modele is ModeleLocal.Etat.Absent || modele is ModeleLocal.Etat.Erreur) "Plus tard" else "Continuer") to true
+        Etape.VOIX -> (if (voixApprise) "Continuer" else "Plus tard") to voixApprise
         Etape.PRET -> "Terminer" to true
         else -> "Continuer" to true
+    }
+
+    if (seance) {
+        val fermer = { seance = false; voixApprise = QuiParle.existe(context) }
+        BackHandler(onBack = fermer)
+        ApprendreVoixScreen(onBack = fermer)
+        return
     }
 
     IosBackground {
@@ -178,6 +193,14 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit) {
                         Etape.TOI -> {
                             Entete(Symbols.RecordVoiceOverFilled, Ios.colors.pink, "Faisons connaissance", "Je m'adresse à toi comment ?")
                             SectionToi(reglages)
+                        }
+                        Etape.VOIX -> {
+                            Entete(Symbols.MicFilled, Ios.colors.purple, "Ta voix", "Apprends-moi à te reconnaître : 11 phrases à lire, deux minutes au calme.")
+                            SectionMaVoix(voixApprise) {
+                                if (Permission.MICRO.isGranted(context)) seance = true else onRequestPermission(Permission.MICRO)
+                            }
+                            IosSectionGap()
+                            SectionEcoute()
                         }
                         Etape.CERVEAU -> {
                             Entete(Symbols.AutoAwesomeFilled, Ios.colors.purple, "Mon cerveau", "Où je réfléchis. Tu pourras changer quand tu veux.")

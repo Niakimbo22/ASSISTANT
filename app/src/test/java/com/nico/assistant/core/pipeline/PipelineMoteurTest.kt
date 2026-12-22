@@ -32,11 +32,13 @@ import com.nico.assistant.ia.Cerveau
 import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.EnvironnementIa
 import com.nico.assistant.ncos.AppNcos
+import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ia.OutilIa
 import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
 import com.nico.assistant.ia.SessionCerveau
 import com.nico.assistant.ia.TalosIa
+import com.nico.assistant.ui.settings.Partage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -302,6 +304,24 @@ class PipelineMoteurTest {
         assertEquals(attendus, SeedInstaller.dedoublonner(repository))
         assertEquals(attendus + 1, repository.count())
         assertEquals(0, SeedInstaller.dedoublonner(repository))
+    }
+
+    @Test
+    fun `rien ne va en memoire sans un oui`() = runTest {
+        val memoire = MemoireTalos.de(context)
+        val env = environnement()
+        val noter = AppelOutil("memoriser", mapOf("fait" to "Nico habite à Clermont-Ferrand."))
+        assertEquals("Je note : « Nico habite à Clermont-Ferrand » ?", env.verifier(noter, null)!!.question.texte)
+        assertFalse(memoire.connait("Nico habite à Clermont-Ferrand"))
+        memoire.retenir("Nico habite à Clermont-Ferrand")
+        assertEquals("déjà connu : rien à demander", null, env.verifier(noter, null))
+    }
+
+    @Test
+    fun `le lien partage est celui de l appli, pas du depot`() {
+        val i = Partage.intention()
+        assertEquals("text/plain", i.type)
+        assertTrue(i.getStringExtra(android.content.Intent.EXTRA_TEXT)!!.endsWith("/nicoassistant-debug.apk"))
     }
 
     @Test

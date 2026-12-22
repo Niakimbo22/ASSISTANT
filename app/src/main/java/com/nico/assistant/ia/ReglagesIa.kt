@@ -1,6 +1,7 @@
 package com.nico.assistant.ia
 
 import android.content.Context
+import com.nico.assistant.tts.Prononciation
 
 /** Quel cerveau répond quand aucun raccourci ne correspond. */
 enum class ChoixCerveau(val titre: String, val detail: String) {
@@ -35,7 +36,7 @@ enum class ModeGemini(val titre: String, val detail: String, val preferes: List<
 }
 
 enum class Ton(val titre: String, val exemple: String) {
-    JARVIS("Jarvis", "« C'est fait, Nico. Autre chose ? »"),
+    JARVIS("Jarvis", "« C'est fait, Monsieur. Autre chose ? »"),
     POTE("Pote", "« Ça roule, c'est lancé ! »"),
     NEUTRE("Neutre", "« Minuteur lancé. »")
 }
@@ -86,6 +87,11 @@ class ReglagesIa(context: Context) {
     var appellation: String
         get() = sp.getString(K_APPELLATION, "").orEmpty().ifBlank { prenom }
         set(value) = sp.edit().putString(K_APPELLATION, value.trim()).apply()
+
+    /** Comment ce nom s'écrit pour être bien dit (vide : tel quel). Oublié si le nom change. */
+    var prononciation: String
+        get() = if (Prononciation.memeNom(sp.getString(K_PRONONCE_NOM, "").orEmpty(), appellation)) sp.getString(K_PRONONCE, "").orEmpty() else ""
+        set(value) = sp.edit().putString(K_PRONONCE, value.trim()).putString(K_PRONONCE_NOM, appellation).apply()
 
     var ton: Ton
         get() = enumOr(sp.getString(K_TON, null), Ton.JARVIS)
@@ -162,6 +168,8 @@ class ReglagesIa(context: Context) {
         private const val K_MODELE = "modele_gemini"
         private const val K_PRENOM = "prenom"
         private const val K_APPELLATION = "appellation"
+        private const val K_PRONONCE = "prononciation"
+        private const val K_PRONONCE_NOM = "prononciation_nom"
         private const val K_TON = "ton"
         private const val K_LONGUEUR = "longueur"
         private const val K_HUMOUR = "humour"

@@ -9,6 +9,7 @@ import com.nico.assistant.core.interruption.DetecteurInterruption
 import com.nico.assistant.core.interruption.DetecteurVoix
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.voix.MoteurPartage
+import com.nico.assistant.core.voix.PartageMicro
 import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
     private val hasard = Random(7)
 
     /** Les phrases longues, pour apprendre qui parle : texte attendu et son. */
-    private val longues = mutableListOf<Pair<String, ShortArray>>()
+    private val longues = linkedMapOf<String, ShortArray>()
 
     /**
      * Écoute une phrase jusqu'au silence, puis en tire les exemples.
@@ -61,9 +62,9 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
         } ?: return@withContext EssaiVoix.MicroIndisponible
         ensureActive()
         if (audio.isEmpty()) return@withContext EssaiVoix.RienEntendu
-        analyser(audio, phrase.avecMot).also {
-            if (it == EssaiVoix.Compris && phrase.texte.length > 30) longues += phrase.texte to audio
-        }
+        // Même si le mot d'activation est mal passé, la phrase montre qui parle. Redite, elle remplace.
+        if (phrase.texte.length > 30) longues[phrase.texte] = audio
+        analyser(audio, phrase.avecMot)
     }
 
     private fun analyser(audio: ShortArray, avecMot: Boolean): EssaiVoix {
@@ -122,9 +123,13 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
      * vocal accepte le son de Talos : sans ça, impossible de savoir qui parle.
      */
     suspend fun reconnaitreLaPersonne(): Boolean {
-        if (!QuiParle.apprendre(context, longues.map { it.second })) return false
-        val (texte, audio) = longues.maxBy { it.second.size }
-        val partage = MoteurPartage.tester(context, audio, texte) { SpeechManager(context).buildIntent() }
+        if (!QuiParle.apprendre(context, longues.values.toList())) return false
+        // Une phrase bafouillée ferait croire que le moteur refuse le son : une deuxième chance.
+        var partage = PartageMicro.NON
+        for ((texte, audio) in longues.entries.sortedByDescending { it.value.size }.take(2)) {
+            partage = MoteurPartage.tester(context, audio, texte) { SpeechManager(context).buildIntent() }
+            if (partage.possible) break
+        }
         Prefs(context).partageMicro = partage.name
         return partage.possible
     }

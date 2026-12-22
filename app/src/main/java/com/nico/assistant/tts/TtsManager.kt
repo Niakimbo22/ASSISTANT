@@ -42,11 +42,12 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /**
-     * Prononce [text] avec la voix naturelle si elle est téléchargée et choisie, sinon avec la
+     * Prononce [texte] avec la voix naturelle si elle est téléchargée et choisie, sinon avec la
      * synthèse d'Android (mise en file si le moteur n'est pas encore prêt).
      */
-    fun speak(text: String) {
-        if (text.isBlank()) return
+    fun speak(texte: String) {
+        if (texte.isBlank()) return
+        val text = prononcer(texte)
         val naturelle = voixNaturelle()
         if (naturelle != null) {
             if (ready) tts.stop()
@@ -57,8 +58,9 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Ajoute une phrase à la suite de ce qui se dit déjà ; terminer par [finir]. */
-    fun ajouter(text: String) {
-        if (text.isBlank()) return
+    fun ajouter(texte: String) {
+        if (texte.isBlank()) return
+        val text = prononcer(texte)
         val naturelle = voixNaturelle()
         if (naturelle != null) {
             VoixNaturelle.ajouter(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, ::addSystem)
@@ -68,6 +70,9 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun finir() = VoixNaturelle.finir()
+
+    private fun prononcer(texte: String): String =
+        ReglagesIa(appContext).let { Prononciation.appliquer(texte, it.appellation, it.prononciation) }
 
     private fun addSystem(text: String) {
         if (ready) speakNow(text, TextToSpeech.QUEUE_ADD) else pending.add(text)

@@ -65,6 +65,15 @@ Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `c
 - **Voix** : première phrase en 5 étapes, les suivantes en 8.
 - **Repli sur Gemma** : après une panne, Gemini est redemandé au bout de 30 s (5 min pour un quota), avec les derniers échanges en rappel. Avant, Gemma restait en place jusqu'à la fin de la conversation.
 
+## Comprendre la dictée
+
+- **Vocabulaire soufflé** (`core/stt/Vocabulaire`, Android 13+) : prénom, applis et contacts sont donnés au moteur vocal, qui les préfère à un mot voisin. Les contacts restent de côté si l'écoute ne peut pas se faire sur le téléphone.
+- **Le résultat complet** est attendu jusqu'à 1,2 s après la fin de la phrase (0,5 s avant), au lieu de garder un texte partiel.
+- **L'IA** reçoit jusqu'à trois autres transcriptions, et demande en cas de doute.
+- **Écoute précise** (coupée par défaut) : transcription en ligne. Le son quitte alors le téléphone.
+- **Mémoire** : Talos relit ce qu'il va noter et attend un « oui » (choix de Nico, après un « Clermont-Ferrand » mal entendu).
+- **Prénom** (`tts/Prononciation`) : plusieurs écritures à écouter, la voix lit celle choisie, l'écran ne change pas.
+
 ## Couper la parole
 
 Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, ou **Toucher** (toucher la carte marche toujours).
@@ -93,7 +102,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 
 ## Écrans
 
-- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et se rejoue depuis Réglages › Pour les curieux (seul ce qu'on y change est changé). Étapes : bienvenue, toi, cerveau, Gemini, IA du téléphone, capacités, propositions, applis NC.OS (si installées), personnalité et voix, récapitulatif avec « Essayer maintenant ».
+- **Accueil de l'IA** (`ui/ia/AccueilIaScreen`), façon Clock. Il s'affiche une fois après la mise à jour, et se rejoue depuis Réglages › Pour les curieux (seul ce qu'on y change est changé). Étapes : bienvenue, toi, ta voix, cerveau, Gemini, IA du téléphone, capacités, propositions, applis NC.OS (si installées), personnalité et voix, récapitulatif avec « Essayer maintenant ».
 - **Réglages › Intelligence** (`ui/ia/ReglagesIaScreen`) : les mêmes sections (`SectionsIa.kt`), plus la mémoire et « Nouvelle conversation ».
 - **Carte d'écoute** : nouveaux états `Thinking(brain)`, `Running(type)`, `Answered` (réponse et actions) et `Confirming` (Oui / Non).
 

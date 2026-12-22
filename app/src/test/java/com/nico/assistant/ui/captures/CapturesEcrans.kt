@@ -157,7 +157,7 @@ class CapturesEcrans {
         com.nico.assistant.ui.settings.SystemSettingsScreen(
             viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
             appearance = Appearance.DARK,
-            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onOpenIa = {}, onOpenPropositions = {}, onVoirNouveautes = {}, onOpenNcos = {}, onRejouerAccueil = {}, onRequestPermission = {}
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onApprendreVoix = {}, onOpenIa = {}, onOpenPropositions = {}, onVoirNouveautes = {}, onOpenNcos = {}, onRejouerAccueil = {}, onRequestPermission = {}
         )
     }
 
@@ -242,7 +242,7 @@ class CapturesEcrans {
 
     @Test
     fun iaAccueil() = capture("12-ia-accueil-sombre", Appearance.DARK) {
-        com.nico.assistant.ui.ia.AccueilIaScreen(onTerminer = {}, onEssayer = {})
+        com.nico.assistant.ui.ia.AccueilIaScreen(onTerminer = {}, onEssayer = {}, onRequestPermission = {})
     }
 
     @Test
@@ -409,6 +409,18 @@ class CapturesEcrans {
                         com.nico.assistant.ncos.AppNcos.CLOCK to com.nico.assistant.ncos.EtatNcos.ABSENTE
                     )
                 ) { _, _ -> }
+            }
+        }
+    }
+
+    @Test
+    fun maVoix() = capture("36-ma-voix-sombre", Appearance.DARK) {
+        com.nico.assistant.ia.ReglagesIa(app).prenom = "Nico"
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 40.dp)) {
+                com.nico.assistant.ui.ia.SectionMaVoix(apprise = false) {}
+                com.nico.assistant.ui.ia.SectionEcoute()
+                com.nico.assistant.ui.ia.SectionToi(com.nico.assistant.ia.ReglagesIa(app))
             }
         }
     }

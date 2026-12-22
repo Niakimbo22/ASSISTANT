@@ -347,6 +347,7 @@ private fun AppRoot(
                     onAppearanceChange = onAppearanceChange,
                     onBack = { pop() },
                     onOpenTalos = { push(Screen.TALOS) },
+                    onApprendreVoix = { push(Screen.VOIX) },
                     onOpenLogs = { push(Screen.LOGS) },
                     onOpenIa = { push(Screen.IA) },
                     onOpenNcos = { push(Screen.NCOS) },
@@ -396,7 +397,8 @@ private fun AppRoot(
                     onEssayer = {
                         pop()
                         voiceViewModel.listen()
-                    }
+                    },
+                    onRequestPermission = ::requestPermission
                 )
             }
         }

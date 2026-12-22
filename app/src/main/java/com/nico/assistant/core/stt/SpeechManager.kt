@@ -76,13 +76,14 @@ class SpeechManager(context: Context) {
      * `null` : on le laisse décider.
      * @param avant début de phrase déjà capté pendant que Talos parlait
      */
-    fun listen(preferOffline: Boolean = true, silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = callbackFlow {
+    fun listen(preferOffline: Boolean = !Vocabulaire.enLigne(appContext), silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = callbackFlow {
         if (!isAvailable) {
             trySend(SpeechEvent.Failed(-1, "Reconnaissance vocale indisponible"))
             close()
             return@callbackFlow
         }
 
+        Vocabulaire.rafraichir(appContext)
         val fin = FinDeParole(silenceMs ?: Long.MAX_VALUE / 4)
         val prefs = Prefs(appContext)
         val partage = PartageMicro.de(prefs.partageMicro).takeIf { QuiParle.estActif(appContext) } ?: PartageMicro.NON
@@ -215,6 +216,9 @@ class SpeechManager(context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, MAX_RESULTS)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Vocabulaire.pour(enLigne = !preferOffline).takeIf { it.isNotEmpty() }?.let { putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, it) }
+            }
         }
 
     private fun hypotheses(bundle: Bundle?): List<String> =
@@ -239,8 +243,11 @@ class SpeechManager(context: Context) {
         const val TAG = "NICO_STT"
         const val LANGUAGE = "fr-FR"
 
-        /** Délai laissé au moteur pour rendre son résultat une fois arrêté ; ensuite, on garde le texte partiel. */
-        const val RESULTAT_MS = 500L
+        /**
+         * Délai laissé au moteur pour rendre son résultat une fois arrêté ; ensuite, on garde le
+         * texte partiel, souvent moins juste et sans variantes. Un moteur rapide n'y perd rien.
+         */
+        const val RESULTAT_MS = 1_200L
         const val ATTENTE_MS = 9_000L
 
         /** Le calcul de la voix finit même une fois l'écoute refermée. */

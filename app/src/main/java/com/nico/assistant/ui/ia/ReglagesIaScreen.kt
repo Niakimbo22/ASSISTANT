@@ -85,6 +85,10 @@ fun ReglagesIaScreen(onBack: () -> Unit) {
                 SectionCapacites(reglages)
                 IosSectionGap()
             }
+            item(key = "ecoute") {
+                SectionEcoute()
+                IosSectionGap()
+            }
             item(key = "rythme") {
                 SectionRythme(reglages)
                 IosSectionGap()

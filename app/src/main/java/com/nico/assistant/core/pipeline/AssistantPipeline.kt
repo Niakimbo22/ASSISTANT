@@ -178,7 +178,7 @@ class AssistantPipeline(
         // réseau, même en pleine conversation. Le reste revient à l'IA.
         if (raccourci != null) return execute(raccourci, heard, qui)
         if (compris != null) return agir(compris, heard, qui, conversation = followUp)
-        if (brain != null) return askAi(brain, heard, qui)
+        if (brain != null) return askAi(brain, heard, qui, alternatives)
         when (outcome) {
             is MatchOutcome.Confident -> execute(outcome.result, heard, qui)
             is MatchOutcome.Ambiguous -> ask(heard, outcome.top)
@@ -323,7 +323,7 @@ class AssistantPipeline(
         withTimeoutOrNull(QUI_MS) { it.await() to true }?.let { r -> r.first } ?: if (it.isCompleted) null else Locuteur.INCERTAIN
     }
 
-    private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?) {
+    private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?, variantes: List<String> = emptyList()) {
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
         var cerveau = brain.cerveauProbable.orEmpty()
         val locuteur = quiParle(qui)
@@ -363,7 +363,8 @@ class AssistantPipeline(
                 },
                 confirmateur = Confirmateur { confirm(heard, it) },
                 parole = parole,
-                qui = locuteur
+                qui = locuteur,
+                variantes = variantes
             )
             if (!result.dejaDit) speaker.ajouter(result.texte)
             speaker.finir()

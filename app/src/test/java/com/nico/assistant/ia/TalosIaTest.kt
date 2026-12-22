@@ -484,4 +484,14 @@ class TalosIaTest {
         assertEquals("Non.", TalosIa(env).traiter("lis").texte)
         assertTrue(env.executes.isEmpty())
     }
+
+    @Test
+    fun `le cerveau recoit les autres transcriptions, pas la suite de la conversation`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(txt("Ok."), txt("Ok.")))
+        val ia = TalosIa(FauxEnv(listOf(cerveau)))
+        ia.traiter("je vois Clermont", variantes = listOf("je vois Clermont", "je vois Clément"))
+        ia.traiter("merci")
+        assertEquals("je vois Clermont\n[Autres transcriptions possibles : je vois Clément]", cerveau.phrases[0])
+        assertEquals("merci", cerveau.phrases[1])
+    }
 }

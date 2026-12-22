@@ -62,6 +62,7 @@ fun SystemSettingsScreen(
     onAppearanceChange: (Appearance) -> Unit,
     onBack: () -> Unit,
     onOpenTalos: () -> Unit,
+    onApprendreVoix: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenIa: () -> Unit,
     onOpenPropositions: () -> Unit,
@@ -163,6 +164,16 @@ fun SystemSettingsScreen(
                         },
                         accessory = IosAccessory.Chevron,
                         onClick = onOpenTalos
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Ma voix",
+                        subtitle = "Pour qu'il sache que c'est moi",
+                        icon = { IosIconTile(Symbols.MicFilled, colors.green) },
+                        value = if (remember(resume) { com.nico.assistant.core.voix.QuiParle.existe(context) }) "Apprise" else "À apprendre",
+                        accessory = IosAccessory.Chevron,
+                        onClick = { if (Permission.MICRO.isGranted(context)) onApprendreVoix() else onRequestPermission(Permission.MICRO) }
                     )
                 }
                 row {
@@ -324,6 +335,24 @@ fun SystemSettingsScreen(
                             if (majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec) PiloteMiseAJour.accepter()
                             else PiloteMiseAJour.verifierMaintenant(context)
                         }
+                    )
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "partager") {
+            IosSection(
+                header = "Partager",
+                footer = "Envoie un lien qui télécharge directement la dernière version. À l'ouverture, Android demande d'autoriser l'installation. Téléphones Android seulement.",
+                separatorInset = 60.dp
+            ) {
+                row {
+                    IosRow(
+                        title = "Partager Talos",
+                        titleColor = colors.accent,
+                        icon = { IosIconTile(Symbols.ShareFilled, colors.accent) },
+                        onClick = { Partage.ouvrir(context) }
                     )
                 }
             }
