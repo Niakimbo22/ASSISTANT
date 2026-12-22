@@ -232,6 +232,8 @@ object AssistantSession {
         // La carte ne disparaît jamais pendant qu'il parle encore.
         TtsManager.shared(appContext).awaitSilence(timeoutMs = 120_000)
         delay(lecture)
+        // Une image ou la météo en plein écran se regarde le temps qu'on veut.
+        Cartes.agrandie.first { it == null }
         pipeline.ranger(reponse)
     }
 

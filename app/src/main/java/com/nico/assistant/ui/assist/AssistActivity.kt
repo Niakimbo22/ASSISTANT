@@ -29,6 +29,7 @@ import com.nico.assistant.MainActivity
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.prefs.Prefs
+import kotlinx.coroutines.delay
 import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.NicoAssistantTheme
 import com.nico.assistant.ui.voice.ListeningIsland
@@ -64,7 +65,11 @@ class AssistActivity : ComponentActivity() {
                 // La carte se ferme quand la session revient au repos.
                 LaunchedEffect(state) {
                     if (state !is AssistantState.Idle) started = true
-                    else if (started) finish()
+                    else if (started) {
+                        // Le micro s'est rouvert pour rien : la réponse et ses images reviennent aussitôt.
+                        delay(300)
+                        finish()
+                    }
                 }
                 BackHandler { close() }
 

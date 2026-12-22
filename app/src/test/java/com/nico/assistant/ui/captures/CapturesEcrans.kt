@@ -258,6 +258,19 @@ class CapturesEcrans {
     fun reponseMeteoDemain() = reponse("42-reponse-meteo-jeudi", Appearance.LIGHT, "et jeudi", "Jeudi, **neige** toute la journée.", com.nico.assistant.ia.savoir.Carte.Meteo(meteo.copy(choisi = 2)))
 
     @Test
+    fun reponseMeteoSimple() = reponse(
+        "46-meteo-brume-ancienne", Appearance.LIGHT, "quel temps il fait", "Il fait 6 degrés. Pluie jusqu'à 14 h, puis ciel couvert.",
+        com.nico.assistant.ia.savoir.Carte.Meteo(com.nico.assistant.ia.savoir.DonneesMeteo.dePhrase("Il fait 6 degrés. Pluie jusqu'à 14 h, puis ciel couvert.", 11)!!)
+    )
+
+    @Test
+    fun meteoEnGrand() {
+        com.nico.assistant.ia.savoir.Cartes.agrandie.value = com.nico.assistant.ia.savoir.Carte.Meteo(meteo.copy(deBrume = true))
+        capture("47-meteo-en-grand", Appearance.DARK) { com.nico.assistant.ui.reponse.PleinEcran() }
+        com.nico.assistant.ia.savoir.Cartes.agrandie.value = null
+    }
+
+    @Test
     fun reponseRecherche() = reponse(
         "43-reponse-recherche", Appearance.DARK, "est-ce que la PS Portal prend en compte le Bluetooth",
         "Texte d'exemple avec un **mot important** surligné.\n- Première puce, avec son **chiffre clé**\n- Deuxième puce un peu plus longue pour voir le retour à la ligne\n- Troisième puce",

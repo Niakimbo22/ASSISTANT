@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nico.assistant.ia.savoir.Carte
+import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.ia.savoir.Dessinateur
 import com.nico.assistant.ia.savoir.ImageWeb
 import com.nico.assistant.ia.savoir.Recherche
@@ -73,10 +74,10 @@ private fun Empilees(cartes: List<Carte>) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         cartes.forEach { carte ->
             when (carte) {
-                is Carte.Images -> Photos(carte.liste)
-                is Carte.Schema -> Schema(carte)
+                is Carte.Images -> Photos(carte.liste) { i -> Cartes.agrandie.value = Carte.Images(carte.liste.drop(i) + carte.liste.take(i)) }
+                is Carte.Schema -> Schema(carte) { Cartes.agrandie.value = carte }
                 is Carte.Sources -> Sources(carte)
-                is Carte.Meteo -> CarteMeteo(carte.meteo)
+                is Carte.Meteo -> CarteMeteo(carte.meteo) { Cartes.agrandie.value = carte }
                 is Carte.Horloge -> CarteHorloge(carte)
                 is Carte.Bulle -> BullePing(carte)
             }
@@ -84,14 +85,14 @@ private fun Empilees(cartes: List<Carte>) {
     }
 }
 
-private fun ouvrir(context: Context, url: String) {
+internal fun ouvrir(context: Context, url: String) {
     if (!url.startsWith("http")) return
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }
 
 // --- Photos ---
 
-private object Photo {
+internal object Photo {
     /** 24 Mo : de quoi garder les photos des dernières réponses. */
     private val cache = object : LruCache<String, Bitmap>(24 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
@@ -117,18 +118,17 @@ private object Photo {
 
 /** Une grande photo, ou un bandeau à faire défiler. */
 @Composable
-private fun Photos(images: List<ImageWeb>) {
-    if (images.size == 1) return UnePhoto(images.first(), Modifier.fillMaxWidth().height(190.dp))
+private fun Photos(images: List<ImageWeb>, surTouche: (Int) -> Unit) {
+    if (images.size == 1) return UnePhoto(images.first(), Modifier.fillMaxWidth().height(190.dp)) { surTouche(0) }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        images.forEachIndexed { i, image -> UnePhoto(image, Modifier.width(if (i == 0) 264.dp else 170.dp).height(180.dp)) }
+        images.forEachIndexed { i, image -> UnePhoto(image, Modifier.width(if (i == 0) 264.dp else 170.dp).height(180.dp)) { surTouche(i) } }
     }
 }
 
 @Composable
-private fun UnePhoto(image: ImageWeb, modifier: Modifier) {
-    val context = LocalContext.current
+private fun UnePhoto(image: ImageWeb, modifier: Modifier, surTouche: () -> Unit) {
     val photo by produceState(Photo.gardee(image.url), image.url) { value = Photo.charger(image.url) }
-    Box(modifier.clip(RoundedCornerShape(20.dp)).background(Ios.colors.fill).clickable { ouvrir(context, image.page) }) {
+    Box(modifier.clip(RoundedCornerShape(20.dp)).background(Ios.colors.fill).clickable(onClick = surTouche)) {
         photo?.let { Image(it.asImageBitmap(), image.titre, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
@@ -144,27 +144,35 @@ private fun UnePhoto(image: ImageWeb, modifier: Modifier) {
 // --- Schéma ---
 
 @Composable
-private fun Schema(schema: Carte.Schema) {
+private fun Schema(schema: Carte.Schema, surTouche: () -> Unit) {
     val colors = Ios.colors
-    val clair = !colors.isDark
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.fill).padding(12.dp)) {
         Text(schema.titre, style = IosType.headline, color = colors.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
         if (schema.svg.isEmpty()) {
             Text("Je dessine…", style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
         } else {
-            val page = remember(schema.svg, clair) {
-                "<html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body style=\"margin:0;color:${if (clair) "#111" else "#fff"}\">" +
-                    schema.svg.replaceFirst("<svg", "<svg style=\"display:block;width:100%;height:auto\"") + "</body></html>"
+            Box {
+                Dessin(schema.svg, clair = !colors.isDark, zoom = false)
+                // Le dessin garderait les touchers pour lui.
+                Box(Modifier.matchParentSize().clickable(interactionSource = null, indication = null, onClick = surTouche))
             }
-            PageFermee(page, Modifier.fillMaxWidth().aspectRatio(1f / Dessinateur.proportions(schema.svg)))
         }
     }
+}
+
+@Composable
+internal fun Dessin(svg: String, clair: Boolean, zoom: Boolean) {
+    val page = remember(svg, clair) {
+        "<html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body style=\"margin:0;color:${if (clair) "#111" else "#fff"}\">" +
+            svg.replaceFirst("<svg", "<svg style=\"display:block;width:100%;height:auto\"") + "</body></html>"
+    }
+    PageFermee(page, Modifier.fillMaxWidth().aspectRatio(1f / Dessinateur.proportions(svg)), zoom)
 }
 
 /** Une page qui ne peut ni exécuter de code, ni aller sur Internet. Un lien touché s'ouvre dehors. */
 @SuppressLint("ClickableViewAccessibility")
 @Composable
-private fun PageFermee(html: String, modifier: Modifier) {
+private fun PageFermee(html: String, modifier: Modifier, zoom: Boolean = false) {
     val charge = remember { mutableStateOf("") }
     AndroidView(
         factory = { context ->
@@ -175,6 +183,9 @@ private fun PageFermee(html: String, modifier: Modifier) {
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 isVerticalScrollBarEnabled = false
+                settings.setSupportZoom(zoom)
+                settings.builtInZoomControls = zoom
+                settings.displayZoomControls = false
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         ouvrir(view.context, request.url.toString())

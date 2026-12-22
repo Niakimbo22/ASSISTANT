@@ -21,9 +21,13 @@ object Interrupteurs {
     private const val TROUVER_MS = 4_000L
     private const val CHANGER_MS = 2_500L
 
-    enum class Cible(val ecran: String, val mots: List<String>) {
+    /** @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing */
+    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList()) {
         WIFI(Settings.ACTION_WIFI_SETTINGS, listOf("wi fi", "wifi", "wlan")),
-        BLUETOOTH(Settings.ACTION_BLUETOOTH_SETTINGS, listOf("bluetooth")),
+        BLUETOOTH(
+            Settings.ACTION_BLUETOOTH_SETTINGS, listOf("bluetooth"),
+            chemin = listOf(listOf("preferences de connexion", "connection preferences"), listOf("bluetooth"))
+        ),
         AVION(Settings.ACTION_AIRPLANE_MODE_SETTINGS, listOf("mode avion", "airplane mode", "aeroplane mode", "flight mode")),
         ECONOMISEUR(Settings.ACTION_BATTERY_SAVER_SETTINGS, listOf("economiseur", "economie de batterie", "economie d energie", "battery saver"))
     }
@@ -51,6 +55,18 @@ object Interrupteurs {
         }.isSuccess
         if (!ouvert) return false
 
+        var ouverts = 0
+        if (cible.chemin.isNotEmpty()) {
+            for (nom in cible.chemin) {
+                val vu = attendre(TROUVER_MS) { trouver(cible) ?: racineDesReglages()?.let { ligne(lire(it, 0), nom) } } ?: break
+                if (trouver(cible) != null) break
+                if (runCatching { vu.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() != true) break
+                ouverts++
+                // Le temps que l'écran suivant remplace celui-ci.
+                delay(350)
+            }
+        }
+
         var touche = false
         // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
         repeat(2) {
@@ -62,11 +78,26 @@ object Interrupteurs {
         val fait = etat() == voulu
         Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
         // Réussi : on rend l'écran d'avant. Raté : on laisse les réglages ouverts, l'utilisateur finit.
-        if (fait && racineDesReglages() != null) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        if (fait) for (i in 0..ouverts) {
+            if (racineDesReglages() == null) break
+            MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+            delay(300)
+        }
         return fait
     }
 
-    private suspend fun <T : Any> attendre(ms: Long, essai: () -> T?): T? {
+    /** La fenêtre « Autoriser » d'Android vient de s'ouvrir : Talos l'accepte, c'est lui qui l'a demandée. */
+    suspend fun accepter(etat: () -> Boolean?, voulu: Boolean): Boolean {
+        if (!MusicAccessibilityService.isRunning()) return false
+        val bouton = attendre(3_000L) {
+            if (etat() == voulu) return true
+            racineDesReglages()?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull { it.isEnabled && it.isClickable }
+        } ?: return false
+        bouton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        return attendre(4_000L) { true.takeIf { etat() == voulu } } ?: false
+    }
+
+    private suspend inline fun <T : Any> attendre(ms: Long, essai: () -> T?): T? {
         var t = 0L
         while (t < ms) {
             essai()?.let { return it }
@@ -110,6 +141,15 @@ object Interrupteurs {
         }
         return null
     }
+
+    /** La plus petite ligne à toucher dont un texte est exactement [noms] : « Bluetooth », pas « Bluetooth, NFC ». */
+    internal fun ligne(racine: Element, noms: List<String>): Element? {
+        racine.enfants.firstNotNullOfOrNull { ligne(it, noms) }?.let { return it }
+        return racine.takeIf { it.cliquable && !it.cochable && porte(it, noms) }
+    }
+
+    private fun porte(e: Element, noms: List<String>): Boolean =
+        TextNormalizer.normalize(e.texte).trim() in noms || e.enfants.any { porte(it, noms) }
 
     private fun compter(e: Element): Int = (if (e.cochable) 1 else 0) + e.enfants.sumOf(::compter)
 

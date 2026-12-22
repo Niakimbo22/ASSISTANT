@@ -36,4 +36,16 @@ class InterrupteursTest {
         assertNull("rien à cocher", choisir(Element("", enfants = listOf(texte("Mode avion"))), Cible.AVION.mots))
         assertNull(choisir(Element("", enfants = listOf(Element("Wi-Fi", cochable = true))), Cible.WIFI.mots))
     }
+
+    @Test
+    fun `chez Nothing, le Bluetooth est deux ecrans plus loin`() {
+        val preferences = Element("", cliquable = true, enfants = listOf(texte("Préférences de connexion"), texte("Bluetooth, Android Auto, NFC")))
+        val tout = Element("", cliquable = true, enfants = listOf(texte("Tout afficher"), texte("Le Bluetooth sera activé")))
+        val ecran = Element("", enfants = listOf(texte("Appareils connectés"), tout, preferences, texte("Activez le Bluetooth pour vous connecter à d'autres appareils.")))
+        assertNull(choisir(ecran, Cible.BLUETOOTH.mots))
+        assertSame(preferences, Interrupteurs.ligne(ecran, Cible.BLUETOOTH.chemin[0]))
+        assertNull(Interrupteurs.ligne(ecran, Cible.BLUETOOTH.chemin[1]))
+        val bluetooth = Element("", cliquable = true, enfants = listOf(texte("Bluetooth"), texte("Désactivé")))
+        assertSame(bluetooth, Interrupteurs.ligne(Element("", enfants = listOf(bluetooth, ligne("NFC"))), Cible.BLUETOOTH.chemin[1]))
+    }
 }

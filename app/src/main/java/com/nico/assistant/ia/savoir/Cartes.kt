@@ -43,8 +43,12 @@ object Cartes {
     private val _flux = MutableStateFlow<List<Carte>>(emptyList())
     val flux: StateFlow<List<Carte>> = _flux.asStateFlow()
 
+    /** La carte regardée en plein écran. Tant qu'elle l'est, rien ne se referme. */
+    val agrandie = MutableStateFlow<Carte?>(null)
+
     /** Nouvelle demande, ou carte refermée. */
     fun vider() {
+        agrandie.value = null
         _flux.value = emptyList()
     }
 
