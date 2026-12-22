@@ -49,7 +49,7 @@ enum class Longueur(val titre: String, val consigne: String) {
 
 /** Ce qui fait taire Talos pendant qu'il répond. Toucher la carte marche toujours. */
 enum class ModeInterruption(val titre: String, val detail: String) {
-    VOIX("Ma voix", "Parle par-dessus lui : il se tait et t'écoute."),
+    VOIX("Ma voix", "Parle par-dessus lui : il baisse le son, vérifie que c'est toi, puis se tait."),
     MOT("Son nom", "Dis son mot d'activation pour le couper. Mieux avec la télé ou du monde autour."),
     TOUCHER("Toucher", "Touche la carte pour le couper.")
 }
@@ -161,6 +161,16 @@ class ReglagesIa(context: Context) {
         get() = enumOr(sp.getString(K_INTERRUPTION, null), ModeInterruption.VOIX)
         set(value) = sp.edit().putString(K_INTERRUPTION, value.name).apply()
 
+    /** Taux de reconnaissance exigé pour le couper à la voix. */
+    var confianceCoupure: Float
+        get() = sp.getFloat(K_CONFIANCE_COUPURE, com.nico.assistant.core.interruption.ConfianceCoupure.DEFAUT)
+        set(value) = sp.edit().putFloat(K_CONFIANCE_COUPURE, value).apply()
+
+    /** Voir `JournalCoupures`. */
+    var journalCoupures: String
+        get() = sp.getString(K_JOURNAL_COUPURES, "").orEmpty()
+        set(value) = sp.edit().putString(K_JOURNAL_COUPURES, value).apply()
+
     var accueilVu: Boolean
         get() = sp.getBoolean(K_ACCUEIL, false)
         set(value) = sp.edit().putBoolean(K_ACCUEIL, value).apply()
@@ -193,6 +203,8 @@ class ReglagesIa(context: Context) {
         private const val K_HAUTEUR = "hauteur_voix"
         private const val K_REACTIVITE = "reactivite"
         private const val K_INTERRUPTION = "interruption"
+        private const val K_CONFIANCE_COUPURE = "confiance_coupure"
+        private const val K_JOURNAL_COUPURES = "journal_coupures"
         private const val K_ACCUEIL = "accueil_vu"
     }
 }

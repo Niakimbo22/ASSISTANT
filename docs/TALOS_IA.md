@@ -135,3 +135,11 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 - **Tout autoriser** (`ui/settings/SectionAutorisations`) : les écrans d'Android s'enchaînent, dans l'accueil et dans les réglages.
 - Shizuku reste possible, rangé dans « Pour les curieux ».
 - Limites : rien ne change téléphone verrouillé, et une appli installée hors du Play Store peut devoir passer par « Autoriser les paramètres restreints ».
+
+## Se taire, et se laisser couper
+
+- **Fermé = muet** : quitter la carte ou l'appli (accueil, récents, verrouillage, balayage) coupe la voix et le micro (`AssistantSession.quitter`). Seule exception : Talos vient lui-même d'ouvrir une appli, il a six secondes pour finir sa confirmation. La carte ne se referme jamais pendant qu'il parle.
+- **Coupure à la voix** (`core/interruption`) : une voix dépasse l'écho de Talos → il baisse le son, écoute 0,6 à 1,6 s, compare à la voix apprise et ne se tait qu'au-dessus du taux choisi (70 % par défaut). Sinon il remonte le son. Après deux fausses alertes, il vérifie sans baisser.
+- **Voix non apprise** : il ne juge que le volume, c'est bien moins fiable dehors.
+- Repères mesurés sur dix voix de synthèse avec un reste d'écho ; jamais sur un vrai téléphone. Les dernières mesures s'affichent dans les réglages, un toucher ajuste le taux.
+- Limite : sans « Écoute précise », le début de ce qu'on dit pour le couper n'est pas repris.

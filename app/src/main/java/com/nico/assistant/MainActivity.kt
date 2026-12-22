@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        // Appli fermée ou quittée : Talos se tait.
+        if (!isChangingConfigurations) AssistantSession.quitter()
     }
 
     override fun onNewIntent(intent: Intent) {

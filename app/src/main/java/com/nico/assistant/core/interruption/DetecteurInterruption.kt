@@ -21,6 +21,13 @@ class DetecteurInterruption(
     private var trames = 0
     private var avecSon = 0
 
+    /** De combien (dB) la dernière trame dépassait l'écho de Talos et le bruit de fond. */
+    var exces = 0f
+        private set
+
+    /** Repart de zéro après une fausse alerte, sans oublier l'écho déjà appris. */
+    fun oublier() = recentes.clear()
+
     /** Dernières trames : vrai si une voix y dépassait l'écho. */
     private val recentes = ArrayDeque<Boolean>()
 
@@ -36,7 +43,7 @@ class DetecteurInterruption(
             bruit = if (bruit.isNaN() || micro < bruit) micro else bruit + 0.02f * (micro - bruit)
         }
         val fond = if (bruit.isNaN()) BRUIT_MIN else max(bruit, BRUIT_MIN)
-        val exces = 20 * log10(max(micro, 1e-6f) / (gain * joue + fond))
+        exces = 20 * log10(max(micro, 1e-6f) / (gain * joue + fond))
 
         // On n'apprend que sur les passages bien audibles : ailleurs, le rapport ne veut rien dire.
         if (joue > AUDIBLE) {
@@ -62,10 +69,10 @@ class DetecteurInterruption(
         /** ~320 ms de Talos avant de pouvoir le couper à la voix. */
         private const val APPRENTISSAGE = 10
         private const val MEMOIRE = 45
-        private const val FENETRE = 9
+        internal const val FENETRE = 9
 
         /** ~220 ms de parole : une toux, un choc ou un bout d'écho ne suffisent pas. */
-        private const val NECESSAIRES = 7
+        internal const val NECESSAIRES = 7
         private const val SILENCE = 0.004f
         private const val AUDIBLE = 0.03f
         private const val BRUIT_MIN = 0.0012f

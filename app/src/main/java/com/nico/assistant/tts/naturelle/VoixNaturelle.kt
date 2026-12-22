@@ -30,6 +30,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
  */
 object VoixNaturelle {
 
+    private const val VOLUME_BAISSE = 0.25f
     private const val TAG = "NICO_VOIX"
     private const val GARDE_MS = 10 * 60_000L
     private const val ETAPES = 8
@@ -134,6 +135,8 @@ object VoixNaturelle {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                // Coupé pendant une écriture : l'erreur vient de la coupure, la voix de secours ne doit pas prendre le relais.
+                if (!isActive) throw CancellationException("Coupé")
                 Log.e(TAG, "Voix naturelle indisponible", e)
                 _erreur.value = "${e::class.simpleName} : ${e.message.orEmpty().take(160)}"
                 l.enPanne = true
@@ -174,6 +177,7 @@ object VoixNaturelle {
         }
         val p = piste(m.frequence).also { l.piste = it }
         niveaux.vider(m.frequence)
+        attenuation = 1f
         // Un peu de silence avant de lancer la piste : le temps que la sortie audio (Bluetooth
         // surtout) s'ouvre, sinon le premier mot passe à la trappe.
         ecrire(p, FloatArray(m.frequence * 15 / 100))
@@ -214,6 +218,15 @@ object VoixNaturelle {
         }
     }
 
+    @Volatile
+    private var attenuation = 1f
+
+    /** Baisse ou remonte le son de la phrase en cours. */
+    fun baisser(oui: Boolean) {
+        attenuation = if (oui) VOLUME_BAISSE else 1f
+        audible?.piste?.let { runCatching { it.setVolume(attenuation) } }
+    }
+
     /** Tait Talos immédiatement. */
     @Synchronized
     fun arreter() {
@@ -235,7 +248,7 @@ object VoixNaturelle {
      */
     fun volumeJoue(fenetreMs: Int = 300): Float {
         val p = audible?.piste ?: return 0f
-        return niveaux.maximum(runCatching { joue(p) }.getOrDefault(0L), fenetreMs)
+        return niveaux.maximum(runCatching { joue(p) }.getOrDefault(0L), fenetreMs) * attenuation
     }
 
     /**

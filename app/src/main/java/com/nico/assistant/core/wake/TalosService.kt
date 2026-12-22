@@ -289,6 +289,12 @@ class TalosService : Service(), MicArbiter.Holder {
         stopSelf()
     }
 
+    /** L'appli a été balayée des applis récentes : plus un mot. L'écoute de son nom, elle, continue. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        AssistantSession.cancel()
+    }
+
     override fun onDestroy() {
         Guetteur.debrancher(HOTE)
         garde.arreter()
