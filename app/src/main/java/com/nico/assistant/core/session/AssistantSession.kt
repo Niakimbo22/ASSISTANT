@@ -11,6 +11,7 @@ import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
+import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
@@ -79,6 +80,7 @@ object AssistantSession {
     fun init(context: Context) {
         if (!::appContext.isInitialized) {
             appContext = context.applicationContext
+            MoteurPartage.verifierApresPlantage(Prefs(appContext))
             Vocabulaire.rafraichir(appContext)
         }
     }

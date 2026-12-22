@@ -62,6 +62,11 @@ object QuiParle {
     fun estActif(context: Context): Boolean =
         existe(context) && Prefs(context).knowMe && PartageMicro.de(Prefs(context).partageMicro).possible
 
+    /** Durée de vraie parole dans [audio] : un bruit ou une musique n'en sont pas. */
+    suspend fun secondesDeVoix(context: Context, audio: ShortArray): Float = withContext(Dispatchers.Default) {
+        runCatching { garderVoix(context, audio).second }.getOrDefault(0f)
+    }
+
     /** Charge le modèle pendant que l'utilisateur parle. */
     suspend fun prechauffer(context: Context) = withContext(Dispatchers.Default) {
         runCatching { modele(context) }

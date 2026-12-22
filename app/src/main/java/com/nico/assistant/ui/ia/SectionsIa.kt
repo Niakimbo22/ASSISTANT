@@ -410,6 +410,7 @@ fun SectionMaVoix(apprise: Boolean, onApprendre: () -> Unit) {
         footer = when {
             !apprise -> "Je saurai que c'est toi. Aux autres, je réponds sans rien dire de personnel. Aucun son n'est gardé ni envoyé."
             partage.possible -> "Je te reconnais quand tu me parles."
+            Prefs(context).souciPartage.isNotEmpty() -> "Ta voix est apprise, mais j'ai coupé la reconnaissance tout seul pour continuer à t'entendre : ${Prefs(context).souciPartage}. Tu peux réessayer ici."
             else -> "Ta voix est apprise, mais le moteur vocal de ton téléphone ne me laisse pas l'écouter : je ne peux pas encore te reconnaître. Recommence après une mise à jour de l'appli Google."
         },
         separatorInset = 60.dp
