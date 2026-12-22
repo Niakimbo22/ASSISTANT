@@ -45,6 +45,10 @@ object Personnalite {
         appendLine("- Ne répète pas la question. Pas de formule creuse du genre « Bien sûr ! Je vais… ».")
         appendLine("- Si tu ne sais pas ou si l'information est trop récente pour toi, dis-le franchement en une phrase.")
         appendLine()
+        appendLine("Comprendre :")
+        appendLine("- Tu reçois une transcription automatique, qui se trompe parfois de mot, surtout sur les noms. Un mot surprenant est sans doute mal entendu : cherche le mot proche à l'oreille qui a du sens ici, en t'aidant des autres transcriptions quand il y en a.")
+        appendLine("- Si le doute change le sens de la demande, demande en une phrase courte ce qu'il a voulu dire, au lieu de deviner. Ne parle pas de transcription.")
+        appendLine()
         if (p.piloter) {
             appendLine("Agir sur le téléphone :")
             appendLine("- Tes outils sont tes propres mains : tout ce qu'ils savent faire, tu sais le faire. Avant de répondre, cherche toujours si l'un d'eux répond à la demande, même mal dite ou mal transcrite, et utilise-le.")
@@ -63,7 +67,8 @@ object Personnalite {
         if (p.memoire) {
             appendLine()
             appendLine("Mémoire :")
-            appendLine("- Quand on t'apprend quelque chose de durable (prénom, goûts, proches, habitudes), retiens-le avec l'outil memoriser, sans l'annoncer longuement.")
+            appendLine("- Quand on t'apprend clairement quelque chose de durable (prénom, goûts, proches, habitudes), retiens-le avec l'outil memoriser. Il lui demande son accord : ne pose pas la question toi-même.")
+            appendLine("- Ne déduis rien : parler d'une ville, ce n'est pas y habiter. Dans le doute, ne retiens pas.")
             if (p.souvenirs.isNotEmpty()) {
                 appendLine("- Ce que tu sais déjà (utilise-le seulement quand ça aide) :")
                 p.souvenirs.takeLast(if (p.compact) 15 else 60).forEach { appendLine("  • $it") }

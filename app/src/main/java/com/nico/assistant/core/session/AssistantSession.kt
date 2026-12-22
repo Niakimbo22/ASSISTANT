@@ -10,6 +10,7 @@ import com.nico.assistant.core.pipeline.AssistantPipeline
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
+import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
@@ -76,7 +77,10 @@ object AssistantSession {
     val state: StateFlow<AssistantState> get() = pipeline.state
 
     fun init(context: Context) {
-        if (!::appContext.isInitialized) appContext = context.applicationContext
+        if (!::appContext.isInitialized) {
+            appContext = context.applicationContext
+            Vocabulaire.rafraichir(appContext)
+        }
     }
 
     val isBusy: Boolean

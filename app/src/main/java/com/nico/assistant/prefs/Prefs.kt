@@ -67,6 +67,14 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_PARTAGE_MICRO, "INCONNU").orEmpty()
         set(value) = sp.edit().putString(KEY_PARTAGE_MICRO, value).apply()
 
+    /**
+     * Transcrire avec le service en ligne du moteur vocal : plus juste, mais la voix quitte le
+     * téléphone. Coupé par défaut, Nico tient à une écoute locale.
+     */
+    var ecoutePrecise: Boolean
+        get() = sp.getBoolean(KEY_ECOUTE_PRECISE, false)
+        set(value) = sp.edit().putBoolean(KEY_ECOUTE_PRECISE, value).apply()
+
     /** Petit son quand Talos se réveille. */
     var wakeChime: Boolean
         get() = sp.getBoolean(KEY_WAKE_CHIME, true)
@@ -100,6 +108,7 @@ class Prefs(context: Context) {
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
         private const val KEY_KNOW_ME = "know_me"
         private const val KEY_PARTAGE_MICRO = "partage_micro"
+        private const val KEY_ECOUTE_PRECISE = "ecoute_precise"
         private const val KEY_WAKE_CHIME = "wake_chime"
         private const val KEY_SPEAK_REPLIES = "speak_replies"
         private const val KEY_APPEARANCE = "appearance"

@@ -58,6 +58,9 @@ import kotlinx.coroutines.delay
 internal const val MESSAGE_CONNU =
     "Il se réveillera moins pour rien, et il te reconnaît quand tu lui parles. À quelqu'un d'autre, il répondra sans rien dire de personnel sur toi."
 
+internal const val MESSAGE_VOIX_SEULE =
+    "Il te reconnaît quand tu lui parles. À quelqu'un d'autre, il répondra sans rien dire de personnel sur toi.\n\nPar contre, il a mal entendu son nom : recommence au calme si tu veux qu'il se réveille moins pour rien."
+
 /** Où en est la séance. */
 internal sealed interface EtapeVoix {
     data object Presentation : EtapeVoix
@@ -117,12 +120,14 @@ fun ApprendreVoixScreen(onBack: () -> Unit) {
                 }
             }
             etape = EtapeVoix.Calcul
-            etape = if (apprentissage.terminer()) {
-                val connu = apprentissage.reconnaitreLaPersonne()
-                if (connu) Prefs(context).knowMe = true
-                Prefs(context).wakeMyVoice = true
+            // Deux choses à part : comment tu dis son nom, et ta voix. L'une peut marcher sans l'autre.
+            val motAppris = apprentissage.terminer()
+            val connu = apprentissage.reconnaitreLaPersonne()
+            if (connu) Prefs(context).knowMe = true
+            if (motAppris) Prefs(context).wakeMyVoice = true
+            etape = if (motAppris || connu) {
                 haptics.confirm()
-                EtapeVoix.Fin(true, if (connu) MESSAGE_CONNU else "Il sait comment tu l'appelles, et devrait beaucoup moins se réveiller pour rien. Tu peux couper ça ou recommencer dans les réglages.\n\nPar contre, le moteur vocal de ton téléphone ne lui laisse pas le son de tes phrases : il ne pourra pas savoir si c'est toi ou quelqu'un d'autre.")
+                EtapeVoix.Fin(true, if (connu && motAppris) MESSAGE_CONNU else if (connu) MESSAGE_VOIX_SEULE else "Il sait comment tu l'appelles, et devrait beaucoup moins se réveiller pour rien. Tu peux couper ça ou recommencer dans les réglages.\n\nPar contre, le moteur vocal de ton téléphone ne lui laisse pas le son de tes phrases : il ne pourra pas savoir si c'est toi ou quelqu'un d'autre.")
             } else {
                 EtapeVoix.Fin(false, "Je n'ai pas assez bien entendu « ${mot.label} ». Recommence dans un endroit calme, le téléphone à une trentaine de centimètres.")
             }

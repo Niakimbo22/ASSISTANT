@@ -22,6 +22,8 @@ class MemoireTalos private constructor(context: Context) {
     private val _souvenirs = MutableStateFlow(lire())
     val souvenirs: StateFlow<List<Souvenir>> = _souvenirs.asStateFlow()
 
+    fun connait(texte: String): Boolean = texte.trim().trimEnd('.').let { t -> _souvenirs.value.any { it.texte.equals(t, ignoreCase = true) } }
+
     /** @return faux si le fait était déjà connu. */
     @Synchronized
     fun retenir(texte: String, maintenant: Long = System.currentTimeMillis()): Boolean {

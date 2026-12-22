@@ -31,19 +31,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.core.stt.Reactivite
+import com.nico.assistant.core.voix.PartageMicro
 import com.nico.assistant.ia.ChoixCerveau
 import com.nico.assistant.ia.ErreurCerveau
 import com.nico.assistant.ia.Longueur
 import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ia.ModeGemini
-import com.nico.assistant.core.pipeline.Chrono
-import com.nico.assistant.core.stt.Reactivite
 import com.nico.assistant.ia.ModeInterruption
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.Ton
 import com.nico.assistant.ia.gemini.CerveauGemini
 import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.tts.Prononciation
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.VoixNaturelle
@@ -54,15 +56,16 @@ import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosIconTile
 import com.nico.assistant.ui.theme.IosRow
 import com.nico.assistant.ui.theme.IosSection
+import com.nico.assistant.ui.theme.IosSectionGap
 import com.nico.assistant.ui.theme.IosSegmented
 import com.nico.assistant.ui.theme.IosSlider
 import com.nico.assistant.ui.theme.IosTextFieldRow
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /*
  * Les réglages de l'IA, en sections réutilisables : l'accueil les montre une par une,
@@ -386,6 +389,95 @@ fun SectionToi(reglages: ReglagesIa) {
                 onValueChange = { appellation = it; reglages.appellation = it },
                 placeholder = prenom.ifBlank { "Monsieur, Chef, un surnom…" },
                 label = "M'appeler"
+            )
+        }
+    }
+    val nom = appellation.trim().ifBlank { prenom.trim() }
+    if (nom.length > 1) {
+        IosSectionGap()
+        SectionPrononciation(reglages, nom)
+    }
+}
+
+/** Reconnaître l'utilisateur à sa voix : où on en est, et le bouton pour l'apprendre. */
+@Composable
+fun SectionMaVoix(apprise: Boolean, onApprendre: () -> Unit) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val partage = remember(apprise) { PartageMicro.de(Prefs(context).partageMicro) }
+    IosSection(
+        header = "Ta voix",
+        footer = when {
+            !apprise -> "Je saurai que c'est toi. Aux autres, je réponds sans rien dire de personnel. Aucun son n'est gardé ni envoyé."
+            partage.possible -> "Je te reconnais quand tu me parles."
+            else -> "Ta voix est apprise, mais le moteur vocal de ton téléphone ne me laisse pas l'écouter : je ne peux pas encore te reconnaître. Recommence après une mise à jour de l'appli Google."
+        },
+        separatorInset = 60.dp
+    ) {
+        row {
+            IosRow(
+                title = if (apprise) "Réapprendre ma voix" else "Apprendre ma voix",
+                icon = { IosIconTile(if (apprise && partage.possible) Symbols.Check else Symbols.MicFilled, if (apprise && partage.possible) colors.green else colors.purple) },
+                accessory = IosAccessory.Chevron,
+                onClick = onApprendre
+            )
+        }
+    }
+}
+
+/** Écoute sur le téléphone, ou plus juste avec Internet. */
+@Composable
+fun SectionEcoute() {
+    val context = LocalContext.current
+    val prefs = remember { Prefs(context) }
+    var precise by remember { mutableStateOf(prefs.ecoutePrecise) }
+    IosSection(
+        header = "Compréhension",
+        footer = if (precise) "Le son de tes demandes part au moteur vocal de ton téléphone (Google le plus souvent). Sans Internet, j'écoute sur le téléphone."
+        else "J'écoute sur ton téléphone quand son moteur vocal le permet. Si je comprends mal certains mots, essaie l'écoute précise : le son de tes demandes passe alors par Internet."
+    ) {
+        row {
+            IosRow(
+                title = "Écoute précise",
+                subtitle = "Comprend mieux, avec Internet",
+                icon = { IosIconTile(Symbols.GraphicEq, Ios.colors.blue) },
+                accessory = IosAccessory.Switch(precise) { precise = it; prefs.ecoutePrecise = it }
+            )
+        }
+    }
+}
+
+/** Le prénom sonne mal ? On écoute plusieurs écritures et on garde la bonne. */
+@Composable
+private fun SectionPrononciation(reglages: ReglagesIa, nom: String) {
+    val context = LocalContext.current
+    var choix by remember(nom) { mutableStateOf(reglages.prononciation) }
+    val variantes = remember(nom) { Prononciation.variantes(nom) }
+    fun choisir(ecriture: String, ecouter: Boolean) {
+        choix = if (ecriture == nom) "" else ecriture
+        reglages.prononciation = choix
+        if (ecouter) TtsManager.shared(context).speak("Bonjour $nom. C'est fait, $nom.")
+    }
+    IosSection(
+        header = "Comment dire « $nom »",
+        footer = "Touche une écriture pour l'entendre, et garde celle qui sonne juste. Ou écris la tienne. À l'écran, ton nom ne change pas."
+    ) {
+        variantes.forEach { v ->
+            row {
+                IosRow(
+                    title = v,
+                    accessory = if (v == choix.ifBlank { nom }) IosAccessory.Check else IosAccessory.None,
+                    onClick = { choisir(v, ecouter = true) }
+                )
+            }
+        }
+        row {
+            IosTextFieldRow(
+                value = choix.takeIf { it !in variantes }.orEmpty(),
+                onValueChange = { choisir(it, ecouter = false) },
+                placeholder = "Comme ça s'entend",
+                label = "Autre",
+                trailing = { IosBarButton(icon = Symbols.PlayArrowFilled, onClick = { choisir(choix.ifBlank { nom }, ecouter = true) }, contentDescription = "Écouter") }
             )
         }
     }

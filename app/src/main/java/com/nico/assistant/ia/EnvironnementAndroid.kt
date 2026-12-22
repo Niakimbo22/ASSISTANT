@@ -102,6 +102,11 @@ class EnvironnementAndroid(
 
     override suspend fun verifier(appel: AppelOutil, outil: OutilIa?): Verification? {
         fun arg(cle: String) = appel.arguments[cle]?.toString()?.trim().orEmpty()
+        if (appel.nom == CatalogueOutils.MEMORISER) {
+            // Un mot mal entendu ne doit pas devenir un souvenir : Talos relit avant de noter (choix de Nico).
+            val fait = arg("fait")
+            return if (fait.isEmpty() || memoire.connait(fait)) null else Verification(Question("Je note : « ${fait.trimEnd('.')} » ?"), appel)
+        }
         if (appel.nom == CatalogueOutils.RACCOURCI) {
             val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
             val engagement = Arbitrage.engagement(raccourci, repository::getById) ?: return null
