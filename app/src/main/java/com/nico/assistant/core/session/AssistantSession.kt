@@ -43,7 +43,7 @@ object AssistantSession {
     private const val TAG = "NICO_SESSION"
 
     /** Entre la fin de sa phrase et la réouverture du micro. */
-    private const val TEMPS_MORT_MS = 700L
+    private const val TEMPS_MORT_MS = 350L
 
     /** Environ quatre secondes de parole. */
     private const val REPONSE_COURTE = 60
