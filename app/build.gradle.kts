@@ -18,7 +18,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.nico.assistant"
+        applicationId = "com.nico.talos"
         minSdk = 26
         targetSdk = 35
         versionCode = numeroBuild

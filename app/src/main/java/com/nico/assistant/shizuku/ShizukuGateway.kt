@@ -51,7 +51,7 @@ enum class ShizukuState {
                     "pas besoin de PC : Options développeur → Débogage sans fil → colle le code " +
                     "d'appairage dans Shizuku."
             UNSUPPORTED -> "Mets Shizuku à jour : les versions antérieures à la 11 ne sont pas gérées."
-            PERMISSION_NEEDED -> "Autorise NicoAssistant à utiliser Shizuku."
+            PERMISSION_NEEDED -> "Autorise Talos à utiliser Shizuku."
             PERMISSION_DENIED -> "Autorisation refusée. Relance la demande pour réessayer."
             READY -> "Shizuku doit être relancé après chaque redémarrage du téléphone."
         }

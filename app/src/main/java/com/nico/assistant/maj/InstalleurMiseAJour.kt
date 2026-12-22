@@ -121,7 +121,7 @@ internal fun verifierApk(contexte: Context, apk: File, numeroAttendu: Long): Str
     val archive = gestionnaire.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
         ?: return "Le fichier téléchargé est illisible."
     if (archive.packageName != contexte.packageName) {
-        return "Le fichier téléchargé n'est pas NicoAssistant."
+        return "Le fichier téléchargé n'est pas Talos."
     }
     if (archive.longVersionCode != numeroAttendu) {
         return "La mise à jour est en cours de publication. Réessaie dans quelques minutes."
@@ -135,7 +135,7 @@ internal fun verifierApk(contexte: Context, apk: File, numeroAttendu: Long): Str
     val signatairesApk = archive.signingInfo?.apkContentsSigners?.toSet()
     val signatairesInstalles = installe.signingInfo?.apkContentsSigners?.toSet()
     if (signatairesApk.isNullOrEmpty() || signatairesApk != signatairesInstalles) {
-        return "Cet APK n'est pas signé avec la même clé que NicoAssistant installé : Android refuserait la mise à jour."
+        return "Cet APK n'est pas signé avec la même clé que Talos installé : Android refuserait la mise à jour."
     }
     return null
 }

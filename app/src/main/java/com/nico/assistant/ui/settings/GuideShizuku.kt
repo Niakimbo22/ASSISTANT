@@ -72,7 +72,7 @@ fun IosRowsScope.etapesShizuku(context: Context, etat: ShizukuState, onAutoriser
     row {
         Etape(
             numero = 5, faite = pret,
-            titre = "Autoriser NicoAssistant",
+            titre = "Autoriser Talos",
             detail = "Reviens ici et accepte la demande de Shizuku.",
             onClick = if (demarre && !pret) onAutoriser else null
         )
