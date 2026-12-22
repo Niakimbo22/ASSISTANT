@@ -70,9 +70,16 @@ Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `c
 - **Vocabulaire soufflé** (`core/stt/Vocabulaire`, Android 13+) : prénom, applis et contacts sont donnés au moteur vocal, qui les préfère à un mot voisin. Les contacts restent de côté si l'écoute ne peut pas se faire sur le téléphone.
 - **Le résultat complet** est attendu jusqu'à 1,2 s après la fin de la phrase (0,5 s avant), au lieu de garder un texte partiel.
 - **L'IA** reçoit jusqu'à trois autres transcriptions, et demande en cas de doute.
+- **Noms rares** (`core/noms`) : `Phonetique` donne le même code à « Deklan », « Déclan » et « des clans ». Un contact ou un proche qui sonne pareil donne une autre lecture de la phrase, essayée par le moteur interne et proposée à l'IA ; la phrase d'origine reste. Un mot appris en corrigeant Talos (outil `retenir_mot`, après un « oui ») est remplacé d'office. Les contacts ne partent pas avec l'écoute en ligne ; un nom de contact peut partir à Gemini s'il sonne comme ce qui vient d'être dit.
+- **Internet lâche** pendant l'écoute précise : Talos demande de répéter et reste sur le téléphone 3 minutes.
 - **Écoute précise** (coupée par défaut) : transcription en ligne. Le son quitte alors le téléphone.
 - **Mémoire** : Talos relit ce qu'il va noter et attend un « oui » (choix de Nico, après un « Clermont-Ferrand » mal entendu).
 - **Prénom** (`tts/Prononciation`) : plusieurs écritures à écouter, la voix lit celle choisie, l'écran ne change pas.
+
+## Faire connaissance
+
+- **« Parle-moi de toi »** (`ia/Entretien`, `ui/connaissance`) : six questions au plus, à la voix, dans l'accueil ou depuis Réglages › Intelligence. Rien n'est retenu avant que l'utilisateur ait relu la liste. Corriger un prénom dans la liste l'apprend aussi.
+- **Petit à petit** (`ia/Curiosite`) : au plus une petite question par jour, en fin de discussion avec l'IA. Se coupe dans les réglages.
 
 ## Couper la parole
 
@@ -85,7 +92,8 @@ Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, 
 
 ## Mot d'activation
 
-- **Règle de réveil** (`core/wake/DecisionReveil`) : deux trames d'affilée au-dessus du seuil, puis 2 s de garde.
+- **Règle de réveil** (`core/wake/DecisionReveil`) : une confiance d'au moins 85 % (réglable), tenue sur deux trames, puis 2 s de garde. Avec la voix apprise, la confiance mêle le score du modèle (65 %) et la voix (35 %). Avant le 22/12, la voix apprise *baissait* le seuil de 25 %, d'où des réveils pour rien. Simulé sur 5 voix de synthèse : les vrais appels tombent presque tous entre 86 et 97 %, 22 phrases pièges sur 25 sont écartées.
+- **Derniers appels entendus** (`JournalReveils`) : les 6 derniers réveils et refus avec leur confiance ; toucher un réveil inutile remonte l'exigence juste au-dessus.
 - **« S'aider de ma voix »** (`ApprentissageVoix`, `SignatureVoix`) : 11 phrases lues, et une petite régression logistique apprise sur le téléphone. Aucun enregistrement gardé. Elle écarte presque tous les faux réveils, mais **ne distingue pas les personnes** : simulé, le « Talos » de quelqu'un d'autre passe 9 fois sur 10.
 - Entraînement et mesures : `outils/talos/LISEZMOI.md`.
 

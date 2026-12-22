@@ -54,6 +54,8 @@ import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
+import com.nico.assistant.ia.MemoireTalos
+import com.nico.assistant.ui.connaissance.ConnaissanceScreen
 import com.nico.assistant.ui.ncos.SectionNcos
 import com.nico.assistant.ui.propositions.SectionPropositions
 import com.nico.assistant.ui.settings.ApprendreVoixScreen
@@ -72,7 +74,7 @@ import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** Les étapes de l'accueil. Gemini et l'IA locale n'apparaissent que si le cerveau choisi en a besoin. */
-private enum class Etape { BIENVENUE, TOI, VOIX, CERVEAU, GEMINI, LOCAL, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
+private enum class Etape { BIENVENUE, TOI, VOIX, CERVEAU, GEMINI, LOCAL, CONNAISSANCE, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
 
 /**
  * Accueil de l'IA de Talos, façon Clock : un écran par sujet, un seul bouton pour avancer,
@@ -137,12 +139,16 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
     var seance by remember { mutableStateOf(false) }
     var voixApprise by remember { mutableStateOf(QuiParle.existe(context)) }
 
+    var discussion by remember { mutableStateOf(false) }
+    val souvenirs by remember { MemoireTalos.de(context) }.souvenirs.collectAsState()
+
     // Le bouton principal dit ce qui va se passer, et devient « Plus tard » quand l'étape n'est pas faite.
     val (libelle, pret) = when (etape) {
         Etape.BIENVENUE -> "Commencer" to true
         Etape.GEMINI -> (if (cleValide) "Continuer" else "Plus tard") to cleValide
         Etape.LOCAL -> (if (modele is ModeleLocal.Etat.Absent || modele is ModeleLocal.Etat.Erreur) "Plus tard" else "Continuer") to true
         Etape.VOIX -> (if (voixApprise) "Continuer" else "Plus tard") to voixApprise
+        Etape.CONNAISSANCE -> (if (souvenirs.isEmpty()) "Plus tard" else "Continuer") to souvenirs.isNotEmpty()
         Etape.PRET -> "Terminer" to true
         else -> "Continuer" to true
     }
@@ -151,6 +157,12 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
         val fermer = { seance = false; voixApprise = QuiParle.existe(context) }
         BackHandler(onBack = fermer)
         ApprendreVoixScreen(onBack = fermer)
+        return
+    }
+
+    if (discussion) {
+        BackHandler { discussion = false }
+        ConnaissanceScreen(onBack = { discussion = false })
         return
     }
 
@@ -213,6 +225,13 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                         Etape.LOCAL -> {
                             Entete(Symbols.LockFilled, Ios.colors.green, "L'IA dans ton téléphone", "Pour répondre sans Internet, rien ne sort du téléphone.")
                             SectionModeleLocal()
+                        }
+                        Etape.CONNAISSANCE -> {
+                            Entete(Symbols.ForumFilled, Ios.colors.pink, "Et toi, alors ?", "Plus je te connais, mieux je t'aide. On discute deux minutes ?")
+                            SectionConnaissance(reglages) {
+                                if (!rejoue && reglages.cerveau == ChoixCerveau.AUCUN) reglages.cerveau = cerveau
+                                if (Permission.MICRO.isGranted(context)) discussion = true else onRequestPermission(Permission.MICRO)
+                            }
                         }
                         Etape.CAPACITES -> {
                             Entete(Symbols.TouchAppFilled, Ios.colors.indigo, "Ce que je peux faire", if (rejoue) "Coupe ce que tu ne veux pas." else "Tout est activé. Coupe ce que tu ne veux pas.")

@@ -152,7 +152,8 @@ class TalosService : Service(), MicArbiter.Holder {
         startJob = scope.launch {
             val problem = withContext(Dispatchers.IO) {
                 engine.start(
-                    onWake = { scope.launch { onWake() } },
+                    onWake = { confiance -> scope.launch { onWake(confiance) } },
+                    onRefus = { JournalReveils.noter(Prefs(this@TalosService), it, reveille = false) },
                     onError = { problem -> scope.launch { fail(problem) } }
                 )
             }
@@ -174,7 +175,7 @@ class TalosService : Service(), MicArbiter.Holder {
         refreshNotification()
     }
 
-    private fun onWake() {
+    private fun onWake(confiance: Float) {
         if (AssistantSession.isBusy) return
         // Talos qui parle encore, ou l'écho de sa voix juste après : ce n'est pas un appel.
         if (TtsManager.shared(this).isSpeaking || System.currentTimeMillis() < sourdJusqua) {
@@ -183,6 +184,7 @@ class TalosService : Service(), MicArbiter.Holder {
         }
         Log.i(TAG, "Mot d'activation détecté")
         val prefs = Prefs(this)
+        JournalReveils.noter(prefs, confiance, reveille = true)
         _status.value = TalosStatus.Awake(wordLabel(this))
         if (prefs.wakeChime) chime()
         buzz()

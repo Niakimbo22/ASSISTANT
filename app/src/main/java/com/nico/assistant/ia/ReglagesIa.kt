@@ -93,6 +93,19 @@ class ReglagesIa(context: Context) {
         get() = if (Prononciation.memeNom(sp.getString(K_PRONONCE_NOM, "").orEmpty(), appellation)) sp.getString(K_PRONONCE, "").orEmpty() else ""
         set(value) = sp.edit().putString(K_PRONONCE, value.trim()).putString(K_PRONONCE_NOM, appellation).apply()
 
+    /** Talos peut poser une petite question de temps en temps, pour mieux connaître l'utilisateur. */
+    var curieux: Boolean
+        get() = sp.getBoolean("curieux", true)
+        set(value) = sp.edit().putBoolean("curieux", value).apply()
+
+    var derniereCuriosite: Long
+        get() = sp.getLong("curiosite_quand", 0)
+        set(value) = sp.edit().putLong("curiosite_quand", value).apply()
+
+    var themeCuriosite: Int
+        get() = sp.getInt("curiosite_theme", 0)
+        set(value) = sp.edit().putInt("curiosite_theme", value).apply()
+
     var ton: Ton
         get() = enumOr(sp.getString(K_TON, null), Ton.JARVIS)
         set(value) = sp.edit().putString(K_TON, value.name).apply()

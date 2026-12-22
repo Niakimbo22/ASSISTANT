@@ -247,7 +247,7 @@ class CapturesEcrans {
 
     @Test
     fun iaReglages() = capture("13-ia-reglages-clair", Appearance.LIGHT) {
-        com.nico.assistant.ui.ia.ReglagesIaScreen(onBack = {})
+        com.nico.assistant.ui.ia.ReglagesIaScreen(onBack = {}, onDiscuter = {})
     }
 
     @Test
@@ -421,6 +421,32 @@ class CapturesEcrans {
                 com.nico.assistant.ui.ia.SectionMaVoix(apprise = false) {}
                 com.nico.assistant.ui.ia.SectionEcoute()
                 com.nico.assistant.ui.ia.SectionToi(com.nico.assistant.ia.ReglagesIa(app))
+            }
+        }
+    }
+
+    private fun connaissance(nom: String, etape: com.nico.assistant.ui.connaissance.EtapeConnaissance) = capture(nom, Appearance.DARK) {
+        com.nico.assistant.ui.connaissance.ContenuConnaissance(etape, 5f, {}, {}, {}, {}, {}, {})
+    }
+
+    @Test
+    fun connaissanceQuestion() = connaissance("37-connaissance", com.nico.assistant.ui.connaissance.EtapeConnaissance.Discussion(2, "Pas mal ! Et tes amis, ils s'appellent comment ?", "mon meilleur pote c'est Deklan", ecoute = true))
+
+    @Test
+    fun connaissanceBilan() = connaissance("38-connaissance-bilan", com.nico.assistant.ui.connaissance.EtapeConnaissance.Bilan(listOf("Nico est en terminale CIEL", "Le meilleur ami de Nico s'appelle des clans et ils jouent souvent ensemble le soir", "Nico aime les montres").map { it to it }))
+
+    @Test
+    fun confiance() = capture("39-confiance", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) {
+                com.nico.assistant.ui.settings.SectionConfiance(
+                    0.85f,
+                    listOf(
+                        com.nico.assistant.core.wake.JournalReveils.Ligne(1_800_000_000_000, 0.94f, com.nico.assistant.core.wake.JournalReveils.Suite.REVEIL),
+                        com.nico.assistant.core.wake.JournalReveils.Ligne(1_800_000_600_000, 0.87f, com.nico.assistant.core.wake.JournalReveils.Suite.RIEN),
+                        com.nico.assistant.core.wake.JournalReveils.Ligne(1_800_001_600_000, 0.74f, com.nico.assistant.core.wake.JournalReveils.Suite.REFUS)
+                    ), {}, {}
+                )
             }
         }
     }

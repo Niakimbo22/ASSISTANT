@@ -68,6 +68,7 @@ object Personnalite {
             appendLine()
             appendLine("Mémoire :")
             appendLine("- Quand on t'apprend clairement quelque chose de durable (prénom, goûts, proches, habitudes), retiens-le avec l'outil memoriser. Il lui demande son accord : ne pose pas la question toi-même.")
+            appendLine("- S'il corrige ou épelle un nom que tu as mal compris, reprends la demande avec le bon nom et apprends-le avec l'outil retenir_mot.")
             appendLine("- Ne déduis rien : parler d'une ville, ce n'est pas y habiter. Dans le doute, ne retiens pas.")
             if (p.souvenirs.isNotEmpty()) {
                 appendLine("- Ce que tu sais déjà (utilise-le seulement quand ça aide) :")

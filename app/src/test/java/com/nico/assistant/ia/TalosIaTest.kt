@@ -494,4 +494,25 @@ class TalosIaTest {
         assertEquals("je vois Clermont\n[Autres transcriptions possibles : je vois Clément]", cerveau.phrases[0])
         assertEquals("merci", cerveau.phrases[1])
     }
+
+    @Test
+    fun `une petite question, une fois, jamais a un invite`() = runTest {
+        var theme: String? = "ses passions"
+        class Curieux(val c: Cerveau) : EnvironnementIa by FauxEnv(listOf(c)) {
+            override fun curiosite() = theme
+            override fun curiositeSatisfaite() { theme = null }
+        }
+        val cerveau = FauxCerveau("Gemini", listOf(txt("C'est noté."), txt("Un trou noir. Et toi, tu aimes l'espace ?"), txt("Cool.")))
+        val ia = TalosIa(Curieux(cerveau))
+        ia.traiter("un")
+        assertEquals("ses passions", theme)
+        ia.traiter("c'est quoi un trou noir")
+        assertEquals("posée, donc plus aujourd'hui", null, theme)
+        ia.traiter("oui")
+        assertTrue("ses passions" in cerveau.phrases[1])
+        assertEquals("oui", cerveau.phrases[2])
+        theme = "ses passions"
+        ia.traiter("et toi", qui = Locuteur.AUTRE)
+        assertFalse("ses passions" in cerveau.phrases.last())
+    }
 }

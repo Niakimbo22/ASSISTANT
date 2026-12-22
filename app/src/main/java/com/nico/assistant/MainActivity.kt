@@ -51,6 +51,7 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.connaissance.ConnaissanceScreen
 import com.nico.assistant.ui.ncos.NcosScreen
 import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
 import com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen
@@ -165,6 +166,7 @@ private enum class Screen(val depth: Int) {
     LOGS(2),
     IA(2),
     PROPOSITIONS(2),
+    CONNAISSANCE(3),
     NCOS(2),
     /** « Quoi de neuf », une fois après une mise à jour, puis depuis Réglages. */
     NOUVEAUTES(2),
@@ -371,7 +373,12 @@ private fun AppRoot(
 
                 Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
 
-                Screen.IA -> ReglagesIaScreen(onBack = { pop() })
+                Screen.IA -> ReglagesIaScreen(
+                    onBack = { pop() },
+                    onDiscuter = { if (Permission.MICRO.isGranted(context)) push(Screen.CONNAISSANCE) else requestPermission(Permission.MICRO) }
+                )
+
+                Screen.CONNAISSANCE -> ConnaissanceScreen(onBack = { pop() })
 
                 Screen.NCOS -> NcosScreen(onBack = { pop() })
 

@@ -140,9 +140,9 @@ class SpeechManager(context: Context) {
                 runCatching { moteur.destroy() }
                 val audio = micro.audio()
                 delay(150)
-                val textes = MoteurPartage.repasser(appContext, partage, audio, buildIntent(preferOffline))
+                val textes = MoteurPartage.repasser(appContext, partage, audio, buildIntent(preferOffline || !Vocabulaire.enLigne(appContext)))
                 if (textes.isNotEmpty()) {
-                    prefs.echecsPartage += 1
+                    if (Vocabulaire.enLigne(appContext) || preferOffline) prefs.echecsPartage += 1
                     if (prefs.echecsPartage >= MAX_ECHECS) MoteurPartage.couper(prefs, "le moteur vocal ne répondait pas en direct ($cause)")
                     rendre(textes.first(), textes.drop(1))
                 } else if (QuiParle.secondesDeVoix(appContext, audio) >= VOIX_CLAIRE_S) {
@@ -200,13 +200,18 @@ class SpeechManager(context: Context) {
                     conclure(fin.dernierTexte)
                     return
                 }
+                val reseau = !preferOffline && error in PANNES_RESEAU
+                if (reseau) Vocabulaire.internetALache()
                 if (son != null && (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_CLIENT)) {
                     // Le moteur a changé d'avis (mise à jour) : on lui rend le micro pour la suite.
                     Log.w(TAG, "Son partagé refusé ($error)")
                     MoteurPartage.couper(prefs, "le moteur vocal a refusé mon son (erreur $error)")
                 }
                 if (secourir("erreur $error", recognizer)) return
-                trySend(SpeechEvent.Failed(error, errorMessage(error)))
+                trySend(
+                    if (reseau) SpeechEvent.Failed(SpeechEvent.Failed.PAS_COMPRIS, "Internet a lâché. Redis-moi, j'écoute sur le téléphone.")
+                    else SpeechEvent.Failed(error, errorMessage(error))
+                )
                 close()
             }
 
@@ -279,7 +284,7 @@ class SpeechManager(context: Context) {
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Vocabulaire.pour(enLigne = !preferOffline).takeIf { it.isNotEmpty() }?.let { putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, it) }
+                Vocabulaire.pour(appContext, enLigne = !preferOffline).takeIf { it.isNotEmpty() }?.let { putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, it) }
             }
         }
 
@@ -311,6 +316,7 @@ class SpeechManager(context: Context) {
          */
         const val RESULTAT_MS = 1_200L
         const val ATTENTE_MS = 9_000L
+        val PANNES_RESEAU = setOf(SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER)
 
         /** Son terminé, le moteur a ce délai pour rendre un premier mot. */
         const val SANS_MOT_MS = 2_000L

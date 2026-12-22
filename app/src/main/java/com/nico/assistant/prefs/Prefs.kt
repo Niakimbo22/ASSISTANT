@@ -47,10 +47,15 @@ class Prefs(context: Context) {
         get() = sp.getString(KEY_WAKE_WORD, "HEY_JARVIS").orEmpty()
         set(value) = sp.edit().putString(KEY_WAKE_WORD, value).apply()
 
-    /** Sensibilité de la détection, 0 (strict) à 1 (laxiste). */
-    var wakeSensitivity: Float
-        get() = sp.getFloat(KEY_WAKE_SENSITIVITY, 0.6f)
-        set(value) = sp.edit().putFloat(KEY_WAKE_SENSITIVITY, value.coerceIn(0.1f, 0.95f)).apply()
+    /** Confiance minimale pour se réveiller (0,5 à 0,97). Remplace l'ancienne sensibilité. */
+    var wakeConfiance: Float
+        get() = sp.getFloat(KEY_WAKE_CONFIANCE, 0.85f)
+        set(value) = sp.edit().putFloat(KEY_WAKE_CONFIANCE, value.coerceIn(0.5f, 0.97f)).apply()
+
+    /** Derniers réveils et appels refusés (voir `JournalReveils`). */
+    var journalReveils: String
+        get() = sp.getString(KEY_JOURNAL_REVEILS, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_JOURNAL_REVEILS, value).apply()
 
     /** Vérifier chaque réveil avec la voix apprise, quand il y en a une. */
     var wakeMyVoice: Boolean
@@ -122,7 +127,8 @@ class Prefs(context: Context) {
         private const val KEY_GAP = "match_gap"
         private const val KEY_WAKE_ENABLED = "wake_enabled"
         private const val KEY_WAKE_WORD = "wake_word_modele"
-        private const val KEY_WAKE_SENSITIVITY = "wake_sensitivity"
+        private const val KEY_WAKE_CONFIANCE = "wake_confiance"
+        private const val KEY_JOURNAL_REVEILS = "journal_reveils"
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
         private const val KEY_KNOW_ME = "know_me"
         private const val KEY_PARTAGE_MICRO = "partage_micro"

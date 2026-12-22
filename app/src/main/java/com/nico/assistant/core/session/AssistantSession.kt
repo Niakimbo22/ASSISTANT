@@ -12,6 +12,7 @@ import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.core.voix.MoteurPartage
+import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
@@ -109,6 +110,7 @@ object AssistantSession {
             try {
                 var coupe = echange(discret = fromWakeWord)
                 var current = pipeline.state.value
+                if (fromWakeWord && current is AssistantState.Idle) JournalReveils.pourRien(Prefs(appContext))
                 if (fromWakeWord && current is AssistantState.Choosing) {
                     answerByVoice(current)
                 }

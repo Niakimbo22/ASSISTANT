@@ -1,5 +1,8 @@
 package com.nico.assistant.ui.settings
 
+import kotlin.math.roundToInt
+import com.nico.assistant.core.wake.WakeEngine
+import com.nico.assistant.core.wake.JournalReveils
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -57,7 +60,6 @@ fun TalosSetupScreen(
     val colors = Ios.colors
 
     var word by remember { mutableStateOf(WakeWord.from(prefs.wakeWord)) }
-    var sensitivity by remember { mutableFloatStateOf(prefs.wakeSensitivity) }
     var enabled by remember { mutableStateOf(prefs.wakeEnabled) }
 
     IosScreen(
@@ -182,28 +184,13 @@ fun TalosSetupScreen(
             IosSectionGap()
         }
 
-        item(key = "sensibilite") {
-            IosSection(
-                header = "Sensibilité",
-                footer = "Plus sensible : Talos t'entend de plus loin, mais se réveille parfois pour rien. S'il ne réagit pas assez, monte d'un cran."
-            ) {
-                row {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        IosSlider(
-                            value = sensitivity,
-                            onValueChange = { sensitivity = it },
-                            range = 0.1f..0.95f,
-                            onValueChangeFinished = {
-                                prefs.wakeSensitivity = sensitivity
-                                TalosService.restart(context)
-                            }
-                        )
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                            Text("Strict", style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
-                            Text("Sensible", style = IosType.footnote, color = colors.secondaryLabel)
-                        }
-                    }
-                }
+        item(key = "confiance") {
+            var confiance by remember { mutableStateOf(prefs.wakeConfiance) }
+            val journal = remember(resume) { JournalReveils.lire(prefs) }
+            SectionConfiance(confiance, journal, { confiance = it }) {
+                confiance = it
+                prefs.wakeConfiance = it
+                TalosService.restart(context)
             }
             IosSectionGap()
         }
@@ -235,3 +222,60 @@ fun TalosSetupScreen(
         }
     }
 }
+
+/** Le taux de confiance, et les derniers réveils mesurés à la même échelle. */
+@Composable
+internal fun SectionConfiance(
+    confiance: Float,
+    journal: List<JournalReveils.Ligne>,
+    onBouger: (Float) -> Unit,
+    onChoisir: (Float) -> Unit
+) {
+    val colors = Ios.colors
+    IosSection(
+        header = "Confiance pour se réveiller",
+        footer = "Plus haut : il se réveille moins pour rien, mais il faut l'appeler clairement. S'il ne t'entend plus, baisse un peu."
+    ) {
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text("Sûr à au moins", style = IosType.body, color = colors.label, modifier = Modifier.weight(1f))
+                    Text(pourcent(confiance), style = IosType.body, color = colors.accent)
+                }
+                IosSlider(
+                    value = confiance,
+                    onValueChange = onBouger,
+                    range = WakeEngine.CONFIANCE_MIN..WakeEngine.CONFIANCE_MAX,
+                    onValueChangeFinished = { onChoisir(confiance) }
+                )
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Text("Facile à réveiller", style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
+                    Text("Très exigeant", style = IosType.footnote, color = colors.secondaryLabel)
+                }
+            }
+        }
+    }
+    if (journal.isEmpty()) return
+    IosSectionGap()
+    IosSection(header = "Derniers appels entendus", footer = "Réveillé pour rien ? Touche la ligne : il demandera un peu plus que ça la prochaine fois.") {
+        val heure = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.FRANCE)
+        journal.forEach { l ->
+            val refus = l.suite == JournalReveils.Suite.REFUS
+            row {
+                IosRow(
+                    title = when (l.suite) {
+                        JournalReveils.Suite.REVEIL -> "Réveillé"
+                        JournalReveils.Suite.RIEN -> "Réveillé, personne n'a parlé"
+                        JournalReveils.Suite.REFUS -> "Ignoré"
+                    },
+                    titleColor = if (refus) colors.secondaryLabel else colors.label,
+                    subtitle = heure.format(java.util.Date(l.quand)),
+                    trailing = { Text(pourcent(l.confiance), style = IosType.body, color = colors.secondaryLabel) },
+                    onClick = if (refus || l.confiance < confiance) null else ({ onChoisir((l.confiance + 0.02f).coerceAtMost(WakeEngine.CONFIANCE_MAX)) })
+                )
+            }
+        }
+    }
+}
+
+private fun pourcent(x: Float) = "${(x * 100).roundToInt()} %"

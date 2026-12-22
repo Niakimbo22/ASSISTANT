@@ -11,6 +11,8 @@ import com.nico.assistant.action.impl.NcosAppelsAction
 import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.SendSmsAction
 import com.nico.assistant.core.executor.ActionExecutor
+import com.nico.assistant.core.noms.MesMots
+import com.nico.assistant.core.noms.MotAppris
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.data.repo.AutomationRepository
@@ -38,19 +40,11 @@ class EnvironnementAndroid(
 
     override val conversationSuivie: Boolean get() = reglages.conversation
 
-    override fun cerveaux(): List<Cerveau> {
-        val gemini = if (reglages.geminiPossible) CerveauGemini(reglages.cleGemini, modeleGemini(), secours = reglages.modeGemini.ordre) else null
-        val local = if (reglages.localVoulu && ModeleLocal.estPret(app)) CerveauLocal(app) else null
-        return when (reglages.cerveau) {
-            ChoixCerveau.AUCUN -> emptyList()
-            ChoixCerveau.GEMINI -> listOfNotNull(gemini)
-            ChoixCerveau.LOCAL -> listOfNotNull(local)
-            ChoixCerveau.LES_DEUX -> listOfNotNull(gemini, local)
-        }
-    }
+    override fun curiosite(): String? = Curiosite.theme(reglages, horloge()).takeIf { reglages.memoire && reglages.conversation }
 
-    /** Le modèle retenu, ou le premier préféré du mode en attendant la vérification. */
-    private fun modeleGemini(): String = reglages.modeleGemini.ifBlank { reglages.modeGemini.preferes.first() }
+    override fun curiositeSatisfaite() = Curiosite.noter(reglages, horloge())
+
+    override fun cerveaux(): List<Cerveau> = cerveaux(app, reglages)
 
     override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
         if (cerveau !is CerveauGemini || erreur.type != ErreurCerveau.Type.MODELE) return null
@@ -107,6 +101,9 @@ class EnvironnementAndroid(
             val fait = arg("fait")
             return if (fait.isEmpty() || memoire.connait(fait)) null else Verification(Question("Je note : « ${fait.trimEnd('.')} » ?"), appel)
         }
+        if (appel.nom == CatalogueOutils.RETENIR_MOT) {
+            return if (arg("ecrit").isEmpty()) null else Verification(Question("Je retiens le nom « ${arg("ecrit")} » ?", "Écrit comme ça à chaque fois que je l'entends"), appel)
+        }
         if (appel.nom == CatalogueOutils.RACCOURCI) {
             val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
             val engagement = Arbitrage.engagement(raccourci, repository::getById) ?: return null
@@ -148,6 +145,13 @@ class EnvironnementAndroid(
                 if (memoire.retenir(arg("fait"))) ResultatOutil(appel, true, "retenu")
                 else ResultatOutil(appel, true, "déjà connu")
 
+            CatalogueOutils.RETENIR_MOT -> {
+                // Un mot courant seul (« et », « la ») ne doit jamais être remplacé partout.
+                val entendu = arg("entendu").takeIf { it.length >= 4 }
+                MesMots.de(app).apprendre(MotAppris(arg("ecrit"), listOfNotNull(entendu)))
+                ResultatOutil(appel, true, "retenu")
+            }
+
             CatalogueOutils.OUBLIER -> {
                 val n = memoire.oublier(arg("fait"))
                 ResultatOutil(appel, n > 0, if (n > 0) "$n souvenir(s) oublié(s)" else "rien de tel en mémoire")
@@ -187,6 +191,20 @@ class EnvironnementAndroid(
         else ResultatOutil(appel, ok, if (ok) MESSAGES_LUS else "Messages pas lus.", aDire = texte)
 
     companion object {
+        /** Les cerveaux utilisables maintenant, le préféré d'abord. */
+        fun cerveaux(app: Context, reglages: ReglagesIa): List<Cerveau> {
+            // Le modèle retenu, ou le premier préféré du mode en attendant la vérification.
+            val modele = reglages.modeleGemini.ifBlank { reglages.modeGemini.preferes.first() }
+            val gemini = if (reglages.geminiPossible) CerveauGemini(reglages.cleGemini, modele, secours = reglages.modeGemini.ordre) else null
+            val local = if (reglages.localVoulu && ModeleLocal.estPret(app)) CerveauLocal(app) else null
+            return when (reglages.cerveau) {
+                ChoixCerveau.AUCUN -> emptyList()
+                ChoixCerveau.GEMINI -> listOfNotNull(gemini)
+                ChoixCerveau.LOCAL -> listOfNotNull(local)
+                ChoixCerveau.LES_DEUX -> listOfNotNull(gemini, local)
+            }
+        }
+
         const val MESSAGES_LUS = "Messages lus à voix haute."
     }
 }
