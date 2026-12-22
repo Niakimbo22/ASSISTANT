@@ -1,5 +1,15 @@
 package com.nico.assistant.ui.voice
 
+import com.nico.assistant.ui.reponse.TexteRiche
+import com.nico.assistant.ui.reponse.CartesDuHaut
+import com.nico.assistant.ui.reponse.CartesDuBas
+import com.nico.assistant.ia.savoir.Cartes
+import com.nico.assistant.ia.savoir.Carte
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -97,6 +107,10 @@ fun BoxScope.ListeningIsland(
         }
     }
 
+    val cartes by Cartes.flux.collectAsState()
+    // Une réponse avec des images prend plus de place, sans jamais couvrir tout l'écran.
+    val hauteur = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
+
     var shown by remember { mutableStateOf(state) }
     if (state !is AssistantState.Idle) shown = state
 
@@ -135,7 +149,15 @@ fun BoxScope.ListeningIsland(
             Column(Modifier.padding(18.dp)) {
                 when (current) {
                     is AssistantState.Listening -> {
-                        current.lastReply?.let { reply ->
+                        // Le micro se rouvre, les images restent.
+                        if (cartes.isNotEmpty()) {
+                            Column(Modifier.heightIn(max = hauteur).verticalScroll(rememberScrollState())) {
+                                CartesDuHaut(cartes)
+                                current.lastReply?.let { Text(it, style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(vertical = 10.dp)) }
+                                CartesDuBas(cartes)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        } else current.lastReply?.let { reply ->
                             Text(reply, style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 3)
                             Spacer(Modifier.height(12.dp))
                         }
@@ -158,10 +180,10 @@ fun BoxScope.ListeningIsland(
                             if (type != null) ActionIconTile(type, size = 44.dp) else TalosOrb(size = 44.dp, active = true)
                         },
                         text = current.name,
-                        caption = if (current.type != null) "En cours…" else null,
+                        caption = if (current.type != null || current.surPlace) "En cours…" else null,
                         onStop = onStop
                     )
-                    is AssistantState.Answered -> Answer(current, onStop)
+                    is AssistantState.Answered -> Answer(current, cartes, hauteur, onStop)
                     is AssistantState.Confirming -> {
                         Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, onStop = onStop)
                         Spacer(Modifier.height(12.dp))
@@ -252,25 +274,28 @@ private fun Line(
 }
 
 /**
- * Réponse de l'IA : le texte (qui défile s'il est long), puis les actions faites, une ligne
- * chacune, comme dans Siri. En pied, le cerveau qui a répondu, et l'écoute qui reprend.
+ * Réponse de l'IA : ce qui se regarde (photo, météo), le texte avec ses mots importants, ce qui
+ * l'explique (schéma, sources), puis les actions faites, une ligne chacune. En pied, le cerveau
+ * qui a répondu, et l'écoute qui reprend.
  */
 @Composable
-private fun Answer(answer: AssistantState.Answered, onStop: () -> Unit) {
+private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur: Dp, onStop: () -> Unit) {
     val colors = Ios.colors
-    Row(verticalAlignment = Alignment.Top) {
-        TalosOrb(size = 36.dp, active = answer.followUp, modifier = Modifier.padding(top = 2.dp))
-        Spacer(Modifier.width(12.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TalosOrb(size = 30.dp, active = answer.followUp || answer.enCours)
         Text(
-            answer.reply,
-            style = if (answer.reply.length < 90) IosType.title3 else IosType.body,
-            color = colors.label,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(max = 260.dp)
-                .verticalScroll(rememberScrollState())
+            answer.heard.replaceFirstChar { it.uppercase() }, style = IosType.footnote, color = colors.secondaryLabel, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
         )
         IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Fermer")
+    }
+    Column(
+        Modifier.padding(top = 8.dp).heightIn(max = if (cartes.isEmpty()) 320.dp else hauteur).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        CartesDuHaut(cartes)
+        TexteRiche(answer.riche.ifBlank { answer.reply })
+        CartesDuBas(cartes)
     }
     if (answer.steps.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))

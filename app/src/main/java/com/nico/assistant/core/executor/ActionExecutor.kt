@@ -1,5 +1,6 @@
 package com.nico.assistant.core.executor
 
+import com.nico.assistant.ia.savoir.Cartes
 import android.content.Context
 import android.util.Log
 import com.nico.assistant.action.Action
@@ -105,6 +106,7 @@ class ActionExecutor(
             outcomes += ActionOutcome(spec, result)
 
             Log.d(TAG, "${automation.name} · ${spec.type} → $result")
+            if (result is ActionResult.Success) Cartes.pourAction(spec.copy(params = SlotResolver.resolveAll(spec.params, allSlots)))?.let(Cartes::montrer)
 
             if (result is ActionResult.Failure && spec.critical) {
                 stoppedEarly = true

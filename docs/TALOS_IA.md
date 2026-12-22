@@ -143,3 +143,15 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 - **Voix non apprise** : il ne juge que le volume, c'est bien moins fiable dehors.
 - Repères mesurés sur dix voix de synthèse avec un reste d'écho ; jamais sur un vrai téléphone. Les dernières mesures s'affichent dans les réglages, un toucher ajuste le taux.
 - Limite : sans « Écoute précise », le début de ce qu'on dit pour le couper n'est pas repris.
+
+## Savoir et montrer (`ia/savoir`, `ui/reponse`)
+
+But de Nico : remplacer Gemini, pas seulement lancer des applis.
+
+- **Recherche** (`Recherche`) : une demande à part à Gemini avec `google_search`. Sur une clé gratuite, seuls les modèles 2.5 y ont droit (500 par jour) ; les suivants ne servent qu'à une clé payante. Une réponse sans source est refusée. Google indisponible : Wikipédia.
+- **Photos** (`ChercheurImages`) : l'article Wikipédia, puis Wikimedia Commons, avec auteur et licence. Sans clé.
+- **Schémas** (`Dessinateur`) : le modèle « Malin » écrit un SVG pendant que Talos parle. Nettoyé, puis affiché dans une page sans code ni réseau.
+- **Météo** : la carte vient de Brume (`carte` dans sa réponse) ; sans Brume, d'Open-Meteo, en donnant la ville.
+- **Cartes** (`Cartes`) : à part de l'état de la conversation. Elles restent quand le micro se rouvre, et 25 s à la fin.
+- **Texte** : l'IA met les mots importants entre `**` et utilise puces ou étapes ; l'écran les affiche, la voix ne les lit pas.
+- Piste suivante, si les schémas de Gemini déçoivent : une clé Claude (payante) dans `Dessinateur`.

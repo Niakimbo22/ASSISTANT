@@ -14,6 +14,7 @@ import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.MainActivity
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
@@ -89,7 +90,7 @@ object AssistantSession {
             appContext = context.applicationContext
             MoteurPartage.verifierApresPlantage(Prefs(appContext))
             Vocabulaire.rafraichir(appContext)
-            scope.launch { pipeline.state.collect { if (it is AssistantState.Running) derniereAction = System.currentTimeMillis() } }
+            scope.launch { pipeline.state.collect { if (it is AssistantState.Running && !it.surPlace) derniereAction = System.currentTimeMillis() } }
         }
     }
 
@@ -123,12 +124,16 @@ object AssistantSession {
                 }
                 // Conversation suivie : une fois la réponse dite (ou coupée), le micro se rouvre
                 // pour la suite. Un silence la termine sans bruit.
+                var derniere = current as? AssistantState.Answered
                 while (coupe || (current as? AssistantState.Answered)?.followUp == true) {
                     // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
                     if (!coupe) delay(TEMPS_MORT_MS)
                     coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply)
                     current = pipeline.state.value
+                    (current as? AssistantState.Answered)?.let { derniere = it }
                 }
+                // Personne n'a rien ajouté : on lui laisse regarder les images.
+                if (current is AssistantState.Idle && !pipeline.arrete && Cartes.flux.value.isNotEmpty()) derniere?.let(pipeline::remontrer)
             } finally {
                 MicArbiter.giveBack()
             }
@@ -214,7 +219,8 @@ object AssistantSession {
     }
 
     internal fun agissait(etat: AssistantState, depuisMs: Long): Boolean = when (etat) {
-        is AssistantState.Running, is AssistantState.Done -> true
+        is AssistantState.Running -> !etat.surPlace
+        is AssistantState.Done -> true
         is AssistantState.Answered -> !etat.coupableALaVoix || depuisMs < APRES_ACTION_MS
         else -> depuisMs < APRES_ACTION_MS
     }
@@ -222,7 +228,7 @@ object AssistantSession {
     /** Une réponse sans suite reste le temps d'être lue, puis la carte se referme. */
     private suspend fun rangerReponse() {
         val reponse = pipeline.state.value as? AssistantState.Answered ?: return
-        val lecture = if (Prefs(appContext).speakReplies) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
+        val lecture = if (Cartes.flux.value.isNotEmpty()) 25_000L else if (Prefs(appContext).speakReplies) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
         // La carte ne disparaît jamais pendant qu'il parle encore.
         TtsManager.shared(appContext).awaitSilence(timeoutMs = 120_000)
         delay(lecture)
