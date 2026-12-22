@@ -66,12 +66,26 @@ class DecisionReveilTest {
     }
 
     @Test
-    fun `la sensibilite va de strict a laxiste, sans trou`() {
-        for (mot in WakeWord.entries) {
-            val seuils = (10..95).map { WakeEngine.thresholdFor(it / 100f, mot) }
-            assertTrue(seuils.zipWithNext().all { (a, b) -> b <= a && a - b < 0.03f })
-            assertTrue(seuils.first() < 1f && seuils.last() > 0.1f)
+    fun `la confiance affichee et le seuil disent la meme chose`() {
+        for (mot in WakeWord.entries) for (c in 50..97) {
+            assertEquals(c / 100f, WakeEngine.affichee(WakeEngine.seuil(c / 100f, mot), mot), 0.001f)
         }
-        assertEquals(0.8f, WakeEngine.thresholdFor(0.6f, WakeWord.TALOS), 0.001f)
+    }
+
+    @Test
+    fun `la voix apprise n abaisse jamais l exigence`() {
+        val signature = SignatureVoix.apprendre(List(30) { voix(0.6f) }, List(300) { voix(-0.3f) })
+        // 0,65 suffisait avant pour un seuil de 0,85 : c'était la source des réveils pour rien.
+        val d = DecisionReveil(0.85f, signature)
+        assertEquals(0, reveils(d, List(6) { 0.65f } + 0f) { voix(0.6f) })
+    }
+
+    @Test
+    fun `un mot pas assez sur est signale avec sa confiance`() {
+        val d = DecisionReveil(0.9f)
+        assertEquals(0, reveils(d, listOf(0f, 0.84f, 0.86f, 0.85f, 0f)))
+        assertTrue(d.refuse)
+        assertEquals(0.85f, d.confiance, 0.001f)
+        assertEquals(1, reveils(DecisionReveil(0.84f), listOf(0f, 0.84f, 0.86f, 0.85f, 0f)))
     }
 }

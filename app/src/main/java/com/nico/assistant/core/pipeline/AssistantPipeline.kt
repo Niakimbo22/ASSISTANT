@@ -11,7 +11,9 @@ import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.matching.MatchThresholds
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.core.stt.SpeechEvent
+import com.nico.assistant.core.noms.NomsConnus
 import com.nico.assistant.core.stt.SpeechManager
+import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.core.voix.Locuteur
@@ -111,7 +113,9 @@ class AssistantPipeline(
     /** Les demandes simples, comprises et faites sur le téléphone. `null` : raccourcis et IA seuls. */
     private val moteur: MoteurInterne? = null,
     private val instant: () -> Instant = { Instant(clock(), null) },
-    private val style: () -> StyleReponse = { StyleReponse() }
+    private val style: () -> StyleReponse = { StyleReponse() },
+    /** Les noms de l'utilisateur, pour rattraper ceux que le moteur vocal a écorchés. */
+    private val noms: () -> NomsConnus = { NomsConnus(emptyList(), emptyList()) }
 ) {
 
     /** Talos vient de demander une précision ; [conversation] : on discutait déjà avec l'IA. */
@@ -152,8 +156,10 @@ class AssistantPipeline(
     suspend fun handle(rawHeard: String, rawAlternatives: List<String> = emptyList(), followUp: Boolean = false, qui: Deferred<Locuteur?>? = null) {
         // Dit d'une traite, le mot d'activation arrive parfois dans la transcription.
         val words = wakeWords()
-        val heard = stripWakeWord(rawHeard, words)
-        val alternatives = rawAlternatives.map { stripWakeWord(it, words) }
+        val noms = noms()
+        val heard = noms.corriger(stripWakeWord(rawHeard, words))
+        // Les versions avec un nom connu passent en premier : ce sont les plus instructives.
+        val alternatives = (noms.variantes(heard) + rawAlternatives.map { noms.corriger(stripWakeWord(it, words)) }).distinct()
         _state.value = AssistantState.Thinking(heard)
         Log.i(TAG, "Entendu « $heard » (+${alternatives.size} alternatives)")
 
@@ -571,7 +577,8 @@ class AssistantPipeline(
                 voiceYesNo = voiceYesNo,
                 moteur = MoteurInterne(RepertoireAndroid(context)),
                 instant = { Instant(System.currentTimeMillis(), SystemSlots.current(context)[SystemSlots.BATTERIE]?.toIntOrNull()) },
-                style = { ReglagesIa(context).let { StyleReponse(it.ton, it.appellation) } }
+                style = { ReglagesIa(context).let { StyleReponse(it.ton, it.appellation) } },
+                noms = { Vocabulaire.noms(context) }
             )
         }
     }

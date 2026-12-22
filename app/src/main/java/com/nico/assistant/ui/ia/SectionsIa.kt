@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.stt.Reactivite
 import com.nico.assistant.core.voix.PartageMicro
@@ -656,6 +657,52 @@ fun SectionVoix(reglages: ReglagesIa) {
 }
 
 /** Ce que Talos a retenu, fait par fait. */
+/** Discuter pour faire connaissance, maintenant ou petit à petit. */
+@Composable
+fun SectionConnaissance(reglages: ReglagesIa, onDiscuter: () -> Unit) {
+    var curieux by remember { mutableStateOf(reglages.curieux) }
+    IosSection(footer = "Rien n'est noté sans ton accord.", separatorInset = 60.dp) {
+        row {
+            IosRow(
+                title = "Parle-moi de toi",
+                subtitle = "Une petite discussion à la voix",
+                icon = { IosIconTile(Symbols.ForumFilled, Ios.colors.pink) },
+                accessory = IosAccessory.Chevron,
+                onClick = onDiscuter
+            )
+        }
+        row {
+            IosRow(
+                title = "Une petite question parfois",
+                subtitle = "Une par jour au plus, en fin de discussion",
+                icon = { IosIconTile(Symbols.AutoAwesomeFilled, Ios.colors.purple) },
+                accessory = IosAccessory.Switch(curieux) { curieux = it; reglages.curieux = it }
+            )
+        }
+    }
+}
+
+/** Les mots appris en le corrigeant. */
+@Composable
+fun SectionMots() {
+    val context = LocalContext.current
+    val mesMots = remember { MesMots.de(context) }
+    val mots by mesMots.mots.collectAsState()
+    if (mots.isEmpty()) return
+    IosSectionGap()
+    IosSection(header = "Mots que j'ai appris", footer = "Pour en ajouter un, corrige-moi : « Non, c'est Deklan, D, E, K, L, A, N ».") {
+        mots.asReversed().forEach { m ->
+            row {
+                IosRow(
+                    title = m.ecrit,
+                    subtitle = m.entendus.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Quand j'entends : "),
+                    trailing = { IosBarButton(icon = Symbols.Delete, onClick = { mesMots.oublier(m) }, color = Ios.colors.red, contentDescription = "Oublier") }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun SectionMemoire() {
     val context = LocalContext.current

@@ -7,7 +7,12 @@ import android.os.Build
 import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import com.nico.assistant.core.moteur.RepertoireAndroid
+import com.nico.assistant.core.noms.MesMots
+import com.nico.assistant.core.noms.MotAppris
+import com.nico.assistant.core.noms.NomsConnus
+import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.Souvenir
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.CoroutineScope
@@ -23,13 +28,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 object Vocabulaire {
 
     private const val FRAICHEUR_MS = 10 * 60_000L
+    private const val COUPURE_MS = 3 * 60_000L
     private const val MAX_CONTACTS = 150
     private const val MAX_APPLIS = 80
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val enCours = AtomicBoolean(false)
 
-    private data class Mots(val siens: List<String>, val applis: List<String>, val contacts: List<String>, val luA: Long)
+    private data class Mots(val siens: List<String>, val applis: List<String>, val contacts: List<String>, val contactsSurPlace: Boolean, val luA: Long)
+
+    @Volatile
+    private var noms: Triple<Mots?, Pair<List<MotAppris>, List<Souvenir>>, NomsConnus>? = null
 
     @Volatile
     private var mots: Mots? = null
@@ -47,8 +56,9 @@ object Vocabulaire {
                 mots = Mots(
                     siens = listOf("Talos", reglages.prenom, reglages.appellation) + AppNcos.entries.map { it.titre },
                     applis = runCatching { repertoire.applis().map { it.label } }.getOrDefault(emptyList()),
-                    // Seulement si la reconnaissance peut vraiment se faire ici : sinon ils partiraient avec le son.
-                    contacts = if (!surPlace(app)) emptyList() else runCatching { repertoire.contacts()?.map { it.nom } }.getOrNull().orEmpty(),
+                    contacts = runCatching { repertoire.contacts()?.map { it.nom } }.getOrNull().orEmpty(),
+                    // Sinon ils partiraient avec le son.
+                    contactsSurPlace = surPlace(app),
                     luA = SystemClock.elapsedRealtime()
                 )
             } finally {
@@ -61,13 +71,36 @@ object Vocabulaire {
         runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
 
     /** @param enLigne la demande peut quitter le téléphone : les contacts n'y vont pas */
-    fun pour(enLigne: Boolean): ArrayList<String> = mots?.let { choisir(it.siens, it.applis, it.contacts, enLigne) } ?: arrayListOf()
+    fun pour(context: Context, enLigne: Boolean): ArrayList<String> {
+        // Les mots qu'il a lui-même appris à Talos, et les noms de ses souvenirs, servent partout.
+        val a = MesMots.de(context).mots.value.map { it.ecrit } + MemoireTalos.de(context).souvenirs.value.flatMap { NomsConnus.nomsPropres(it.texte) }
+        val m = mots ?: return ArrayList(a.distinct())
+        return choisir(a + m.siens, m.applis, m.contacts, enLigne || !m.contactsSurPlace)
+    }
+
+    /** De quoi retrouver un nom écorché, tout se passe sur le téléphone. */
+    fun noms(context: Context): NomsConnus {
+        val appris = MesMots.de(context).mots.value
+        val souvenirs = MemoireTalos.de(context).souvenirs.value
+        val m = mots
+        noms?.takeIf { it.first === m && it.second.first === appris && it.second.second === souvenirs }?.let { return it.third }
+        return NomsConnus(appris, m?.contacts.orEmpty() + souvenirs.flatMap { NomsConnus.nomsPropres(it.texte) })
+            .also { noms = Triple(m, appris to souvenirs, it) }
+    }
 
     internal fun choisir(siens: List<String>, applis: List<String>, contacts: List<String>, enLigne: Boolean): ArrayList<String> =
         ArrayList((siens + (if (enLigne) emptyList() else contacts.take(MAX_CONTACTS)) + applis.take(MAX_APPLIS)).map { it.trim() }.filter { it.length > 1 }.distinct())
 
+    @Volatile
+    private var coupureJusqua = 0L
+
+    /** Internet a lâché pendant une écoute : on reste sur le téléphone quelques minutes. */
+    fun internetALache() {
+        coupureJusqua = SystemClock.elapsedRealtime() + COUPURE_MS
+    }
+
     /** Écoute précise voulue, et Internet vraiment là : sinon le moteur échouerait au lieu d'écouter. */
-    fun enLigne(context: Context): Boolean = Prefs(context).ecoutePrecise && runCatching {
+    fun enLigne(context: Context): Boolean = Prefs(context).ecoutePrecise && SystemClock.elapsedRealtime() >= coupureJusqua && runCatching {
         val reseau = context.getSystemService(ConnectivityManager::class.java)
         reseau.getNetworkCapabilities(reseau.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }.getOrDefault(false)

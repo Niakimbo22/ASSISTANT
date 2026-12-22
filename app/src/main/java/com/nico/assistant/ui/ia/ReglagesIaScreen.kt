@@ -32,7 +32,7 @@ import com.nico.assistant.ui.theme.TalosOrb
 
 /** Réglages › Intelligence : tout ce que l'accueil propose, sur un seul écran. */
 @Composable
-fun ReglagesIaScreen(onBack: () -> Unit) {
+fun ReglagesIaScreen(onBack: () -> Unit, onDiscuter: () -> Unit) {
     val context = LocalContext.current
     val reglages = remember { ReglagesIa(context) }
     val colors = Ios.colors
@@ -102,7 +102,10 @@ fun ReglagesIaScreen(onBack: () -> Unit) {
                 IosSectionGap()
             }
             item(key = "memoire") {
+                SectionConnaissance(reglages, onDiscuter)
+                IosSectionGap()
                 SectionMemoire()
+                SectionMots()
                 IosSectionGap()
             }
         }

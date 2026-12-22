@@ -64,7 +64,7 @@ class WakeEngine(private val context: Context) {
      * Renvoie le problème rencontré, ou `null` si tout tourne.
      */
     @Synchronized
-    fun start(onWake: () -> Unit, onError: (WakeProblem) -> Unit): WakeProblem? {
+    fun start(onWake: (Float) -> Unit, onRefus: (Float) -> Unit = {}, onError: (WakeProblem) -> Unit): WakeProblem? {
         stop()
         val prefs = Prefs(context)
         val word = WakeWord.from(prefs.wakeWord)
@@ -110,10 +110,13 @@ class WakeEngine(private val context: Context) {
                     if (!running) break
                     val score = pipeline.push(chunk)
                     if (decision.trame(score, pipeline::fenetre)) {
-                        Log.i(TAG, "Mot détecté (score ${"%.2f".format(score)})")
-                        onWake()
+                        val c = affichee(decision.confiance, word)
+                        Log.i(TAG, "Mot détecté (confiance ${"%.2f".format(c)})")
+                        onWake(c)
                     } else if (decision.refuse) {
-                        Log.i(TAG, "Mot entendu, mais pas avec la voix apprise")
+                        val c = affichee(decision.confiance, word)
+                        Log.i(TAG, "Mot entendu, pas assez sûr (confiance ${"%.2f".format(c)})")
+                        onRefus(c)
                     }
                 }
             } catch (error: Exception) {
@@ -128,7 +131,7 @@ class WakeEngine(private val context: Context) {
         }, "talos-ecoute")
         thread = worker
         worker.start()
-        Log.i(TAG, "Détection active (${word.label}, sensibilité ${prefs.wakeSensitivity})")
+        Log.i(TAG, "Détection active (${word.label}, confiance demandée ${prefs.wakeConfiance})")
         return null
     }
 
@@ -163,23 +166,27 @@ class WakeEngine(private val context: Context) {
         private const val TAG = "NICO_WAKE"
         const val SAMPLE_RATE = 16_000
 
-        /** La règle de réveil avec les réglages du moment : mot, sensibilité, voix apprise. */
+        /** La règle de réveil avec les réglages du moment : mot, confiance, voix apprise. */
         fun decision(context: Context, word: WakeWord, prefs: Prefs): DecisionReveil {
             val signature = if (prefs.wakeMyVoice) VoixApprise.charger(context, word) else null
-            val seuil = thresholdFor(prefs.wakeSensitivity, word)
-            // La voix apprise écarte presque tous les faux réveils : le modèle peut tendre l'oreille.
-            return DecisionReveil(if (signature != null) seuil * 0.75f else seuil, signature)
+            return DecisionReveil(seuil(prefs.wakeConfiance, word), signature)
         }
 
-        /** Sensibilité (0,1 strict → 0,95 laxiste) → seuil de score du modèle. */
-        fun thresholdFor(sensitivity: Float, word: WakeWord = WakeWord.HEY_JARVIS): Float {
-            val s = sensitivity.coerceIn(0.1f, 0.95f)
-            return when (word) {
-                WakeWord.HEY_JARVIS -> (0.85f - 0.7f * s).coerceIn(0.15f, 0.8f)
-                // « Talos » est très sûr de lui quand il a raison : le réglage normal (0,6) demande 0,8.
-                WakeWord.TALOS -> if (s <= 0.6f) 0.97f - 0.34f * (s - 0.1f) else 0.8f - 1.28f * (s - 0.6f)
-            }
-        }
+        /**
+         * La confiance demandée, telle qu'elle s'affiche → score du modèle. « Talos » est très
+         * sûr de lui quand il a raison ; « Hey Jarvis » donne des scores plus bas pour la même
+         * certitude.
+         */
+        fun seuil(confiance: Float, word: WakeWord): Float =
+            (confiance.coerceIn(CONFIANCE_MIN, CONFIANCE_MAX) - decalage(word)).coerceAtLeast(0.15f)
+
+        /** Le chemin inverse, pour montrer un score sur la même échelle que le réglage. */
+        fun affichee(score: Float, word: WakeWord): Float = (score + decalage(word)).coerceIn(0f, 0.99f)
+
+        private fun decalage(word: WakeWord) = if (word == WakeWord.HEY_JARVIS) 0.35f else 0f
+
+        const val CONFIANCE_MIN = 0.5f
+        const val CONFIANCE_MAX = 0.97f
     }
 }
 

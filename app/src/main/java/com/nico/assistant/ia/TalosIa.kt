@@ -62,6 +62,10 @@ interface EnvironnementIa {
     /** Après une erreur, un cerveau corrigé à réessayer (ex. modèle Gemini renommé), ou `null`. */
     suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? = null
 
+    /** Un sujet à aborder pour mieux connaître l'utilisateur, ou `null` si ce n'est pas le moment. */
+    fun curiosite(): String? = null
+    fun curiositeSatisfaite() = Unit
+
     /** Réglage « conversation suivie ». */
     val conversationSuivie: Boolean
 }
@@ -247,7 +251,8 @@ class TalosIa(
         }
         // Rien de ce qu'a fait l'utilisateur n'est raconté à quelqu'un d'autre, ni l'inverse.
         val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
-        var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes), ::recu)
+        val curiosite = if (avecInvite || Personnalite.estUneFin(phrase)) null else env.curiosite()
+        var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite), ::recu)
         phrases.terminer()
         var tours = 0
         val direct = mutableListOf<String>()
@@ -279,6 +284,7 @@ class TalosIa(
         if (direct.isNotEmpty() && dit.isBlank() && suite.isNotEmpty()) parole.phrase(suite)
         val texte = if (direct.isEmpty()) suite else (if (dit.isBlank()) direct + suite else listOf(suite) + direct).filter { it.isNotBlank() }.joinToString(" ")
         val connu = if (direct.isEmpty()) texte else (pourLeFil + suite).filter { it.isNotBlank() }.joinToString(" ")
+        if (curiosite != null && !fini && texte.trimEnd().endsWith("?")) env.curiositeSatisfaite()
         faits.clear()
         recents.forEach { fil.addLast(it.phrase to it.resultat) }
         fil.addLast(phrase to connu)
@@ -309,6 +315,10 @@ class TalosIa(
     private fun raconter(faits: List<Fait>): String = if (faits.isEmpty()) "" else faits.joinToString(
         separator = "\n", prefix = "[Déjà fait sur le téléphone juste avant, sans passer par toi. N'en reparle que si c'est utile.\n", postfix = "]\n"
     ) { "- Lui : « ${it.phrase} ». Toi : « ${it.resultat} »" }
+
+    private fun demanderSur(theme: String?): String = if (theme == null) "" else
+        "\n[Juste cette fois : si tu réponds sans lancer d'action et que le moment s'y prête, termine par UNE petite question naturelle sur $theme, " +
+            "seulement si tu n'as pas déjà la réponse. Sinon, ignore cette note. N'en parle jamais.]"
 
     private fun autres(phrase: String, variantes: List<String>): String =
         variantes.map { it.trim() }.filter { it.isNotEmpty() && !it.equals(phrase, ignoreCase = true) }.distinct().take(3)

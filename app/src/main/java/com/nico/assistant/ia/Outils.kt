@@ -38,6 +38,7 @@ object CatalogueOutils {
     const val RACCOURCI = "lancer_raccourci"
     const val MEMORISER = "memoriser"
     const val OUBLIER = "oublier"
+    const val RETENIR_MOT = "retenir_mot"
 
     /**
      * Actions qu'on ne donne pas à l'IA : la réponse parlée remplace SPEAK et SHOW_TOAST, WAIT
@@ -89,6 +90,18 @@ object CatalogueOutils {
                     description = "Oublie un fait retenu, quand l'utilisateur te le demande ou te corrige.",
                     parametres = listOf(ParamIa("fait", "Le fait à oublier, ou des mots qu'il contient", TypeParam.TEXTE, true)),
                     libelle = "J'oublie"
+                )
+            )
+            add(
+                OutilIa(
+                    nom = RETENIR_MOT,
+                    description = "Apprend l'orthographe d'un nom ou d'un mot rare que tu as mal entendu, pour l'écrire juste ensuite. " +
+                        "Utilise-le quand l'utilisateur corrige un nom ou l'épelle.",
+                    parametres = listOf(
+                        ParamIa("ecrit", "Le mot bien écrit, avec sa majuscule (« Deklan »)", TypeParam.TEXTE, true),
+                        ParamIa("entendu", "Ce qui était écrit à la place dans la transcription (« des clans »)", TypeParam.TEXTE, false)
+                    ),
+                    libelle = "J'apprends un mot"
                 )
             )
         }
