@@ -10,7 +10,8 @@ import kotlinx.coroutines.CancellationException
 /** Ce que Talos est en train de faire, pour la carte d'écoute. */
 sealed interface EtapeIa {
     data class Reflechit(val cerveau: String) : EtapeIa
-    data class Agit(val libelle: String, val type: ActionType?) : EtapeIa
+    /** [surPlace] : il cherche ou dessine, sans rien faire au téléphone. */
+    data class Agit(val libelle: String, val type: ActionType?, val surPlace: Boolean = false) : EtapeIa
 }
 
 /** Une action lancée par l'IA, telle qu'affichée sous la réponse. */
@@ -25,7 +26,9 @@ data class ResultatIa(
     /** La réponse est déjà partie à la voix, phrase par phrase. */
     val dejaDit: Boolean = false,
     /** Talos a répondu lui-même : le cerveau a compris la demande, sans voir le résultat. */
-    val surTelephone: Boolean = false
+    val surTelephone: Boolean = false,
+    /** La réponse avec ses mots importants et ses puces, pour l'écran. Vide : pareille que [texte]. */
+    val riche: String = ""
 )
 
 /** Demande un « oui » avant une action sensible. Faux = refusé ou sans réponse. */
@@ -241,7 +244,7 @@ class TalosIa(
 
         val lignes = mutableListOf<LigneAction>()
         val dit = StringBuilder()
-        val phrases = DecoupeurPhrases {
+        val phrases = DecoupeurPhrases(surBrut = parole::affiche) {
             dit.append(it).append(' ')
             parole.phrase(it)
         }
@@ -303,7 +306,8 @@ class TalosIa(
                 // capterait le son de l'appli, et l'utilisateur est passé à autre chose.
                 lignes.none { it.ok && it.type in QUITTENT_L_ECRAN },
             dejaDit = dit.isNotBlank() || direct.isNotEmpty(),
-            surTelephone = direct.isNotEmpty()
+            surTelephone = direct.isNotEmpty(),
+            riche = if (direct.isEmpty()) reponse.texte.trim() else ""
         )
     }
 
@@ -338,7 +342,7 @@ class TalosIa(
             outil.parametres.firstOrNull()?.choix.orEmpty().none { it.equals(appel.arguments["nom"]?.toString()?.trim(), ignoreCase = true) })
         if (inconnu) return ResultatOutil(appel, false, "Cet outil n'existe pas ici.")
         val libelle = outil?.libelle ?: appel.nom
-        suivi(EtapeIa.Agit(libelle, outil?.type))
+        suivi(EtapeIa.Agit(libelle, outil?.type, surPlace = appel.nom in CatalogueOutils.SAVOIR))
 
         // Rien ne part vers quelqu'un sans un « oui » (choix de Nico).
         val verification = env.verifier(appel, outil)
@@ -361,8 +365,8 @@ class TalosIa(
         } catch (e: Exception) {
             ResultatOutil(appel, false, e.message ?: "Erreur inconnue")
         }
-        // Retenir un fait n'a pas sa place parmi les actions affichées.
-        if (appel.nom != CatalogueOutils.MEMORISER) {
+        // Retenir un fait n'a pas sa place parmi les actions affichées ; une recherche se voit à ses cartes.
+        if (appel.nom != CatalogueOutils.MEMORISER && appel.nom !in CatalogueOutils.SAVOIR) {
             lignes += LigneAction(libelle, outil?.type, resultat.ok, resultat.message)
         }
         return resultat
@@ -401,6 +405,7 @@ class TalosIa(
         fun nettoyer(texte: String): String = texte
             .replace(Regex("\\*\\*|__|`+|^#+\\s*", RegexOption.MULTILINE), "")
             .replace(Regex("^\\s*[-*•]\\s+", RegexOption.MULTILINE), "")
+            .replace(Regex("(?<![*\\w])\\*([^*\\n]+)\\*(?!\\w)"), "$1")
             .replace(Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}]"), "")
             .replace(Regex("[ \\t]+"), " ")
             .replace(Regex("\\n{2,}"), "\n")

@@ -53,6 +53,14 @@ object CatalogueOutils {
         ActionType.RUN_AUTOMATION
     )
 
+    const val RECHERCHER = "rechercher_internet"
+    const val IMAGES = "montrer_images"
+    const val SCHEMA = "dessiner_schema"
+    const val METEO = "meteo"
+
+    /** Chercher et montrer, sans rien faire au téléphone. */
+    val SAVOIR = setOf(RECHERCHER, IMAGES, SCHEMA, METEO)
+
     /** Choix de Nico : seules les commandes système demandent confirmation. */
     private val A_CONFIRMER = setOf(ActionType.RUN_SHELL)
 
@@ -61,8 +69,18 @@ object CatalogueOutils {
      * @param raccourcis noms des raccourcis actifs
      * @param memoire l'IA peut retenir et oublier des choses
      */
-    fun construire(actions: List<Action>, raccourcis: List<String>, memoire: Boolean): List<OutilIa> = buildList {
-        actions.filter { it.type !in EXCLUS }.forEach { add(depuisAction(it)) }
+    fun construire(
+        actions: List<Action>,
+        raccourcis: List<String>,
+        memoire: Boolean,
+        /** Chercher et montrer : indépendant du droit d'agir sur le téléphone. */
+        savoir: Boolean = false,
+        schemas: Boolean = false,
+        meteo: Boolean = false
+    ): List<OutilIa> = buildList {
+        if (savoir) addAll(savoir(schemas, meteo))
+        // Il cherche lui-même : ouvrir une page de résultats à la place serait un recul.
+        actions.filter { it.type !in EXCLUS && !(savoir && it.type == ActionType.SEARCH_WEB) }.forEach { add(depuisAction(it)) }
         if (raccourcis.isNotEmpty()) {
             add(
                 OutilIa(
@@ -105,6 +123,50 @@ object CatalogueOutils {
                 )
             )
         }
+    }
+
+    private fun savoir(schemas: Boolean, meteo: Boolean): List<OutilIa> = buildList {
+        add(
+            OutilIa(
+                nom = RECHERCHER,
+                description = "Cherche sur Internet et te rend les faits. À utiliser pour tout ce qui est récent, précis ou dont tu n'es pas certain : " +
+                    "produits, compatibilité, prix, actualité, sport, horaires, sorties, personnes, lois.",
+                parametres = listOf(
+                    ParamIa("question", "La question complète et précise, compréhensible seule (reprends le sujet de la conversation)", TypeParam.TEXTE, true),
+                    ParamIa("profondeur", "rapide pour un fait ; approfondie pour comparer, conseiller ou quand il demande une vraie recherche", TypeParam.CHOIX, false, listOf("rapide", "approfondie")),
+                    ParamIa("sujet_image", "Nom exact de l'objet, du lieu, de la personne ou de l'œuvre à montrer en photo, si ça a du sens", TypeParam.TEXTE, false)
+                ),
+                libelle = "Je cherche sur Internet"
+            )
+        )
+        add(
+            OutilIa(
+                nom = IMAGES,
+                description = "Affiche des photos à l'écran. À utiliser dès que voir aide : lieu, monument, animal, plante, plat, objet, personne connue, œuvre, planète.",
+                parametres = listOf(ParamIa("sujet", "Nom exact et court du sujet, comme un titre d'article Wikipédia", TypeParam.TEXTE, true)),
+                libelle = "Je cherche des images"
+            )
+        )
+        if (schemas) add(
+            OutilIa(
+                nom = SCHEMA,
+                description = "Dessine un schéma à l'écran. À utiliser pour expliquer : maths et géométrie (théorème de Pythagore, courbe), sciences, " +
+                    "fonctionnement d'un objet, étapes, cycle, comparaison en chiffres.",
+                parametres = listOf(
+                    ParamIa("titre", "Titre court", TypeParam.TEXTE, true),
+                    ParamIa("description", "Tout ce qui doit y figurer, avec les valeurs exactes, les légendes et la formule", TypeParam.TEXTE, true)
+                ),
+                libelle = "Je dessine"
+            )
+        )
+        if (meteo) add(
+            OutilIa(
+                nom = METEO,
+                description = "Météo d'une ville : maintenant, prochaines heures et 7 jours. Affiche aussi une carte.",
+                parametres = listOf(ParamIa("ville", "La ville. Si tu ne sais pas où il est, demande-lui d'abord", TypeParam.TEXTE, true)),
+                libelle = "Météo"
+            )
+        )
     }
 
     fun depuisAction(action: Action): OutilIa = OutilIa(

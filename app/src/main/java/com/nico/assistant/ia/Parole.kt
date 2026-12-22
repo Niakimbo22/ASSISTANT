@@ -5,6 +5,9 @@ interface Parole {
     /** Une phrase complète et nettoyée, à dire à la suite des précédentes. */
     fun phrase(texte: String)
 
+    /** La même phrase telle qu'écrite, avec ses mots importants et ses puces : pour l'écran. Appelée juste avant. */
+    fun affiche(brut: String) = Unit
+
     /** Le cerveau a calé en pleine réponse : ce qui a commencé ne compte plus. */
     fun annuler()
 
@@ -21,7 +24,7 @@ interface Parole {
  * que possible, quitte à s'arrêter à une virgule si elle est longue : c'est elle qui fixe le
  * temps de réaction de Talos.
  */
-class DecoupeurPhrases(private val surPhrase: (String) -> Unit) {
+class DecoupeurPhrases(private val surBrut: (String) -> Unit = {}, private val surPhrase: (String) -> Unit) {
 
     private val tampon = StringBuilder()
     private var premiere = true
@@ -38,10 +41,12 @@ class DecoupeurPhrases(private val surPhrase: (String) -> Unit) {
     fun terminer() = sortir(tampon.length)
 
     private fun sortir(fin: Int) {
-        val phrase = TalosIa.nettoyer(tampon.substring(0, fin))
+        val brut = tampon.substring(0, fin)
+        val phrase = TalosIa.nettoyer(brut)
         tampon.delete(0, fin)
         if (phrase.none { it.isLetterOrDigit() }) return
         premiere = false
+        surBrut(brut)
         surPhrase(phrase)
     }
 

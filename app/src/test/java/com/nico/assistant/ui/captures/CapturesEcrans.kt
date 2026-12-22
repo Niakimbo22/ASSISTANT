@@ -230,6 +230,51 @@ class CapturesEcrans {
         }
     }
 
+    private fun reponse(nom: String, appearance: Appearance, demande: String, riche: String, vararg cartes: com.nico.assistant.ia.savoir.Carte) {
+        com.nico.assistant.ia.savoir.Cartes.vider()
+        cartes.forEach(com.nico.assistant.ia.savoir.Cartes::montrer)
+        capture(nom, appearance) {
+            com.nico.assistant.ui.theme.IosBackground {}
+            Box(Modifier.fillMaxSize()) {
+                ListeningIsland(
+                    state = AssistantState.Answered(demande, com.nico.assistant.ia.TalosIa.nettoyer(riche), emptyList(), "Gemini", followUp = true, riche = riche),
+                    onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+                )
+            }
+        }
+        com.nico.assistant.ia.savoir.Cartes.vider()
+    }
+
+    private val meteo = com.nico.assistant.ia.savoir.DonneesMeteo(
+        "Meylan", 7, 4, 2, true,
+        listOf(0, 2, 3, 61, 63, 80, 1, 0).mapIndexed { i, c -> com.nico.assistant.ia.savoir.HeureMeteo(if (i == 0) "Maint." else "${11 + i} h", 7 + i % 4, c, i < 6, i * 12) },
+        listOf("Auj." to 2, "mer." to 61, "jeu." to 73, "ven." to 0, "sam." to 95, "dim." to 45).mapIndexed { i, (n, c) -> com.nico.assistant.ia.savoir.JourMeteo(n, c, i - 2, 6 + i * 2, i * 15) }
+    )
+
+    @Test
+    fun reponseMeteo() = reponse("41-reponse-meteo", Appearance.DARK, "quel temps fait-il", "Il fait **7 degrés**, avec des éclaircies. Pluie possible vers **14 h**.", com.nico.assistant.ia.savoir.Carte.Meteo(meteo))
+
+    @Test
+    fun reponseMeteoDemain() = reponse("42-reponse-meteo-jeudi", Appearance.LIGHT, "et jeudi", "Jeudi, **neige** toute la journée.", com.nico.assistant.ia.savoir.Carte.Meteo(meteo.copy(choisi = 2)))
+
+    @Test
+    fun reponseRecherche() = reponse(
+        "43-reponse-recherche", Appearance.DARK, "est-ce que la PS Portal prend en compte le Bluetooth",
+        "Texte d'exemple avec un **mot important** surligné.\n- Première puce, avec son **chiffre clé**\n- Deuxième puce un peu plus longue pour voir le retour à la ligne\n- Troisième puce",
+        com.nico.assistant.ia.savoir.Carte.Images(listOf("Photo principale", "Autre photo").map { com.nico.assistant.ia.savoir.ImageWeb("https://exemple.invalid/$it", it, "Auteur · CC BY-SA 4.0", "https://exemple.invalid") }),
+        com.nico.assistant.ia.savoir.Carte.Sources(listOf("playstation.com", "exemple.fr").map { com.nico.assistant.ia.savoir.Source(it, "https://$it") })
+    )
+
+    @Test
+    fun reponseSchema() = reponse(
+        "44-reponse-schema", Appearance.LIGHT, "explique-moi le théorème de Pythagore",
+        "1. Prends un **triangle rectangle**.\n2. Additionne les carrés des deux petits côtés.\n3. Tu obtiens le carré du grand : **a² + b² = c²**.",
+        com.nico.assistant.ia.savoir.Carte.Schema(1, "Théorème de Pythagore")
+    )
+
+    @Test
+    fun reponseHorloge() = reponse("45-reponse-minuteur", Appearance.DARK, "minuteur de dix minutes", "C'est parti pour **dix minutes**.", com.nico.assistant.ia.savoir.Carte.Horloge("10:00", "Minuteur"))
+
     @Test
     fun iaConfirmation() = capture("11-ia-confirmation-clair", Appearance.LIGHT) {
         com.nico.assistant.ui.theme.IosBackground {

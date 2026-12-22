@@ -1,5 +1,8 @@
 package com.nico.assistant.ncos
 
+import com.nico.assistant.ia.savoir.Carte
+import com.nico.assistant.ia.savoir.Cartes
+import com.nico.assistant.ia.savoir.DonneesMeteo
 import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.content.Context
@@ -133,6 +136,7 @@ object ClientNcos {
         retenir(context, app, true)
         val ok = reponse.getBoolean("ok")
         if (ok) ecran(reponse)?.let { if (!ouvrir(context, it)) return RetourNcos.Reponse(false, "Android m'empêche d'ouvrir ${app.titre} d'ici.") }
+        if (ok) reponse.getString("carte")?.let(DonneesMeteo::deBrume)?.let { Cartes.montrer(Carte.Meteo(it)) }
         return RetourNcos.Reponse(ok, reponse.getString("texte").orEmpty())
     }
 

@@ -17,6 +17,7 @@ import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.core.voix.Locuteur
+import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.ia.Confirmateur
 import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.ErreurCerveau
@@ -65,7 +66,8 @@ sealed interface AssistantState {
     /** Plusieurs candidates crédibles : on demande plutôt que de deviner (spec §4.4). */
     data class Choosing(val heard: String, val choices: List<MatchResult>) : AssistantState
 
-    data class Running(val name: String, val type: com.nico.assistant.action.ActionType? = null) : AssistantState
+    /** [surPlace] : une recherche ou un dessin, rien qui change l'écran. */
+    data class Running(val name: String, val type: com.nico.assistant.action.ActionType? = null, val surPlace: Boolean = false) : AssistantState
     data class Done(val report: ExecutionReport) : AssistantState
 
     /**
@@ -80,7 +82,9 @@ sealed interface AssistantState {
         val brain: String,
         val followUp: Boolean,
         val enCours: Boolean = false,
-        val coupableALaVoix: Boolean = true
+        val coupableALaVoix: Boolean = true,
+        /** [reply] avec ses mots importants entre ** et ses puces, pour l'écran. */
+        val riche: String = ""
     ) : AssistantState
 
     /** L'IA veut lancer une action sensible : elle attend un oui (bouton ou voix). */
@@ -160,6 +164,8 @@ class AssistantPipeline(
         val heard = noms.corriger(stripWakeWord(rawHeard, words))
         // Les versions avec un nom connu passent en premier : ce sont les plus instructives.
         val alternatives = (noms.variantes(heard) + rawAlternatives.map { noms.corriger(stripWakeWord(it, words)) }).distinct()
+        Cartes.vider()
+        arrete = false
         _state.value = AssistantState.Thinking(heard)
         Log.i(TAG, "Entendu « $heard » (+${alternatives.size} alternatives)")
 
@@ -169,6 +175,7 @@ class AssistantPipeline(
         // « Stop », « tais-toi » : l'échange s'arrête là, sans rien répondre.
         if (followUp && Personnalite.estUnStop(heard)) {
             speaker.taire()
+            arrete = true
             _state.value = AssistantState.Idle
             return
         }
@@ -338,19 +345,25 @@ class AssistantPipeline(
         val locuteur = quiParle(qui)
         var ecranQuitte = false
         val dit = StringBuilder()
+        val riche = StringBuilder()
         val echange = currentCoroutineContext().job
         val parole = object : Parole {
+            override fun affiche(brut: String) {
+                riche.append(brut)
+            }
+
             override fun phrase(texte: String) {
                 // Coupé entre-temps : les phrases encore en route ne comptent plus.
                 if (!echange.isActive) return
                 if (dit.isNotEmpty()) dit.append(' ')
                 dit.append(texte)
                 speaker.ajouter(texte)
-                _state.value = AssistantState.Answered(heard, dit.toString(), emptyList(), cerveau, followUp = false, enCours = true, coupableALaVoix = !ecranQuitte)
+                _state.value = AssistantState.Answered(heard, dit.toString(), emptyList(), cerveau, followUp = false, enCours = true, coupableALaVoix = !ecranQuitte, riche = riche.toString())
             }
 
             override fun annuler() {
                 dit.clear()
+                riche.clear()
                 speaker.taire()
             }
         }
@@ -359,6 +372,7 @@ class AssistantPipeline(
                 phrase = heard,
                 suivi = { step ->
                     dit.clear()
+                    riche.clear()
                     _state.value = when (step) {
                         is EtapeIa.Reflechit -> {
                             cerveau = step.cerveau
@@ -366,7 +380,7 @@ class AssistantPipeline(
                         }
                         is EtapeIa.Agit -> {
                             if (step.type in TalosIa.QUITTENT_L_ECRAN) ecranQuitte = true
-                            AssistantState.Running(step.libelle, step.type)
+                            AssistantState.Running(step.libelle, step.type, step.surPlace)
                         }
                     }
                 },
@@ -378,7 +392,7 @@ class AssistantPipeline(
             if (!result.dejaDit) speaker.ajouter(result.texte)
             speaker.finir()
             _state.value = AssistantState.Answered(
-                heard, result.texte, result.actions, if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte
+                heard, result.texte, result.actions, if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte, riche = result.riche
             )
         } catch (e: CancellationException) {
             throw e
@@ -418,7 +432,18 @@ class AssistantPipeline(
         _state.compareAndSet(vu, AssistantState.Idle)
     }
 
+    /** L'utilisateur a dit « stop » : rien à remontrer. */
+    @Volatile
+    var arrete = false
+        private set
+
+    /** Le micro s'est rouvert pour rien : la réponse et ses images reviennent, le temps d'être regardées. */
+    fun remontrer(reponse: AssistantState.Answered) {
+        _state.compareAndSet(AssistantState.Idle, reponse.copy(followUp = false, enCours = false))
+    }
+
     fun cancel() {
+        Cartes.vider()
         pendingConfirmation?.complete(false)
         attente = null
         _state.value = AssistantState.Idle

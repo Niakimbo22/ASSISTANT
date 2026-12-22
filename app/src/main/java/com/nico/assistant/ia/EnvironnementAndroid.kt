@@ -1,5 +1,16 @@
 package com.nico.assistant.ia
 
+import com.nico.assistant.ia.savoir.Carte
+import com.nico.assistant.ia.savoir.Cartes
+import com.nico.assistant.ia.savoir.ChercheurImages
+import com.nico.assistant.ia.savoir.Dessinateur
+import com.nico.assistant.ia.savoir.MeteoWeb
+import com.nico.assistant.ia.savoir.Recherche
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import android.content.Context
 import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionRegistry
@@ -73,7 +84,7 @@ class EnvironnementAndroid(
     override suspend fun outils(invite: Boolean): List<OutilIa> {
         val memoire = reglages.memoire && !invite
         if (!reglages.piloter) {
-            return CatalogueOutils.construire(emptyList(), emptyList(), memoire)
+            return CatalogueOutils.construire(emptyList(), emptyList(), memoire, savoir = true, schemas = reglages.geminiPossible, meteo = true)
         }
         // Une appli pas encore raccordée est proposée aussi : Talos dira comment faire.
         val installees = ClientNcos.installees(app)
@@ -82,7 +93,10 @@ class EnvironnementAndroid(
             // Ses messages ne se lisent pas à la voix d'un autre.
             .filter { !invite || it.type != ActionType.NCOS_MESSAGES }
         val raccourcis = runCatching { raccourcis(invite).map { it.name } }.getOrDefault(emptyList())
-        return CatalogueOutils.construire(actions, raccourcis, memoire)
+        return CatalogueOutils.construire(
+            actions, raccourcis, memoire,
+            savoir = true, schemas = reglages.geminiPossible, meteo = com.nico.assistant.ncos.AppNcos.BRUME !in installees
+        )
     }
 
     private suspend fun raccourcis(invite: Boolean) =
@@ -150,6 +164,35 @@ class EnvironnementAndroid(
                 val entendu = arg("entendu").takeIf { it.length >= 4 }
                 MesMots.de(app).apprendre(MotAppris(arg("ecrit"), listOfNotNull(entendu)))
                 ResultatOutil(appel, true, "retenu")
+            }
+
+            CatalogueOutils.RECHERCHER -> coroutineScope {
+                val photos = arg("sujet_image").takeIf { it.isNotBlank() }?.let { async { ChercheurImages().chercher(it) } }
+                val trouve = Recherche(reglages.cleGemini.takeIf { reglages.geminiPossible }.orEmpty())
+                    .chercher(arg("question").ifBlank { phrase }, arg("profondeur") == "approfondie", SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date(horloge())))
+                photos?.await()?.takeIf { it.isNotEmpty() }?.let { Cartes.montrer(Carte.Images(it)) }
+                if (trouve == null) ResultatOutil(appel, false, "La recherche n'a rien donné ou Internet ne répond pas. Dis-le, et précise si tu réponds de mémoire.")
+                else {
+                    Cartes.montrer(Carte.Sources(trouve.sources, trouve.suggestions))
+                    ResultatOutil(appel, true, trouve.texte)
+                }
+            }
+
+            CatalogueOutils.IMAGES -> {
+                val images = ChercheurImages().chercher(arg("sujet"))
+                if (images.isNotEmpty()) Cartes.montrer(Carte.Images(images))
+                ResultatOutil(appel, images.isNotEmpty(), if (images.isEmpty()) "aucune image trouvée, réponds sans en parler" else "${images.size} photos affichées : ${images.joinToString(", ") { it.titre }}")
+            }
+
+            CatalogueOutils.SCHEMA -> {
+                Dessinateur.dessiner(reglages.cleGemini, arg("titre"), arg("description"))
+                ResultatOutil(appel, true, "le schéma se dessine et s'affiche dans quelques secondes ; explique pendant ce temps")
+            }
+
+            CatalogueOutils.METEO -> {
+                val m = MeteoWeb().pour(arg("ville"))
+                if (m != null) Cartes.montrer(Carte.Meteo(m))
+                ResultatOutil(appel, m != null, m?.enTexte() ?: "ville introuvable ou Internet absent")
             }
 
             CatalogueOutils.OUBLIER -> {
