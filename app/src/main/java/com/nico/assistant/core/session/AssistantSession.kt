@@ -11,6 +11,7 @@ import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
+import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ReglagesIa
@@ -102,8 +103,10 @@ object AssistantSession {
      * auquel cas une demande de précision (« Tu voulais dire… ? ») se règle aussi à la voix,
      * puisqu'il n'y a peut-être personne devant l'écran.
      */
-    fun listen(context: Context, fromWakeWord: Boolean = false) {
+    fun listen(context: Context, fromWakeWord: Boolean = false, parEcouteurs: Boolean = false) {
         init(context)
+        // Déjà pris par l'écoute permanente : on continue avec.
+        val ecouteurs = parEcouteurs || MicroEcouteurs.tenu
         job?.cancel()
         val tts = TtsManager.shared(appContext)
         // Talos parlait encore : il se tait, sinon le micro l'entendrait.
@@ -116,7 +119,7 @@ object AssistantSession {
         job = scope.launch {
             MicArbiter.borrow()
             try {
-                var coupe = echange(discret = fromWakeWord)
+                var coupe = echange(discret = fromWakeWord, parEcouteurs = ecouteurs, bip = !fromWakeWord)
                 var current = pipeline.state.value
                 if (fromWakeWord && current is AssistantState.Idle) JournalReveils.pourRien(Prefs(appContext))
                 if (fromWakeWord && current is AssistantState.Choosing) {
@@ -128,13 +131,14 @@ object AssistantSession {
                 while (coupe || (current as? AssistantState.Answered)?.followUp == true) {
                     // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
                     if (!coupe) delay(TEMPS_MORT_MS)
-                    coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply)
+                    coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply, parEcouteurs = ecouteurs, bip = true)
                     current = pipeline.state.value
                     (current as? AssistantState.Answered)?.let { derniere = it }
                 }
                 // Personne n'a rien ajouté : on lui laisse regarder les images.
                 if (current is AssistantState.Idle && !pipeline.arrete && Cartes.flux.value.isNotEmpty()) derniere?.let(pipeline::remontrer)
             } finally {
+                if (ecouteurs) MicroEcouteurs.rendre(appContext)
                 MicArbiter.giveBack()
             }
             // À part : pendant ces quelques secondes, Talos peut déjà être rappelé.
@@ -153,15 +157,24 @@ object AssistantSession {
      * Un échange complet : écouter, répondre, laisser parler Talos jusqu'au bout.
      * @return vrai s'il a été coupé (à la voix ou d'un toucher) : il faut réécouter tout de suite
      */
-    private suspend fun echange(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false): Boolean =
+    private suspend fun echange(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false, parEcouteurs: Boolean = false, bip: Boolean = false): Boolean =
         coroutineScope {
             val tts = TtsManager.shared(appContext)
             val coupure = CompletableDeferred<Unit>().also { toucher = it }
             val travail = async {
                 val avant = debutDePhrase
                 debutDePhrase = ShortArray(0)
+                if (parEcouteurs && MicroEcouteurs.prendre(appContext)) {
+                    if (bip) MicroEcouteurs.bip()
+                }
                 pipeline.listenAndRun(followUp, lastReply, discret, avant)
                 if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = 120_000)
+            }
+            // Demande entendue : les écouteurs repassent en bonne qualité pour la réponse.
+            val retour = if (!parEcouteurs) null else launch {
+                pipeline.state.first { it is AssistantState.Listening }
+                pipeline.state.first { it !is AssistantState.Listening }
+                MicroEcouteurs.rendre(appContext)
             }
             val guet = launch {
                 // Le micro sert d'abord à écouter la demande : on ne guette que pendant la réponse.
@@ -183,6 +196,7 @@ object AssistantSession {
             }
             // Le micro doit être rendu avant que la reconnaissance vocale ne l'ouvre.
             guet.cancelAndJoin()
+            retour?.cancel()
             coupe
         }
 
