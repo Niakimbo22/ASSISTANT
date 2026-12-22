@@ -140,7 +140,10 @@ class AssistantPipeline(
                 is SpeechEvent.Level -> updateLevel(event.rms)
                 is SpeechEvent.Partial -> updatePartial(event.text)
                 is SpeechEvent.Final -> handle(event.best, event.alternatives, followUp, event.qui)
-                is SpeechEvent.Failed -> if (followUp || (discret && event.rienEntendu)) _state.value = AssistantState.Idle else fail(event.message)
+                is SpeechEvent.Failed -> if (event.pasCompris) {
+                    speaker.speak(event.message)
+                    fail(event.message)
+                } else if (followUp || (discret && event.rienEntendu)) _state.value = AssistantState.Idle else fail(event.message)
             }
         }
     }

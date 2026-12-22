@@ -97,6 +97,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 - **Trois réponses** : `TOI` (tout comme avant), `AUTRE` (conversation neuve, sans prénom, ni souvenirs, ni mémorisation), `INCERTAIN` (la conversation en cours continue).
 - **Les raccourcis et le moteur interne** marchent pour tout le monde ; un appel ou un message attend toujours un « oui ».
 - **Le son** (`core/voix/MicroPartage`) : Talos tient le micro et passe le son au moteur vocal (`EXTRA_AUDIO_SOURCE`, Android 13+). Tous les moteurs ne l'acceptent pas : la séance se termine par un test, en lui repassant une phrase enregistrée. S'il échoue, l'écoute reste comme avant et la reconnaissance est coupée.
+- **Jamais sourd** : si le moteur ne rend rien en direct alors qu'on a parlé, Talos lui repasse la phrase entière. Deux fois de suite, une phrase claire incomprise ou un plantage en pleine écoute : il lui rend le micro pour de bon et l'écrit dans « Ta voix » (`EcoutePartageeTest`).
 - **Phrase dite par-dessus Talos** : avec le son partagé, son début est renvoyé au moteur vocal au lieu d'être perdu.
 - Ça personnalise, **ça ne protège pas** : un enregistrement ou une voix proche peut tromper le modèle.
 

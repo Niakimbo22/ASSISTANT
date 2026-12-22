@@ -62,6 +62,24 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_KNOW_ME, true)
         set(value) = sp.edit().putBoolean(KEY_KNOW_ME, value).apply()
 
+    /** Écoutes d'affilée où le moteur vocal n'a rien rendu de notre son ; à la deuxième, on arrête de le lui passer. */
+    var echecsPartage: Int
+        get() = sp.getInt(KEY_ECHECS_PARTAGE, 0)
+        set(value) = sp.edit().putInt(KEY_ECHECS_PARTAGE, value).apply()
+
+    /** Pourquoi le partage du son a été coupé tout seul (vide : jamais). */
+    var souciPartage: String
+        get() = sp.getString(KEY_SOUCI_PARTAGE, "").orEmpty()
+        set(value) = sp.edit().putString(KEY_SOUCI_PARTAGE, value).apply()
+
+    /**
+     * Posé pendant une écoute avec notre son, écrit tout de suite : encore là au démarrage, c'est
+     * que l'appli est morte en plein milieu.
+     */
+    var partageEnCours: Boolean
+        get() = sp.getBoolean(KEY_PARTAGE_EN_COURS, false)
+        set(value) { sp.edit().putBoolean(KEY_PARTAGE_EN_COURS, value).commit() }
+
     /** Résultat du test du son partagé : nom de `PartageMicro`. */
     var partageMicro: String
         get() = sp.getString(KEY_PARTAGE_MICRO, "INCONNU").orEmpty()
@@ -108,6 +126,9 @@ class Prefs(context: Context) {
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
         private const val KEY_KNOW_ME = "know_me"
         private const val KEY_PARTAGE_MICRO = "partage_micro"
+        private const val KEY_ECHECS_PARTAGE = "echecs_partage"
+        private const val KEY_SOUCI_PARTAGE = "souci_partage"
+        private const val KEY_PARTAGE_EN_COURS = "partage_en_cours"
         private const val KEY_ECOUTE_PRECISE = "ecoute_precise"
         private const val KEY_WAKE_CHIME = "wake_chime"
         private const val KEY_SPEAK_REPLIES = "speak_replies"

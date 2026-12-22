@@ -130,7 +130,11 @@ class ApprentissageVoix(private val context: Context, private val mot: WakeWord)
             partage = MoteurPartage.tester(context, audio, texte) { SpeechManager(context).buildIntent() }
             if (partage.possible) break
         }
-        Prefs(context).partageMicro = partage.name
+        Prefs(context).run {
+            partageMicro = partage.name
+            echecsPartage = 0
+            souciPartage = ""
+        }
         return partage.possible
     }
 

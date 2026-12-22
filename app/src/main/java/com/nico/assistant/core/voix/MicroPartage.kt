@@ -15,6 +15,7 @@ import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.nico.assistant.core.matching.TextNormalizer
+import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -76,13 +77,38 @@ object MoteurPartage {
             if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) add(PartageMicro.INTEGRE)
         }
         for (mode in modes) {
-            val entendu = withTimeoutOrNull(12_000) { transcrire(context, mode, audio, intent()) }.orEmpty()
+            val entendu = withTimeoutOrNull(12_000) { transcrire(context, mode, audio, intent()) }?.firstOrNull().orEmpty()
             val ok = correspond(entendu, attendu)
             Log.i(TAG, "Son partagé, $mode : « $entendu » → ${if (ok) "accepté" else "refusé"}")
             if (ok) return mode
         }
         return PartageMicro.NON
     }
+
+    /**
+     * Le moteur n'a rien rendu en direct : on lui repasse la phrase entière, comme pendant le test
+     * qu'il a réussi. @return ses hypothèses, vide s'il ne comprend toujours rien
+     */
+    suspend fun repasser(context: Context, mode: PartageMicro, audio: ShortArray, intent: Intent): List<String> =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) emptyList()
+        else withTimeoutOrNull(REPASSER_MS) { transcrire(context, mode, audio, intent, pauseMs = 15) }.orEmpty()
+
+    /** Rend le micro au moteur vocal, comme avant l'apprentissage : Talos ne doit jamais rester sourd. */
+    fun couper(prefs: Prefs, souci: String) {
+        Log.w(TAG, "Son partagé coupé : $souci")
+        prefs.partageMicro = PartageMicro.NON.name
+        prefs.echecsPartage = 0
+        prefs.souciPartage = souci
+    }
+
+    /** À la première utilisation du processus : l'appli est-elle morte pendant une écoute partagée ? */
+    fun verifierApresPlantage(prefs: Prefs) {
+        if (!prefs.partageEnCours) return
+        prefs.partageEnCours = false
+        couper(prefs, "l'appli s'est arrêtée pendant l'écoute")
+    }
+
+    private const val REPASSER_MS = 6_000L
 
     /** Au moins la moitié des mots attendus : la reconnaissance n'a pas besoin d'être parfaite. */
     internal fun correspond(entendu: String, attendu: String): Boolean {
@@ -92,22 +118,22 @@ object MoteurPartage {
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private suspend fun transcrire(context: Context, mode: PartageMicro, audio: ShortArray, intent: Intent): String =
+    private suspend fun transcrire(context: Context, mode: PartageMicro, audio: ShortArray, intent: Intent, pauseMs: Long = 40): List<String> =
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { suite ->
                 val moteur = creer(context, mode)
                 val (lecture, ecriture) = ParcelFileDescriptor.createPipe()
-                var dernier = ""
-                fun finir(texte: String) {
-                    if (suite.isActive) suite.resume(texte)
+                var dernier = emptyList<String>()
+                fun finir(textes: List<String>) {
+                    if (suite.isActive) suite.resume(textes)
                     runCatching { moteur.destroy() }
                     runCatching { lecture.close() }
                 }
-                fun texte(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                fun textes(b: Bundle?) = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.filter { it.isNotBlank() }.orEmpty()
                 moteur.setRecognitionListener(object : RecognitionListener {
-                    override fun onResults(results: Bundle?) = finir(texte(results).ifBlank { dernier })
+                    override fun onResults(results: Bundle?) = finir(textes(results).ifEmpty { dernier })
                     override fun onPartialResults(partialResults: Bundle?) {
-                        texte(partialResults).takeIf { it.isNotBlank() }?.let { dernier = it }
+                        textes(partialResults).takeIf { it.isNotEmpty() }?.let { dernier = it }
                     }
                     override fun onError(error: Int) = finir(dernier)
                     override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -128,11 +154,11 @@ object MoteurPartage {
                             // À peu près au rythme de la voix : certains moteurs n'aiment pas tout d'un coup.
                             for (d in audio.indices step 1600) {
                                 sortie.ecrire(audio, d, minOf(1600, audio.size - d))
-                                Thread.sleep(40)
+                                Thread.sleep(pauseMs)
                             }
                             repeat(8) {
                                 sortie.ecrire(ShortArray(1600), 0, 1600)
-                                Thread.sleep(40)
+                                Thread.sleep(pauseMs)
                             }
                         }
                     }

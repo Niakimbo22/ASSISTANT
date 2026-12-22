@@ -24,6 +24,8 @@ class FinDeParole(private val silenceMs: Long) {
     private var dernierMot = 0L
     private var derniereVoix = 0L
     private var plancher = Float.NaN
+    private var dernierNiveau = 0L
+    private var dureeVoix = 0L
 
     /** Dernier instant où quelque chose a été dit : le point de départ du temps de réponse. */
     val finEstimee: Long get() = maxOf(dernierMot, derniereVoix)
@@ -44,7 +46,11 @@ class FinDeParole(private val silenceMs: Long) {
             // Le bruit de fond peut monter : le plancher le suit doucement.
             else -> plancher + 0.01f * (rms - plancher)
         }
-        if (rms > plancher + MARGE_DB) derniereVoix = t
+        if (rms > plancher + MARGE_DB) {
+            derniereVoix = t
+            dureeVoix += (t - dernierNiveau).coerceIn(0, 100)
+        }
+        dernierNiveau = t
     }
 
     fun estFinie(t: Long): Boolean {
@@ -54,7 +60,15 @@ class FinDeParole(private val silenceMs: Long) {
         return t - finEstimee >= silenceMs
     }
 
+    /** Du son est monté au-dessus du bruit assez longtemps pour être une phrase. */
+    val aParle: Boolean get() = dureeVoix >= VOIX_MIN_MS
+
+    /** Quelqu'un a parlé puis s'est tu, et le moteur vocal n'a toujours pas donné un seul mot. */
+    fun estSansReponse(t: Long): Boolean = texte.isBlank() && aParle && t - derniereVoix >= SANS_REPONSE_MS
+
     private companion object {
+        const val VOIX_MIN_MS = 300L
+        const val SANS_REPONSE_MS = 1_300L
         const val MARGE_DB = 4f
     }
 }
