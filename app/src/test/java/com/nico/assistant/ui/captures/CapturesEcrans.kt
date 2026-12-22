@@ -450,4 +450,15 @@ class CapturesEcrans {
             }
         }
     }
+
+    @Test
+    fun autorisations() = capture("40-autorisations", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            androidx.compose.foundation.layout.Column(Modifier.padding(top = 50.dp)) {
+                com.nico.assistant.ui.settings.ListeAutorisations(
+                    setOf(com.nico.assistant.ui.settings.Permission.MICRO, com.nico.assistant.ui.settings.Permission.NOTIFICATIONS), {}, {}, {}
+                )
+            }
+        }
+    }
 }

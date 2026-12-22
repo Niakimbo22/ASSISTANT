@@ -119,7 +119,7 @@ private fun availabilityOf(action: Action, isBackendAvailable: (Backend) -> Bool
 
 /** Ce qu'il faut activer, dit simplement. */
 private fun requirementOf(backend: Backend): String = when (backend) {
-    Backend.SHIZUKU -> "Nécessite Shizuku (Réglages › Accès avancé)"
+    Backend.SHIZUKU -> "Nécessite Shizuku (Réglages › Pour les curieux)"
     Backend.ACCESSIBILITY -> "Active l'accessibilité dans Réglages › Autorisations"
     Backend.INTENT, Backend.INTERNAL -> ""
 }

@@ -216,35 +216,7 @@ fun SystemSettingsScreen(
         }
 
         item(key = "autorisations") {
-            val granted = remember(resume) { Permission.entries.associateWith { it.isGranted(context) } }
-            IosSection(
-                header = "Autorisations",
-                footer = "Ce qui manque est en orange. Touche une ligne pour l'accorder.",
-                separatorInset = 60.dp
-            ) {
-                Permission.entries.forEach { permission ->
-                    row {
-                        val ok = granted[permission] == true
-                        IosRow(
-                            title = permission.title,
-                            icon = { IosIconTile(iconOf(permission), if (ok) colors.green else colors.orange) },
-                            value = if (ok) "Activé" else "À activer",
-                            accessory = IosAccessory.Chevron,
-                            onClick = { onRequestPermission(permission) }
-                        )
-                    }
-                }
-                row {
-                    IosRow(
-                        title = "Accès avancé (Shizuku)",
-                        subtitle = "Wifi, Bluetooth, mode avion… sans passer par les réglages",
-                        icon = { IosIconTile(Symbols.ShieldFilled, if (shizuku.isReady) colors.green else colors.gray) },
-                        value = if (shizuku.isReady) "Activé" else null,
-                        accessory = IosAccessory.Chevron,
-                        onClick = { shizukuSheet = true }
-                    )
-                }
-            }
+            SectionAutorisations(onRequestPermission)
             IosSectionGap()
         }
 
@@ -386,6 +358,16 @@ fun SystemSettingsScreen(
                         onClick = { thresholdsSheet = true }
                     )
                 }
+                row {
+                    IosRow(
+                        title = "Shizuku",
+                        subtitle = "Pas nécessaire, pour les experts",
+                        icon = { IosIconTile(Symbols.ShieldFilled, if (shizuku.isReady) colors.green else colors.gray) },
+                        value = if (shizuku.isReady) "Activé" else null,
+                        accessory = IosAccessory.Chevron,
+                        onClick = { shizukuSheet = true }
+                    )
+                }
             }
         }
     }
@@ -409,7 +391,7 @@ fun SystemSettingsScreen(
             Column(Modifier.padding(bottom = 16.dp)) {
                 IosSection(
                     header = "État",
-                    footer = "Shizuku donne à Talos le droit de couper le Wi-Fi, le Bluetooth, le mode Ne pas déranger… sans PC ni root. Sans lui, ces actions ouvrent simplement le bon écran de réglages : rien ne casse."
+                    footer = "Tu n'en as pas besoin : le « Pilotage de l'écran », dans Autorisations, fait la même chose pour le Wi-Fi, le Bluetooth et le mode avion. Shizuku le fait sans ouvrir les réglages, mais il est compliqué à installer."
                 ) {
                     row {
                         IosRow(
@@ -444,12 +426,14 @@ fun SystemSettingsScreen(
     }
 }
 
-private fun iconOf(permission: Permission) = when (permission) {
+internal fun iconOf(permission: Permission) = when (permission) {
     Permission.MICRO -> Symbols.MicFilled
     Permission.NOTIFICATIONS -> Symbols.NotificationsFilled
     Permission.OVERLAY -> Symbols.AppsFilled
     Permission.BATTERY -> Symbols.BoltFilled
     Permission.TELEPHONE -> Symbols.CallFilled
+    Permission.SILENCE -> Symbols.NotificationsActiveFilled
+    Permission.REGLAGES -> Symbols.WbSunnyFilled
     Permission.ACCESSIBILITY -> Symbols.TouchAppFilled
 }
 

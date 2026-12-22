@@ -416,6 +416,9 @@ class MusicAccessibilityService : AccessibilityService() {
         fun typeText(text: String, submit: Boolean): Boolean =
             runCatching { instance?.doTypeText(text, submit) }.getOrNull() ?: false
 
+        /** Le contenu de la fenêtre active, pour les autres pilotes de l'écran. */
+        fun racine(): AccessibilityNodeInfo? = runCatching { instance?.rootInActiveWindow }.getOrNull()
+
         /** Le service est-il actuellement actif (connecté) ? */
         fun isRunning(): Boolean = instance != null
 
