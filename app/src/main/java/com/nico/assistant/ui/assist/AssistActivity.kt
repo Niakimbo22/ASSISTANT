@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import com.nico.assistant.MainActivity
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
+import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.delay
 import com.nico.assistant.ui.theme.Appearance
@@ -113,14 +115,17 @@ class AssistActivity : ComponentActivity() {
 
     /** Appelé par le mot d'activation, l'écoute a déjà commencé : on ne fait que la montrer. */
     private fun ecouterSiBesoin(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) != true) AssistantSession.listen(this)
+        if (intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) != true) AssistantSession.listen(this, parEcouteurs = duCasque(intent) && MicroEcouteurs.branches(this))
     }
+
+    /** Geste « assistant vocal » des écouteurs : le téléphone est sans doute dans une poche. */
+    private fun duCasque(intent: Intent?) = intent?.action == Intent.ACTION_VOICE_COMMAND || intent?.action == RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE
 
     /** « Talos » dit écran éteint ou verrouillé : l'écran s'allume et montre qu'il écoute. */
     private fun afficherSurVerrouillage(intent: Intent?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
-        if (intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true) {
+        if (duCasque(intent) || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         }

@@ -156,3 +156,10 @@ But de Nico : remplacer Gemini, pas seulement lancer des applis.
 - **Cartes** (`Cartes`) : à part de l'état de la conversation. Elles restent quand le micro se rouvre, et 25 s à la fin.
 - **Texte** : l'IA met les mots importants entre `**` et utilise puces ou étapes ; l'écran les affiche, la voix ne les lit pas.
 - Piste suivante, si les schémas de Gemini déçoivent : une clé Claude (payante) dans `Dessinateur`.
+
+## Écouteurs
+
+- Par défaut, Android donne le micro du téléphone, même écouteurs branchés : en poche, Talos n'entend rien.
+- **Geste « Assistant vocal »** des écouteurs : ouvre `AssistActivity`, qui prend leur micro (`core/voix/MicroEcouteurs`) le temps d'écouter, puis le rend pour répondre en bonne qualité. Talos doit être l'assistant par défaut.
+- **Dire son nom aux écouteurs** (`Prefs.wakeEcouteurs`, éteint par défaut) : leur micro en continu quand rien ne se joue. C'est le mode appel : batterie et qualité du son en pâtissent.
+- **Micro perdu** : branchement, erreur ou quinze secondes de zéros → le micro est rouvert, avec des essais de plus en plus espacés.

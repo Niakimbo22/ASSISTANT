@@ -52,6 +52,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_WAKE_CONFIANCE, 0.85f)
         set(value) = sp.edit().putFloat(KEY_WAKE_CONFIANCE, value.coerceIn(0.5f, 0.97f)).apply()
 
+    /** Écouter son nom avec le micro des écouteurs quand rien ne se joue. Éteint : ça use leur batterie. */
+    var wakeEcouteurs: Boolean
+        get() = sp.getBoolean(KEY_WAKE_ECOUTEURS, false)
+        set(value) = sp.edit().putBoolean(KEY_WAKE_ECOUTEURS, value).apply()
+
     /** Derniers réveils et appels refusés (voir `JournalReveils`). */
     var journalReveils: String
         get() = sp.getString(KEY_JOURNAL_REVEILS, "").orEmpty()
@@ -127,6 +132,7 @@ class Prefs(context: Context) {
         private const val KEY_GAP = "match_gap"
         private const val KEY_WAKE_ENABLED = "wake_enabled"
         private const val KEY_WAKE_WORD = "wake_word_modele"
+        private const val KEY_WAKE_ECOUTEURS = "wake_ecouteurs"
         private const val KEY_WAKE_CONFIANCE = "wake_confiance"
         private const val KEY_JOURNAL_REVEILS = "journal_reveils"
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"

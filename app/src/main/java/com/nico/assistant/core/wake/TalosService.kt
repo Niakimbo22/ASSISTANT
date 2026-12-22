@@ -10,6 +10,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -25,6 +27,7 @@ import com.nico.assistant.R
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.session.MicArbiter
+import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.propositions.Guetteur
 import com.nico.assistant.tts.TtsManager
@@ -89,15 +92,68 @@ class TalosService : Service(), MicArbiter.Holder {
             Log.i(TAG, raison?.texte ?: "Micro libre : l'écoute reprend")
             if (raison != null) {
                 engine.stop()
+                // Un appel a besoin des écouteurs pour lui.
+                MicroEcouteurs.rendre(this)
             } else if (!paused && !engine.isRunning) {
                 startDetection()
             }
             refreshNotification()
         }
         garde.demarrer()
+        getSystemService(AudioManager::class.java).registerAudioDeviceCallback(appareils, null)
         // Ce service vit en permanence : il sert aussi à remarquer mode avion, casque, chargeur…
         Guetteur.brancher(this, HOTE)
     }
+
+    private var appareilsVus = false
+    private var relance: Job? = null
+    private var essais = 0
+
+    /** Écouteurs branchés ou retirés : le micro ouvert avant peut rester muet, on le rouvre. */
+    private val appareils = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(ajoutes: Array<out AudioDeviceInfo>) = change(ajoutes)
+        override fun onAudioDevicesRemoved(retires: Array<out AudioDeviceInfo>) = change(retires)
+
+        private fun change(lesquels: Array<out AudioDeviceInfo>) {
+            // Le premier appel décrit seulement ce qui est déjà là.
+            if (!appareilsVus) {
+                appareilsVus = true
+                return
+            }
+            if (lesquels.none { it.type in SANS_FIL }) return
+            suivreEcouteurs()
+            // Notre propre prise du micro des écouteurs fait aussi bouger la liste.
+            if (!MicroEcouteurs.tenu) relancer(1_500L)
+        }
+    }
+
+    /** Referme et rouvre le micro, une fois les choses posées. */
+    private fun relancer(dansMs: Long) {
+        relance?.cancel()
+        relance = scope.launch {
+            delay(dansMs)
+            if (paused || enPause != null || !Prefs(this@TalosService).wakeEnabled) return@launch
+            startJob?.join()
+            withContext(Dispatchers.IO) { engine.stop() }
+            startDetection()
+        }
+    }
+
+    private var suivi: Job? = null
+
+    /** Tant que des écouteurs sont là : leur micro quand rien ne se joue, celui du téléphone sinon. */
+    private fun suivreEcouteurs() {
+        if (suivi?.isActive == true || !Prefs(this).wakeEcouteurs) return
+        suivi = scope.launch {
+            while (Prefs(this@TalosService).wakeEcouteurs && MicroEcouteurs.branches(this@TalosService)) {
+                if (!paused && enPause == null && engine.isRunning && ecouteursVoulus() != MicroEcouteurs.tenu) relancer(0)
+                delay(4_000)
+            }
+        }
+    }
+
+    private fun ecouteursVoulus(): Boolean = Prefs(this).wakeEcouteurs && enPause == null &&
+        !getSystemService(AudioManager::class.java).isMusicActive && MicroEcouteurs.branches(this)
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -150,8 +206,12 @@ class TalosService : Service(), MicArbiter.Holder {
         if (startJob?.isActive == true) return
         _status.value = TalosStatus.Starting
         startJob = scope.launch {
+            val ecouteurs = if (ecouteursVoulus()) MicroEcouteurs.prendre(this@TalosService) else false.also { MicroEcouteurs.rendre(this@TalosService) }
+            suivreEcouteurs()
             val problem = withContext(Dispatchers.IO) {
                 engine.start(
+                    ecouteurs = ecouteurs,
+                    onMuet = { scope.launch { relancer(0) } },
                     onWake = { confiance -> scope.launch { onWake(confiance) } },
                     onRefus = { JournalReveils.noter(Prefs(this@TalosService), it, reveille = false) },
                     onError = { problem -> scope.launch { fail(problem) } }
@@ -164,7 +224,10 @@ class TalosService : Service(), MicArbiter.Holder {
                 engine.stop()
                 return@launch
             }
-            if (problem != null) fail(problem) else _status.value = TalosStatus.Listening(wordLabel(this@TalosService))
+            if (problem != null) fail(problem) else {
+                essais = 0
+                _status.value = TalosStatus.Listening(wordLabel(this@TalosService))
+            }
             refreshNotification()
         }
     }
@@ -173,6 +236,9 @@ class TalosService : Service(), MicArbiter.Holder {
         engine.stop()
         _status.value = TalosStatus.Problem(problem)
         refreshNotification()
+        // Un micro perdu revient souvent tout seul : abandonner laissait Talos sourd jusqu'au prochain lancement.
+        relancer((3_000L shl essais.coerceAtMost(4)))
+        essais++
     }
 
     private fun onWake(confiance: Float) {
@@ -188,7 +254,7 @@ class TalosService : Service(), MicArbiter.Holder {
         _status.value = TalosStatus.Awake(wordLabel(this))
         if (prefs.wakeChime) chime()
         buzz()
-        AssistantSession.listen(this, fromWakeWord = true)
+        AssistantSession.listen(this, fromWakeWord = true, parEcouteurs = MicroEcouteurs.tenu)
         // Appli ouverte : elle montre déjà la carte. Sinon, on l'affiche par-dessus l'appli en cours.
         if (!MainActivity.visible) AssistActivity.montrer(this)
     }
@@ -281,6 +347,8 @@ class TalosService : Service(), MicArbiter.Holder {
     }
 
     private fun stopEverything() {
+        relance?.cancel()
+        MicroEcouteurs.rendre(this)
         garde.arreter()
         MicArbiter.unregister(this)
         engine.stop()
@@ -296,6 +364,8 @@ class TalosService : Service(), MicArbiter.Holder {
     }
 
     override fun onDestroy() {
+        getSystemService(AudioManager::class.java).unregisterAudioDeviceCallback(appareils)
+        MicroEcouteurs.rendre(this)
         Guetteur.debrancher(HOTE)
         garde.arreter()
         MicArbiter.unregister(this)
@@ -308,6 +378,10 @@ class TalosService : Service(), MicArbiter.Holder {
     companion object {
         private const val TAG = "NICO_WAKE"
         private const val HOTE = "ecoute"
+        private val SANS_FIL = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET
+        )
         /** Nouveau canal : l'importance d'un canal ne se change plus une fois créé. */
         private const val CHANNEL_LISTENING = "talos_ecoute_discret"
         private const val OLD_CHANNEL_LISTENING = "talos_ecoute"

@@ -5,7 +5,9 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
@@ -64,7 +66,7 @@ class WakeEngine(private val context: Context) {
      * Renvoie le problème rencontré, ou `null` si tout tourne.
      */
     @Synchronized
-    fun start(onWake: (Float) -> Unit, onRefus: (Float) -> Unit = {}, onError: (WakeProblem) -> Unit): WakeProblem? {
+    fun start(onWake: (Float) -> Unit, onRefus: (Float) -> Unit = {}, ecouteurs: Boolean = false, onMuet: () -> Unit = {}, onError: (WakeProblem) -> Unit): WakeProblem? {
         stop()
         val prefs = Prefs(context)
         val word = WakeWord.from(prefs.wakeWord)
@@ -76,7 +78,7 @@ class WakeEngine(private val context: Context) {
         }
 
         val record = try {
-            openMic()
+            openMic(ecouteurs)
         } catch (error: SecurityException) {
             null
         }
@@ -90,7 +92,8 @@ class WakeEngine(private val context: Context) {
         val worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ShortArray(WakePipeline.CHUNK)
-            val decision = decision(context, word, prefs)
+            val decision = decision(context, word, prefs, avecVoix = !ecouteurs)
+            var muets = 0
             try {
                 record.startRecording()
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -108,6 +111,12 @@ class WakeEngine(private val context: Context) {
                         filled += n
                     }
                     if (!running) break
+                    // Que des zéros : le micro est ouvert mais Android ne nous donne plus rien.
+                    muets = if (chunk.all { it.toInt() == 0 }) muets + 1 else 0
+                    if (muets == MUET) {
+                        Log.w(TAG, "Le micro ne donne plus aucun son")
+                        onMuet()
+                    }
                     val score = pipeline.push(chunk)
                     if (decision.trame(score, pipeline::fenetre)) {
                         val c = affichee(decision.confiance, word)
@@ -145,7 +154,7 @@ class WakeEngine(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission") // Vérifiée par l'appelant ; une SecurityException est gérée.
-    private fun openMic(): AudioRecord? {
+    private fun openMic(ecouteurs: Boolean): AudioRecord? {
         val min = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
         val record = AudioRecord(
@@ -159,6 +168,9 @@ class WakeEngine(private val context: Context) {
             record.release()
             return null
         }
+        if (ecouteurs) context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET }
+            ?.let { record.preferredDevice = it }
         return record
     }
 
@@ -166,9 +178,13 @@ class WakeEngine(private val context: Context) {
         private const val TAG = "NICO_WAKE"
         const val SAMPLE_RATE = 16_000
 
+        /** Quinze secondes sans le moindre souffle : même une pièce vide en a un. */
+        private const val MUET = 15 * SAMPLE_RATE / WakePipeline.CHUNK
+
         /** La règle de réveil avec les réglages du moment : mot, confiance, voix apprise. */
-        fun decision(context: Context, word: WakeWord, prefs: Prefs): DecisionReveil {
-            val signature = if (prefs.wakeMyVoice) VoixApprise.charger(context, word) else null
+        fun decision(context: Context, word: WakeWord, prefs: Prefs, avecVoix: Boolean = true): DecisionReveil {
+            // La voix a été apprise avec le micro du téléphone : aux écouteurs, elle sonne autrement.
+            val signature = if (prefs.wakeMyVoice && avecVoix) VoixApprise.charger(context, word) else null
             return DecisionReveil(seuil(prefs.wakeConfiance, word), signature)
         }
 

@@ -184,6 +184,40 @@ fun TalosSetupScreen(
             IosSectionGap()
         }
 
+        item(key = "ecouteurs") {
+            var ecouteurs by remember { mutableStateOf(prefs.wakeEcouteurs) }
+            val parDefaut = remember(resume) { DefaultAssistant.isHeld(context) }
+            IosSection(
+                header = "Avec des écouteurs",
+                footer = "Sans ça, Talos écoute avec le micro du téléphone : dans une poche, il ne t'entend pas. " +
+                    "Le geste n'use pas la batterie : règle-le sur « Assistant vocal » dans l'appli de tes écouteurs.",
+                separatorInset = 60.dp
+            ) {
+                row {
+                    IosRow(
+                        title = "L'appeler d'un geste",
+                        subtitle = if (parDefaut) "Prêt, il reste à régler le geste" else "Choisis d'abord Talos comme assistant du téléphone",
+                        icon = { IosIconTile(Symbols.TouchAppFilled, if (parDefaut) colors.green else colors.orange) },
+                        accessory = if (parDefaut) IosAccessory.Check else IosAccessory.Chevron,
+                        onClick = if (parDefaut) null else ({ DefaultAssistant.openSettings(context) })
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Dire son nom aux écouteurs",
+                        subtitle = "Quand rien ne se joue. Vide leur batterie plus vite.",
+                        icon = { IosIconTile(Symbols.HeadphonesFilled, colors.blue) },
+                        accessory = IosAccessory.Switch(ecouteurs) {
+                            ecouteurs = it
+                            prefs.wakeEcouteurs = it
+                            TalosService.restart(context)
+                        }
+                    )
+                }
+            }
+            IosSectionGap()
+        }
+
         item(key = "confiance") {
             var confiance by remember { mutableStateOf(prefs.wakeConfiance) }
             val journal = remember(resume) { JournalReveils.lire(prefs) }
