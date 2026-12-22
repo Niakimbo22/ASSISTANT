@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.provider.Settings
+import com.nico.assistant.a11y.Interrupteurs
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionCategory
 import com.nico.assistant.action.ActionResult
@@ -40,7 +42,7 @@ internal object ToggleParam {
         }
 }
 
-/** Base des actions système : commande Shizuku, repli quand il manque. */
+/** Base des actions système : Shizuku s'il est là, sinon Talos touche l'interrupteur, sinon l'écran s'ouvre. */
 abstract class SystemToggleAction : Action {
 
     override val backend = Backend.SHIZUKU
@@ -54,6 +56,12 @@ abstract class SystemToggleAction : Action {
     /** L'état courant, pour la valeur « bascule ». */
     protected open fun current(context: Context): Boolean? = null
 
+    /** L'interrupteur que Talos peut toucher lui-même, s'il a le pilotage de l'écran. */
+    protected open val interrupteur: Interrupteurs.Cible? = null
+
+    // Le temps d'ouvrir l'écran, de toucher et de vérifier.
+    override fun timeoutMs(params: Map<String, String>): Long = 16_000L
+
     /** Ce qu'on fait sans Shizuku : en général, ouvrir le bon écran de réglages. */
     protected abstract suspend fun fallback(ctx: ExecutionContext, enabled: Boolean): ActionResult
 
@@ -63,6 +71,10 @@ abstract class SystemToggleAction : Action {
         if (ctx.shizuku.isReady()) {
             val result = ctx.shizuku.exec(command(enabled))
             if (result.isSuccess) return ActionResult.Success(describe(enabled))
+        }
+        val cible = interrupteur
+        if (cible != null && Interrupteurs.basculer(ctx.context, cible, enabled) { runCatching { current(ctx.context) }.getOrNull() }) {
+            return ActionResult.Success(describe(enabled))
         }
         return fallback(ctx, enabled)
     }
@@ -74,7 +86,8 @@ abstract class SystemToggleAction : Action {
 class ToggleWifiAction : SystemToggleAction() {
     override val type = ActionType.TOGGLE_WIFI
     override val label = "Wifi"
-    override val description = "Shizuku, sinon ouvre le panneau Wifi"
+    override val description = "Talos touche l'interrupteur, ou t'ouvre l'écran"
+    override val interrupteur = Interrupteurs.Cible.WIFI
 
     override fun command(enabled: Boolean) = if (enabled) "svc wifi enable" else "svc wifi disable"
 
@@ -82,13 +95,15 @@ class ToggleWifiAction : SystemToggleAction() {
         (context.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled
 
     override suspend fun fallback(ctx: ExecutionContext, enabled: Boolean): ActionResult =
-        ctx.launch(Intent(Settings.ACTION_WIFI_SETTINGS), "Panneau Wifi ouvert")
+        // Le petit panneau, par-dessus l'appli en cours : un seul toucher.
+        ctx.launch(Intent(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS), "Panneau Wifi ouvert")
 }
 
 class ToggleBluetoothAction : SystemToggleAction() {
     override val type = ActionType.TOGGLE_BLUETOOTH
     override val label = "Bluetooth"
-    override val description = "Shizuku, sinon ouvre les réglages Bluetooth"
+    override val description = "Talos touche l'interrupteur, ou t'ouvre l'écran"
+    override val interrupteur = Interrupteurs.Cible.BLUETOOTH
 
     override fun command(enabled: Boolean) =
         if (enabled) "svc bluetooth enable" else "svc bluetooth disable"
@@ -103,6 +118,7 @@ class ToggleBluetoothAction : SystemToggleAction() {
 class ToggleAirplaneAction : SystemToggleAction() {
     override val type = ActionType.TOGGLE_AIRPLANE
     override val label = "Mode avion"
+    override val interrupteur = Interrupteurs.Cible.AVION
 
     override fun command(enabled: Boolean) =
         "cmd connectivity airplane-mode ${if (enabled) "enable" else "disable"}"
@@ -122,7 +138,7 @@ class ToggleAirplaneAction : SystemToggleAction() {
 class ToggleDndAction : SystemToggleAction() {
     override val type = ActionType.TOGGLE_DND
     override val label = "Ne pas déranger"
-    override val description = "Shizuku, sinon accès à la politique de notifications"
+    override val description = "Demande l'accès à « Ne pas déranger »"
 
     override fun command(enabled: Boolean) =
         if (enabled) "cmd notification set_dnd priority" else "cmd notification set_dnd off"
@@ -178,7 +194,7 @@ class SetBrightnessAction : Action {
     override val label = "Luminosité"
     override val category = ActionCategory.SYSTEME
     override val hasFallback = true
-    override val description = "Shizuku, sinon autorisation « Modifier les réglages »"
+    override val description = "Demande l'autorisation « Modifier les réglages »"
 
     override val paramsSchema = listOf(
         ParamSpec(

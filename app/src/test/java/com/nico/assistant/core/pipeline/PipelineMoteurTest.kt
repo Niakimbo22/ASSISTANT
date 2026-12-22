@@ -216,7 +216,7 @@ class PipelineMoteurTest {
         dit.clear()
         resultat = { ActionResult.Success("Panneau Wifi ouvert") }
         pipeline().handle("coupe le wifi")
-        assertEquals("Panneau Wifi ouvert : à toi de le changer.", dit.single())
+        assertEquals("Je t'ai ouvert l'écran, touche l'interrupteur.", dit.single())
     }
 
     // --- Messages de Ping ---------------------------------------------------------

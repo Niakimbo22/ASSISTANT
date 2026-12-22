@@ -67,10 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
+    Nouveaute("📶", "Wi-Fi, Bluetooth, mode avion", "Je m'en occupe, sans Shizuku"),
+    Nouveaute("🪄", "Réglages en un bouton", "« Tout autoriser », et c'est guidé"),
     Nouveaute("👋", "Parle-moi de toi", "Réglages, Intelligence"),
     Nouveaute("🧩", "J'apprends les prénoms rares", "Corrige-moi une fois, c'est retenu"),
-    Nouveaute("👂", "Active l'écoute précise", "Pour que je comprenne mieux"),
-    Nouveaute("🎯", "Je me réveille moins pour rien", "Confiance réglable")
+    Nouveaute("👂", "Active l'écoute précise", "Pour que je comprenne mieux")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

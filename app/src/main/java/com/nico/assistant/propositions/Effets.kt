@@ -11,6 +11,7 @@ import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import com.nico.assistant.a11y.Interrupteurs
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
@@ -161,6 +162,8 @@ class Effets(context: Context) {
 
     private suspend fun economiseur(oui: Boolean): Boolean {
         if (shizuku.isReady() && shizuku.exec("cmd power set-mode ${if (oui) 1 else 0}").isSuccess) return true
+        val batterie = context.getSystemService(PowerManager::class.java)
+        if (Interrupteurs.basculer(context, Interrupteurs.Cible.ECONOMISEUR, oui) { batterie.isPowerSaveMode }) return true
         return ouvrir(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
     }
 
@@ -206,7 +209,7 @@ class Effets(context: Context) {
 
     companion object {
         private const val TAG = "NICO_PROP"
-        private const val DELAI_MS = 10_000L
+        private const val DELAI_MS = 17_000L
 
         fun avion(context: Context): Boolean = Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
     }

@@ -3,6 +3,7 @@ package com.nico.assistant.ui.settings
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -26,7 +27,9 @@ enum class Permission(val title: String, val why: String) {
     OVERLAY("S'afficher par-dessus les applis", "Pour les bordures lumineuses et la carte quand tu l'appelles, et pour ouvrir des applis à la voix."),
     BATTERY("Pas de limite de batterie", "Pour qu'Android ne coupe pas l'écoute au bout d'un moment."),
     TELEPHONE("Contacts, appels et SMS", "Pour « appelle papa » et les messages dictés, sans Internet."),
-    ACCESSIBILITY("Pilotage de l'écran", "Pour les captures, les gestes, toucher et écrire à ta place.");
+    SILENCE("Couper le son", "Pour le silencieux et « Ne pas déranger »."),
+    REGLAGES("Luminosité et rotation", "Pour baisser l'écran ou bloquer la rotation."),
+    ACCESSIBILITY("Pilotage de l'écran", "Pour le Wi-Fi, le Bluetooth, le mode avion et les captures.");
 
     fun isGranted(context: Context): Boolean = when (this) {
         MICRO -> granted(context, Manifest.permission.RECORD_AUDIO)
@@ -36,6 +39,8 @@ enum class Permission(val title: String, val why: String) {
         BATTERY -> context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
         TELEPHONE -> runtimePermissions.all { granted(context, it) }
+        SILENCE -> context.getSystemService(android.app.NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
+        REGLAGES -> Settings.System.canWrite(context)
         ACCESSIBILITY -> MusicAccessibilityService.isEnabled(context)
     }
 
@@ -61,16 +66,31 @@ enum class Permission(val title: String, val why: String) {
             }
             OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
             BATTERY -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)
-            ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            SILENCE ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Intent("android.settings.NOTIFICATION_POLICY_ACCESS_DETAIL_SETTINGS", pkg)
+                else Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            REGLAGES -> Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, pkg)
+            // Talos surligné dans la liste, quand le téléphone le permet.
+            ACCESSIBILITY -> ComponentName(context, MusicAccessibilityService::class.java).flattenToString().let { service ->
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(CLE_SURLIGNER, service)
+                    .putExtra(":settings:show_fragment_args", android.os.Bundle().apply { putString(CLE_SURLIGNER, service) })
+            }
         }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             context.startActivity(intent)
-        } catch (error: ActivityNotFoundException) {
-            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (error: Exception) {
+            // Écran direct absent ou fermé aux applis sur ce téléphone : la liste, sinon la fiche de l'appli.
+            val repli = if (this == SILENCE) Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+            runCatching { context.startActivity(repli.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
     }
 
     companion object {
+        private const val CLE_SURLIGNER = ":settings:fragment_args_key"
+
+        /** L'essentiel, demandé l'un après l'autre. Le pilotage de l'écran reste à part : il est facultatif. */
+        val essentielles = listOf(MICRO, NOTIFICATIONS, TELEPHONE, OVERLAY, BATTERY, SILENCE, REGLAGES)
+
         /** Ce qu'il faut pour que l'écoute permanente marche bien, dans l'ordre où le demander. */
         val forTalos = listOf(MICRO, NOTIFICATIONS, OVERLAY, BATTERY)
 

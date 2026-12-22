@@ -60,6 +60,7 @@ import com.nico.assistant.ui.ncos.SectionNcos
 import com.nico.assistant.ui.propositions.SectionPropositions
 import com.nico.assistant.ui.settings.ApprendreVoixScreen
 import com.nico.assistant.ui.settings.Permission
+import com.nico.assistant.ui.settings.SectionAutorisations
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosBarButton
@@ -74,7 +75,7 @@ import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
 /** Les étapes de l'accueil. Gemini et l'IA locale n'apparaissent que si le cerveau choisi en a besoin. */
-private enum class Etape { BIENVENUE, TOI, VOIX, CERVEAU, GEMINI, LOCAL, CONNAISSANCE, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
+private enum class Etape { BIENVENUE, AUTORISATIONS, TOI, VOIX, CERVEAU, GEMINI, LOCAL, CONNAISSANCE, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
 
 /**
  * Accueil de l'IA de Talos, façon Clock : un écran par sujet, un seul bouton pour avancer,
@@ -202,6 +203,10 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                 ) {
                     when (courante) {
                         Etape.BIENVENUE -> Bienvenue(telechargerVoix = !rejoue || reglages.voix != ReglagesIa.VOIX_SYSTEME)
+                        Etape.AUTORISATIONS -> {
+                            Entete(Symbols.ShieldFilled, Ios.colors.blue, "Deux minutes de réglages", "Touche « Tout autoriser » et laisse-toi guider.")
+                            SectionAutorisations(onRequestPermission)
+                        }
                         Etape.TOI -> {
                             Entete(Symbols.RecordVoiceOverFilled, Ios.colors.pink, "Faisons connaissance", "Je m'adresse à toi comment ?")
                             SectionToi(reglages)

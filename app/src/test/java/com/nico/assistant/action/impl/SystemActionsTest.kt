@@ -96,7 +96,7 @@ class SystemActionsTest {
 
         assertTrue(describe(result), result is ActionResult.Success)
         assertTrue(shizuku.commands.isEmpty())
-        assertEquals(Settings.ACTION_WIFI_SETTINGS, lastActivity().action)
+        assertEquals(Settings.Panel.ACTION_WIFI, lastActivity().action)
     }
 
     @Test
@@ -114,7 +114,7 @@ class SystemActionsTest {
 
         assertEquals(listOf("svc wifi disable"), shizuku.commands)
         assertTrue(describe(result), result is ActionResult.Success)
-        assertEquals(Settings.ACTION_WIFI_SETTINGS, lastActivity().action)
+        assertEquals(Settings.Panel.ACTION_WIFI, lastActivity().action)
     }
 
     @Test

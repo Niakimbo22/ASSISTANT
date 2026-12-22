@@ -126,3 +126,12 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 - **10 voix** (M1 à M5, F1 à F5) ; M5 est la voix par défaut, choisie par Nico. La voix d'Android sert de secours tant que la voix naturelle n'est pas prête, ou en cas d'erreur.
 - **Lecture** : le texte est découpé en phrases. La première se joue pendant que les suivantes se calculent (8 étapes, 44,1 kHz). Le modèle se charge dès que l'écoute commence, et il est libéré après 10 minutes sans parler.
 - L'accueil ne parle plus avec la voix robotique : Talos ne se présente que si sa voix naturelle est déjà là.
+
+## Sans Shizuku
+
+Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« ma mère »).
+
+- **Wi-Fi, Bluetooth, mode avion, économiseur** (`a11y/Interrupteurs`) : Android interdit à une appli de les changer. Avec le « Pilotage de l'écran » (facultatif), Talos ouvre l'écran, touche l'interrupteur, vérifie le vrai état et revient. Sinon, il ouvre l'écran et l'utilisateur touche.
+- **Tout autoriser** (`ui/settings/SectionAutorisations`) : les écrans d'Android s'enchaînent, dans l'accueil et dans les réglages.
+- Shizuku reste possible, rangé dans « Pour les curieux ».
+- Limites : rien ne change téléphone verrouillé, et une appli installée hors du Play Store peut devoir passer par « Autoriser les paramètres restreints ».
