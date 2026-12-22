@@ -136,7 +136,11 @@ object ClientNcos {
         retenir(context, app, true)
         val ok = reponse.getBoolean("ok")
         if (ok) ecran(reponse)?.let { if (!ouvrir(context, it)) return RetourNcos.Reponse(false, "Android m'empêche d'ouvrir ${app.titre} d'ici.") }
-        if (ok) reponse.getString("carte")?.let(DonneesMeteo::deBrume)?.let { Cartes.montrer(Carte.Meteo(it)) }
+        if (ok && app == AppNcos.BRUME) {
+            val meteo = reponse.getString("carte")?.let(DonneesMeteo::deBrume)
+                ?: DonneesMeteo.dePhrase(reponse.getString("texte").orEmpty(), java.time.LocalTime.now().hour)
+            meteo?.let { Cartes.montrer(Carte.Meteo(it)) }
+        }
         return RetourNcos.Reponse(ok, reponse.getString("texte").orEmpty())
     }
 

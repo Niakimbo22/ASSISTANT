@@ -1,5 +1,6 @@
 package com.nico.assistant.ia.savoir
 
+import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.ia.gemini.TransportHttp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,7 +26,9 @@ data class DonneesMeteo(
     val heures: List<HeureMeteo>,
     val jours: List<JourMeteo>,
     /** Le jour demandé dans [jours], 0 pour aujourd'hui. */
-    val choisi: Int = 0
+    val choisi: Int = 0,
+    /** Toucher la carte en grand peut ouvrir Brume. */
+    val deBrume: Boolean = false
 ) {
     /** Pour le cerveau : tout ce qu'il faut pour répondre à la question posée. */
     fun enTexte(): String = "Météo à $lieu. Maintenant : $temperature degrés, ressenti $ressenti, ${Ciel.deCode(code).libelle(jour).lowercase()}. " +
@@ -41,9 +44,28 @@ data class DonneesMeteo(
                 o.texte("lieu"), o.n("temp"), o.n("ressenti"), o.n("code"), o.texte("jour") == "true",
                 o.liste("heures").map { HeureMeteo(it.texte("h"), it.n("t"), it.n("code"), it.texte("jour") == "true", it.n("pluie")) },
                 o.liste("jours").map { JourMeteo(it.texte("j"), it.n("code"), it.n("min"), it.n("max"), it.n("pluie")) },
-                o.texte("choisi").toIntOrNull() ?: 0
+                o.texte("choisi").toIntOrNull() ?: 0, deBrume = true
             )
         }.getOrNull()
+
+        /** Brume pas encore à jour : sa phrase suffit à dessiner le ciel et la température. */
+        fun dePhrase(phrase: String, heure: Int): DonneesMeteo? {
+            val p = TextNormalizer.normalize(phrase)
+            val fait = Regex("il fait (moins )?(\\d+) degres").find(p)
+            val entre = Regex("de (moins )?(\\d+) a (moins )?(\\d+) degres").find(p)
+            fun n(moins: String, v: String) = if (moins.isEmpty()) v.toInt() else -v.toInt()
+            val t = fait?.let { n(it.groupValues[1], it.groupValues[2]) } ?: entre?.let { n(it.groupValues[3], it.groupValues[4]) } ?: return null
+            val ressenti = Regex("ressenti (moins )?(\\d+)").find(p)?.let { n(it.groupValues[1], it.groupValues[2]) } ?: t
+            // Le premier temps cité est celui qui vient.
+            val code = MOTS.mapNotNull { (mot, code) -> p.indexOf(mot).takeIf { it >= 0 }?.let { it to code } }.minByOrNull { it.first }?.second ?: 2
+            val lieu = Regex(" à ([A-ZÀ-Ý][\\p{L}' -]+?)[,.]").find(phrase)?.groupValues?.get(1) ?: "Ta position"
+            return DonneesMeteo(lieu, t, ressenti, code, fait == null || heure in 8..18, emptyList(), emptyList(), deBrume = true)
+        }
+
+        private val MOTS = listOf(
+            "orage" to 95, "neige" to 73, "averse" to 80, "forte pluie" to 65, "bruine" to 51, "pluie" to 61, "brouillard" to 45,
+            "couvert" to 3, "nuage" to 2, "eclaircie" to 1, "soleil" to 0, "ensoleille" to 0, "degage" to 0
+        )
 
         /** Réponse d'Open-Meteo, avec les paramètres de [MeteoWeb]. */
         internal fun dOpenMeteo(corps: String, lieu: String): DonneesMeteo? = runCatching {

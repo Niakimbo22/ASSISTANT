@@ -132,6 +132,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« ma mère »).
 
 - **Wi-Fi, Bluetooth, mode avion, économiseur** (`a11y/Interrupteurs`) : Android interdit à une appli de les changer. Avec le « Pilotage de l'écran » (facultatif), Talos ouvre l'écran, touche l'interrupteur, vérifie le vrai état et revient. Sinon, il ouvre l'écran et l'utilisateur touche.
+- **Bluetooth** : la fenêtre d'Android « Autoriser », que Talos accepte s'il a le pilotage ; sinon Préférences de connexion › Bluetooth, car Nothing n'a pas d'interrupteur sur le premier écran.
 - **Tout autoriser** (`ui/settings/SectionAutorisations`) : les écrans d'Android s'enchaînent, dans l'accueil et dans les réglages.
 - Shizuku reste possible, rangé dans « Pour les curieux ».
 - Limites : rien ne change téléphone verrouillé, et une appli installée hors du Play Store peut devoir passer par « Autoriser les paramètres restreints ».

@@ -2,6 +2,7 @@ package com.nico.assistant.ui.reponse
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,12 +38,16 @@ private val Bleu = Color(0xFF8CCBFF)
 
 /** La météo comme dans Brume : le ciel du moment en fond, du verre léger, les mêmes icônes. */
 @Composable
-internal fun CarteMeteo(m: DonneesMeteo) {
+internal fun CarteMeteo(m: DonneesMeteo, entiere: Boolean = false, surTouche: (() -> Unit)? = null) {
     val choisi = m.jours.getOrNull(m.choisi)?.takeIf { m.choisi > 0 }
     val ciel = Ciel.deCode(choisi?.code ?: m.code)
     val estJour = choisi != null || m.jour
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Brush.verticalGradient(couleursCiel(ciel, estJour))).padding(14.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            // En plein écran, le ciel est déjà derrière.
+            .then(if (entiere) Modifier else Modifier.background(Brush.verticalGradient(couleursCiel(ciel, estJour))))
+            .then(if (surTouche != null) Modifier.clickable(onClick = surTouche) else Modifier)
+            .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -50,13 +55,13 @@ internal fun CarteMeteo(m: DonneesMeteo) {
                 Text(if (choisi != null) "${m.lieu} · ${choisi.nom}" else m.lieu, style = IosType.headline, color = Color.White, maxLines = 1)
                 Text("${choisi?.max ?: m.temperature}°", style = IosType.title3.copy(fontSize = 58.sp, lineHeight = 62.sp, fontWeight = FontWeight.Thin), color = Color.White)
                 Text(
-                    ciel.libelle(estJour) + if (choisi != null) " · min ${choisi.min}°" else " · ressenti ${m.ressenti}°",
+                    ciel.libelle(estJour) + if (choisi != null) " · min ${choisi.min}°" else if (m.ressenti != m.temperature || m.heures.isNotEmpty()) " · ressenti ${m.ressenti}°" else "",
                     style = IosType.subheadline, color = Color.White
                 )
             }
             IconeMeteo(ciel, estJour, Modifier.size(92.dp))
         }
-        if (choisi == null && m.heures.isNotEmpty()) Verre {
+        if ((choisi == null || entiere) && m.heures.isNotEmpty()) Verre {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 m.heures.forEach { h ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -72,9 +77,9 @@ internal fun CarteMeteo(m: DonneesMeteo) {
             val min = m.jours.minOf { it.min }
             val max = m.jours.maxOf { it.max }
             // Autour du jour demandé, sans prendre tout l'écran.
-            val debut = (m.choisi - 1).coerceIn(0, (m.jours.size - 5).coerceAtLeast(0))
+            val debut = if (entiere) 0 else (m.choisi - 1).coerceIn(0, (m.jours.size - 5).coerceAtLeast(0))
             Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                m.jours.drop(debut).take(5).forEachIndexed { i, j -> Ligne(j, min, max, fort = debut + i == m.choisi) }
+                m.jours.drop(debut).take(if (entiere) 10 else 5).forEachIndexed { i, j -> Ligne(j, min, max, fort = debut + i == m.choisi) }
             }
         }
     }
@@ -102,6 +107,12 @@ private fun Ligne(j: JourMeteo, min: Int, max: Int, fort: Boolean) {
         }
         Text("${j.max}°", style = IosType.subheadline.copy(fontWeight = FontWeight.SemiBold), color = Color.White, modifier = Modifier.width(32.dp), maxLines = 1)
     }
+}
+
+/** Le ciel de la carte, pour remplir l'écran. */
+internal fun cielDe(m: DonneesMeteo): Brush {
+    val choisi = m.jours.getOrNull(m.choisi)?.takeIf { m.choisi > 0 }
+    return Brush.verticalGradient(couleursCiel(Ciel.deCode(choisi?.code ?: m.code), choisi != null || m.jour))
 }
 
 private fun teinte(t: Int): Color = when {

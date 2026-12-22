@@ -56,7 +56,9 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.action.ActionType
 import com.nico.assistant.core.matching.MatchResult
+import com.nico.assistant.ui.reponse.PleinEcran
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.ia.LigneAction
 import com.nico.assistant.ui.theme.ActionIconTile
@@ -140,7 +142,7 @@ fun BoxScope.ListeningIsland(
                 .fillMaxWidth()
                 .shadow(24.dp, shape)
                 .clip(shape)
-                .background(if (colors.isDark) Color(0xF2241A33) else Color(0xF7FFFFFF))
+                .background(if (colors.isDark) Color(0xFF241A33) else Color.White)
                 // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
                 // Pendant une réponse, il coupe la parole à Talos.
                 .clickable(interactionSource = null, indication = null, onClick = onInterrompre)
@@ -244,6 +246,8 @@ fun BoxScope.ListeningIsland(
             }
         }
     }
+
+    PleinEcran()
 }
 
 @Composable
@@ -297,9 +301,11 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
         TexteRiche(answer.riche.ifBlank { answer.reply })
         CartesDuBas(cartes)
     }
-    if (answer.steps.isNotEmpty()) {
+    // Ce qu'une carte montre déjà ne se répète pas en dessous.
+    val etapes = answer.steps.filterNot { it.ok && it.type in montrees(cartes) }
+    if (etapes.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
-        answer.steps.take(5).forEach { StepRow(it) }
+        etapes.take(5).forEach { StepRow(it) }
     }
     Spacer(Modifier.height(10.dp))
     Text(
@@ -312,6 +318,15 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
         color = colors.tertiaryLabel
     )
 }
+
+private fun montrees(cartes: List<Carte>): Set<ActionType> = cartes.flatMap {
+    when (it) {
+        is Carte.Meteo -> listOf(ActionType.NCOS_METEO)
+        is Carte.Horloge -> listOf(ActionType.SET_TIMER, ActionType.SET_ALARM)
+        is Carte.Bulle -> listOf(ActionType.SEND_SMS)
+        else -> emptyList()
+    }
+}.toSet()
 
 @Composable
 private fun StepRow(step: LigneAction) {

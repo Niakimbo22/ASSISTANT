@@ -432,6 +432,7 @@ internal fun iconOf(permission: Permission) = when (permission) {
     Permission.OVERLAY -> Symbols.AppsFilled
     Permission.BATTERY -> Symbols.BoltFilled
     Permission.TELEPHONE -> Symbols.CallFilled
+    Permission.BLUETOOTH -> Symbols.Bluetooth
     Permission.SILENCE -> Symbols.NotificationsActiveFilled
     Permission.REGLAGES -> Symbols.WbSunnyFilled
     Permission.ACCESSIBILITY -> Symbols.TouchAppFilled

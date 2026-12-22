@@ -1,14 +1,19 @@
 package com.nico.assistant.action.impl
 
 import android.app.NotificationManager
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.nico.assistant.a11y.Interrupteurs
+import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionCategory
 import com.nico.assistant.action.ActionResult
@@ -60,7 +65,10 @@ abstract class SystemToggleAction : Action {
     protected open val interrupteur: Interrupteurs.Cible? = null
 
     // Le temps d'ouvrir l'écran, de toucher et de vérifier.
-    override fun timeoutMs(params: Map<String, String>): Long = 16_000L
+    override fun timeoutMs(params: Map<String, String>): Long = 26_000L
+
+    /** Un moyen plus direct que l'écran des réglages, quand Android en a un. */
+    protected open suspend fun directement(context: Context, enabled: Boolean): Boolean = false
 
     /** Ce qu'on fait sans Shizuku : en général, ouvrir le bon écran de réglages. */
     protected abstract suspend fun fallback(ctx: ExecutionContext, enabled: Boolean): ActionResult
@@ -72,6 +80,8 @@ abstract class SystemToggleAction : Action {
             val result = ctx.shizuku.exec(command(enabled))
             if (result.isSuccess) return ActionResult.Success(describe(enabled))
         }
+        if (runCatching { current(ctx.context) }.getOrNull() == enabled) return ActionResult.Success("$label déjà ${if (enabled) "activé" else "désactivé"}")
+        if (directement(ctx.context, enabled)) return ActionResult.Success(describe(enabled))
         val cible = interrupteur
         if (cible != null && Interrupteurs.basculer(ctx.context, cible, enabled) { runCatching { current(ctx.context) }.getOrNull() }) {
             return ActionResult.Success(describe(enabled))
@@ -112,7 +122,23 @@ class ToggleBluetoothAction : SystemToggleAction() {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
 
     override suspend fun fallback(ctx: ExecutionContext, enabled: Boolean): ActionResult =
-        ctx.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Réglages Bluetooth ouverts")
+        if (demander(ctx.context, enabled)) ActionResult.Success("Fenêtre Bluetooth ouverte")
+        else ctx.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Réglages Bluetooth ouverts")
+
+    /** Avec le pilotage de l'écran, Talos accepte lui-même la fenêtre d'Android. */
+    override suspend fun directement(context: Context, enabled: Boolean): Boolean =
+        MusicAccessibilityService.isRunning() && demander(context, enabled) &&
+            Interrupteurs.accepter({ runCatching { current(context) }.getOrNull() }, enabled)
+
+    /** La petite fenêtre d'Android « Autoriser à activer (ou désactiver) le Bluetooth ? » : un seul toucher. */
+    private fun demander(context: Context, enabled: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        // Désactiver : même fenêtre, depuis Android 13. Son nom n'est pas dans le kit public.
+        val demande = if (enabled) BluetoothAdapter.ACTION_REQUEST_ENABLE else "android.bluetooth.adapter.action.REQUEST_DISABLE"
+        return runCatching { context.startActivity(Intent(demande).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
 }
 
 class ToggleAirplaneAction : SystemToggleAction() {

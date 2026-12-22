@@ -330,6 +330,8 @@ class AssistantPipeline(
         message == "Composeur pré-rempli" -> "Le numéro est prêt, appuie pour appeler."
         message == "SMS pré-rempli" -> "Le message est prêt, appuie sur envoyer."
         message.startsWith("Autorise ") -> "$message, puis redemande-moi."
+        message.startsWith("Fenêtre ") -> "Touche Autoriser, et c'est fait."
+        " déjà " in message && message.endsWith("activé") -> "$message."
         message.startsWith("Panneau ") || message.startsWith("Réglages ") -> "Je t'ai ouvert l'écran, touche l'interrupteur."
         else -> null
     }

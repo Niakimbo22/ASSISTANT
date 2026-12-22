@@ -108,4 +108,15 @@ class SavoirTest {
         assertEquals(listOf("Le " to false, "Blue" to false), MiseEnForme.morceaux("Le **Blue"))
         assertEquals("Oui, ça marche.\nun", TalosIa.nettoyer("**Oui**, ça *marche*.\n- un"))
     }
+
+    @Test
+    fun `une Brume pas a jour a quand meme sa carte`() {
+        val m = DonneesMeteo.dePhrase("Il fait 6 degrés. Pluie jusqu'à 14 h, puis ciel couvert.", 11)!!
+        assertEquals(listOf(6, 6, 61), listOf(m.temperature, m.ressenti, m.code))
+        assertTrue(m.jour)
+        val lyon = DonneesMeteo.dePhrase("Demain à Lyon, de moins 2 à 5 degrés. Neige le matin.", 22)!!
+        assertEquals("Lyon", lyon.lieu)
+        assertEquals(listOf(5, 73), listOf(lyon.temperature, lyon.code))
+        assertNull(DonneesMeteo.dePhrase("Pas de pluie dans les deux heures.", 11))
+    }
 }

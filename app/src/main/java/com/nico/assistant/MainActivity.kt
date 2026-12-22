@@ -239,7 +239,7 @@ private fun AppRoot(
 
     // Premier lancement (ou accueil rejoué) : ce qu'il faut pour écouter et agir, demandé d'emblée.
     fun demanderLeNecessaire() {
-        val missing = listOf(Permission.MICRO, Permission.NOTIFICATIONS, Permission.TELEPHONE)
+        val missing = listOf(Permission.MICRO, Permission.NOTIFICATIONS, Permission.TELEPHONE, Permission.BLUETOOTH)
             .filterNot { it.isGranted(context) }
             .flatMap { it.runtimePermissions }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
