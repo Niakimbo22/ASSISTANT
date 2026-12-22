@@ -1,4 +1,4 @@
-# NicoAssistant 🎙️
+# Talos 🎙️
 
 Assistant vocal personnel pour Android, en **Kotlin / Jetpack Compose**, pensé
 pour **remplacer Google Assistant** sur trois tâches :
@@ -14,7 +14,7 @@ règles (aucune API, aucun serveur).
 
 L'appli est prévue pour être déclenchée par le **double-appui sur le bouton
 Marche/Arrêt** (geste configuré par vous dans les réglages système, pointant
-vers NicoAssistant).
+vers Talos).
 
 ---
 
@@ -80,7 +80,7 @@ Acceptez les trois.
 Comme l'APK RVX est **sideloadé** et peut avoir **n'importe quel nom de
 paquet**, rien n'est codé en dur : vous devez le sélectionner **une fois**.
 
-1. Ouvrir NicoAssistant → icône ⚙️ **Réglages** (en haut à droite).
+1. Ouvrir Talos → icône ⚙️ **Réglages** (en haut à droite).
 2. Section **« Application de musique cible »** : la liste montre **toutes** les
    applis installées, avec leur **libellé** ET leur **nom de paquet réel**.
 3. Toucher votre appli RVX Music : elle est mémorisée (une ✓ apparaît).
@@ -91,11 +91,11 @@ paquet**, rien n'est codé en dur : vous devez le sélectionner **une fois**.
 ### 3. Activer le service d'accessibilité (repli robuste)
 
 Pour que la musique se lance **même si l'appli n'accepte aucun intent de
-recherche**, NicoAssistant peut **piloter automatiquement l'interface** de
+recherche**, Talos peut **piloter automatiquement l'interface** de
 l'appli musique (stratégie B) via un service d'accessibilité.
 
-1. Réglages de NicoAssistant → **« Ouvrir les réglages d'accessibilité »**.
-2. Trouver **« NicoAssistant Music »** dans la liste et l'activer.
+1. Réglages de Talos → **« Ouvrir les réglages d'accessibilité »**.
+2. Trouver **« Talos Music »** dans la liste et l'activer.
 3. Confirmer la demande système.
 
 > Sans ce service, seule la **stratégie A** (intents de recherche) est utilisée ;
@@ -109,11 +109,11 @@ C'est un réglage **système**, indépendant de l'appli :
   **Appuyer deux fois sur la touche Marche/Arrêt** (le libellé varie selon la
   marque : « Ouvrir rapidement l'application », « Raccourci du bouton
   Marche/Arrêt », etc.).
-- Choisir **NicoAssistant** comme application à ouvrir.
+- Choisir **Talos** comme application à ouvrir.
 
 > Selon le constructeur (Samsung, Xiaomi, Pixel…), l'emplacement exact du
 > réglage change, mais le principe reste le même : associer le double-appui
-> power à NicoAssistant.
+> power à Talos.
 
 ### 5. (Optionnel) Écoute automatique
 
@@ -159,7 +159,7 @@ intent de recherche : `MEDIA_PLAY_FROM_SEARCH`, `ACTION_SEARCH`
 YouTube Music. On force le **paquet cible** (jamais codé en dur).
 
 **Stratégie B — repli robuste (service d'accessibilité).** Si le service est
-activé, NicoAssistant automatise l'UI de l'appli :
+activé, Talos automatise l'UI de l'appli :
 
 1. lance l'appli (par son paquet mémorisé) ;
 2. trouve et touche l'icône de **recherche** (heuristique sur le texte /
@@ -208,7 +208,7 @@ app/src/main/java/com/nico/assistant/
 - `QUERY_ALL_PACKAGES` — indispensable (Android 11+) pour **voir et lancer**
   l'appli RVX sideloadée.
 - Service d'accessibilité déclaré avec sa config
-  (`res/xml/accessibility_service_config.xml`) et le libellé **« NicoAssistant
+  (`res/xml/accessibility_service_config.xml`) et le libellé **« Talos
   Music »**.
 
 ---

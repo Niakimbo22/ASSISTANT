@@ -167,7 +167,7 @@ class CopyToClipboardAction : Action {
         val clipboard = ctx.context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return ActionResult.Failure("Presse-papier indisponible")
 
-        clipboard.setPrimaryClip(ClipData.newPlainText("NicoAssistant", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Talos", text))
         return ActionResult.Success("Copié")
     }
 

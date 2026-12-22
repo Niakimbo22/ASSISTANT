@@ -76,7 +76,7 @@ internal fun ListeAutorisations(accordees: Set<Permission>, onTout: () -> Unit, 
 
     IosSection(
         header = "Autorisations",
-        footer = if (manque == 0) "Tout est bon." else "Les écrans d'Android s'ouvrent l'un après l'autre. Active Talos (ou NicoAssistant) à chaque fois, puis reviens en arrière.",
+        footer = if (manque == 0) "Tout est bon." else "Les écrans d'Android s'ouvrent l'un après l'autre. Active Talos à chaque fois, puis reviens en arrière.",
         separatorInset = 60.dp
     ) {
         if (manque > 0) row {

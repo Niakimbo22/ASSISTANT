@@ -170,7 +170,7 @@ private fun affichagePour(etat: EtatMiseAJour, contexte: Context): Affichage? = 
     )
     is EtatMiseAJour.AutorisationRequise -> Affichage(
         titre = "Une autorisation manque",
-        detail = "Active « Autoriser depuis cette source » pour NicoAssistant. L'installation reprend dès ton retour.",
+        detail = "Active « Autoriser depuis cette source » pour Talos. L'installation reprend dès ton retour.",
         action = "Autoriser",
         surAction = { ouvrirReglageInstallation(contexte) }
     )

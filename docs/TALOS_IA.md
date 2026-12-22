@@ -163,3 +163,7 @@ But de Nico : remplacer Gemini, pas seulement lancer des applis.
 - **Geste « Assistant vocal »** des écouteurs : ouvre `AssistActivity`, qui prend leur micro (`core/voix/MicroEcouteurs`) le temps d'écouter, puis le rend pour répondre en bonne qualité. Talos doit être l'assistant par défaut.
 - **Dire son nom aux écouteurs** (`Prefs.wakeEcouteurs`, éteint par défaut) : leur micro en continu quand rien ne se joue. C'est le mode appel : batterie et qualité du son en pâtissent.
 - **Micro perdu** : branchement, erreur ou quinze secondes de zéros → le micro est rouvert, avec des essais de plus en plus espacés.
+
+## Identité
+
+Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `com.nico.talos` (avant : `com.nico.assistant`, choix de Nico, réinstallation assumée). Le `namespace` du code, la clé de signature, le nom de l'APK et la release `latest-debug` ne changent pas : ils servent aux mises à jour et au lien de partage. Côté NC.OS, `ContratTalos.PAQUET_TALOS` doit suivre.

@@ -8,7 +8,7 @@
         android:shortcutLongLabel="@string/shortcut_listen_long">
         <intent
             android:action="com.nico.assistant.action.LISTEN"
-            android:targetPackage="com.nico.assistant"
+            android:targetPackage="com.nico.talos"
             android:targetClass="com.nico.assistant.MainActivity" />
     </shortcut>
 </shortcuts>

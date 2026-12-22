@@ -114,7 +114,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
-            android:taskAffinity="com.nico.assistant.assist"
+            android:taskAffinity="${applicationId}.assist"
             android:theme="@style/Theme.NicoAssistant.Assist">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
