@@ -73,6 +73,14 @@ object QuiParle {
         Unit
     }
 
+    /** À quel point [audio] (déjà réduit à la parole) ressemble à la voix apprise, ou `null` si on ne peut pas le dire. */
+    suspend fun ressemblance(context: Context, audio: ShortArray): Float? = withContext(Dispatchers.Default) {
+        runCatching {
+            val moi = lire(context) ?: return@runCatching null
+            empreinte(context, audio)?.let { ressemblance(it, moi) }
+        }.onFailure { Log.w(TAG, "Comparaison impossible", it) }.getOrNull()
+    }
+
     /** @return `null` si la reconnaissance est coupée ou en panne : Talos fait alors comme avant */
     suspend fun identifier(context: Context, audio: ShortArray): Locuteur? = withContext(Dispatchers.Default) {
         if (!estActif(context)) return@withContext null

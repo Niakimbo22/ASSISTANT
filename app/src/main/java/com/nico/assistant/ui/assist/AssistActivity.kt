@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
@@ -41,12 +42,15 @@ import com.nico.assistant.ui.voice.ListeningIsland
  */
 class AssistActivity : ComponentActivity() {
 
+    private var ouverture = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        ouverture = SystemClock.elapsedRealtime()
         AssistantSession.init(this)
         afficherSurVerrouillage(intent)
         if (savedInstanceState == null) ecouterSiBesoin(intent)
@@ -74,7 +78,6 @@ class AssistActivity : ComponentActivity() {
                     ListeningIsland(
                         state = state,
                         onStop = ::close,
-                        // Le retour au repos referme la vue ; la phrase en cours, elle, se termine.
                         onFini = AssistantSession::ranger,
                         onInterrompre = AssistantSession::interrompre,
                         onRetry = { AssistantSession.listen(this@AssistActivity) },
@@ -120,9 +123,21 @@ class AssistActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Une action a ouvert une autre appli : la carte n'a plus de raison d'exister, la
-        // session finit son travail seule.
-        if (!isChangingConfigurations) finish()
+        visible = false
+        if (isChangingConfigurations) return
+        // En s'allumant sur l'écran verrouillé, Android arrête parfois la vue un court instant.
+        val attente = (ouverture + ALLUMAGE_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        window.decorView.postDelayed({
+            if (!visible && !isFinishing) {
+                AssistantSession.quitter()
+                finish()
+            }
+        }, attente)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
     }
 
     private fun close() {
@@ -139,6 +154,12 @@ class AssistActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_DEJA_EN_ECOUTE = "deja_en_ecoute"
         private const val TAG = "NICO_WAKE"
+        private const val ALLUMAGE_MS = 1_500L
+
+        /** La carte est à l'écran. */
+        @Volatile
+        var visible = false
+            private set
 
         /**
          * Montre la carte et le liseré par-dessus l'appli en cours, pour une écoute déjà lancée

@@ -11,7 +11,9 @@ import android.util.Log
 import com.nico.assistant.core.wake.WakeEngine
 import com.nico.assistant.core.wake.WakePipeline
 import com.nico.assistant.core.wake.WakeWord
+import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.ia.ModeInterruption
+import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
 import kotlinx.coroutines.Dispatchers
@@ -66,25 +68,105 @@ class EcouteInterruption(private val context: Context) {
         }
     }
 
-    private fun guetterVoix(micro: AudioRecord, tts: TtsManager, actif: () -> Boolean): Boolean =
+    /**
+     * Quelqu'un parle par-dessus Talos : il baisse le son (on l'entend réagir, et l'écho gêne
+     * moins), écoute encore un peu, et ne se tait que s'il est assez sûr que c'est l'utilisateur.
+     * Sinon il reprend sa phrase à son volume.
+     */
+    private suspend fun guetterVoix(micro: AudioRecord, tts: TtsManager, actif: () -> Boolean): Boolean =
         DetecteurVoix(context).use { voix ->
+            val reglages = ReglagesIa(context)
+            val taux = reglages.confianceCoupure
+            val connue = QuiParle.existe(context) && Prefs(context).knowMe
+            if (connue) QuiParle.prechauffer(context)
             val detecteur = DetecteurInterruption()
             val brut = ShortArray(DetecteurInterruption.TRAME)
             val derniers = ArrayDeque<ShortArray>()
-            while (actif()) {
-                if (!lire(micro, brut, actif)) return false
-                derniers.addLast(brut.copyOf())
-                if (derniers.size > DEBUT) derniers.removeFirst()
-                val trame = FloatArray(brut.size) { brut[it] / 32768f }
-                val volume = sqrt(trame.fold(0f) { s, x -> s + x * x } / trame.size)
-                if (detecteur.trame(volume, tts.volumeJoue(), voix.probabilite(trame))) {
-                    Log.i(TAG, "Coupé à la voix")
-                    debut = ShortArray(derniers.size * brut.size) { derniers[it / brut.size][it % brut.size] }
-                    return true
+            var essai: Essai? = null
+            var refus = 0
+            try {
+                while (actif()) {
+                    if (!lire(micro, brut, actif)) return false
+                    val trame = FloatArray(brut.size) { brut[it] / 32768f }
+                    val volume = sqrt(trame.fold(0f) { s, x -> s + x * x } / trame.size)
+                    val p = voix.probabilite(trame)
+                    val parle = detecteur.trame(volume, tts.volumeJoue(), p)
+                    val e = essai
+                    if (e == null) {
+                        derniers.addLast(brut.copyOf())
+                        if (derniers.size > DEBUT) derniers.removeFirst()
+                        if (!parle) continue
+                        essai = Essai(derniers.toMutableList())
+                        derniers.clear()
+                        // Au milieu d'une foule, il ne fait pas le yoyo : il vérifie sans rien changer.
+                        if (refus < 2) tts.baisser(true)
+                        continue
+                    }
+                    e.ajouter(brut.copyOf(), p >= 0.5f && detecteur.exces >= 3f, detecteur.exces)
+                    val fini = e.fini
+                    if (!fini && !e.palier()) continue
+                    val confiance = (if (connue) QuiParle.ressemblance(context, e.parole())?.let { ConfianceCoupure.parLaVoix(it, e.secondes) } else null)
+                        ?: ConfianceCoupure.parLeVolume(e.exces())
+                    Log.i(TAG, "Coupure : ${(confiance * 100).toInt()} % sur ${"%.1f".format(e.secondes)} s (il faut ${(taux * 100).toInt()} %)")
+                    if (confiance >= taux) {
+                        JournalCoupures.noter(reglages, confiance, coupe = true)
+                        debut = e.tout()
+                        return true
+                    }
+                    e.meilleure = maxOf(e.meilleure, confiance)
+                    if (fini) {
+                        JournalCoupures.noter(reglages, e.meilleure, coupe = false)
+                        refus++
+                        essai = null
+                        detecteur.oublier()
+                        tts.baisser(false)
+                    }
                 }
+                false
+            } finally {
+                tts.baisser(false)
             }
-            false
         }
+
+    /** Ce qui est dit par-dessus Talos, le temps de savoir par qui. */
+    private class Essai(private val trames: MutableList<ShortArray>) {
+        private val avant = (trames.size - DetecteurInterruption.FENETRE).coerceAtLeast(0)
+        private var parlees = DetecteurInterruption.NECESSAIRES
+        private var silence = 0
+        private var paliers = 0
+        private val depassements = mutableListOf<Float>()
+        var meilleure = 0f
+
+        val secondes get() = parlees * DetecteurInterruption.TRAME / 16_000f
+        val fini get() = silence >= SILENCE || trames.size - avant >= MAX_TRAMES
+
+        fun ajouter(trame: ShortArray, parle: Boolean, exces: Float) {
+            trames += trame
+            if (parle) {
+                parlees++
+                silence = 0
+                depassements += exces
+            } else silence++
+        }
+
+        /** Vrai à chaque fois qu'il y a assez de parole en plus pour juger de nouveau. */
+        fun palier(): Boolean = (paliers < PALIERS.size && parlees >= PALIERS[paliers]).also { if (it) paliers++ }
+
+        fun exces(): Float = depassements.sorted().let { if (it.isEmpty()) 0f else it[it.size / 2] }
+        fun parole() = coller(trames.drop(avant))
+        fun tout() = coller(trames)
+
+        private fun coller(l: List<ShortArray>) = ShortArray(l.size * DetecteurInterruption.TRAME) {
+            l[it / DetecteurInterruption.TRAME][it % DetecteurInterruption.TRAME]
+        }
+
+        private companion object {
+            /** 0,6 s, 0,8 s, 1,1 s et 1,6 s de parole. */
+            val PALIERS = intArrayOf(19, 25, 35, 50)
+            const val SILENCE = 10
+            const val MAX_TRAMES = 80
+        }
+    }
 
     private fun guetterMot(micro: AudioRecord, actif: () -> Boolean): Boolean {
         val prefs = Prefs(context)
@@ -120,7 +202,8 @@ class EcouteInterruption(private val context: Context) {
         // VOICE_COMMUNICATION : la source que les téléphones branchent sur leur annulation d'écho.
         val micro = AudioRecord(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION, FREQUENCE,
-            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FREQUENCE / 4)
+            AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, FREQUENCE * 2)
+            // Une seconde de marge : reconnaître une voix prend un instant, rien ne doit se perdre.
         )
         if (micro.state != AudioRecord.STATE_INITIALIZED) {
             micro.release()

@@ -14,8 +14,10 @@ import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.MainActivity
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
+import com.nico.assistant.ui.assist.AssistActivity
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,10 @@ object AssistantSession {
     /** Environ quatre secondes de parole. */
     private const val REPONSE_COURTE = 60
 
+    /** Une appli met un instant à s'ouvrir après l'action de Talos. */
+    private const val APRES_ACTION_MS = 4_000L
+    private const val FIN_DE_PHRASE_MS = 6_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private lateinit var appContext: Context
@@ -83,6 +89,7 @@ object AssistantSession {
             appContext = context.applicationContext
             MoteurPartage.verifierApresPlantage(Prefs(appContext))
             Vocabulaire.rafraichir(appContext)
+            scope.launch { pipeline.state.collect { if (it is AssistantState.Running) derniereAction = System.currentTimeMillis() } }
         }
     }
 
@@ -185,17 +192,51 @@ object AssistantSession {
         if (pipeline.state.value is AssistantState.Answered) toucher?.complete(Unit)
     }
 
+    /** Dernier instant où Talos agissait sur le téléphone : l'écran a pu changer à cause de lui. */
+    @Volatile
+    private var derniereAction = 0L
+
+    /**
+     * L'utilisateur a quitté la carte ou l'appli : Talos se tait et arrête d'écouter. Sauf si c'est
+     * lui qui vient d'ouvrir une appli : il finit alors sa courte confirmation, pas plus.
+     */
+    fun quitter() {
+        if (!::appContext.isInitialized) return
+        if (!agissait(pipeline.state.value, System.currentTimeMillis() - derniereAction)) return cancel()
+        val enCours = job
+        scope.launch {
+            delay(FIN_DE_PHRASE_MS)
+            if (job === enCours && !MainActivity.visible && !AssistActivity.visible) {
+                TtsManager.shared(appContext).stop()
+                if (pipeline.state.value is AssistantState.Answered) cancel()
+            }
+        }
+    }
+
+    internal fun agissait(etat: AssistantState, depuisMs: Long): Boolean = when (etat) {
+        is AssistantState.Running, is AssistantState.Done -> true
+        is AssistantState.Answered -> !etat.coupableALaVoix || depuisMs < APRES_ACTION_MS
+        else -> depuisMs < APRES_ACTION_MS
+    }
+
     /** Une réponse sans suite reste le temps d'être lue, puis la carte se referme. */
     private suspend fun rangerReponse() {
         val reponse = pipeline.state.value as? AssistantState.Answered ?: return
         val lecture = if (Prefs(appContext).speakReplies) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
+        // La carte ne disparaît jamais pendant qu'il parle encore.
+        TtsManager.shared(appContext).awaitSilence(timeoutMs = 120_000)
         delay(lecture)
         pipeline.ranger(reponse)
     }
 
-    /** Referme la carte sans couper la phrase en cours (résultat d'un raccourci). */
+    /** Referme la carte une fois la phrase en cours terminée (résultat d'un raccourci). */
     fun ranger() {
-        if (::appContext.isInitialized) pipeline.ranger(pipeline.state.value)
+        if (!::appContext.isInitialized) return
+        val vu = pipeline.state.value
+        scope.launch {
+            TtsManager.shared(appContext).awaitSilence(timeoutMs = 60_000)
+            pipeline.ranger(vu)
+        }
     }
 
     fun choose(result: MatchResult, heard: String) {

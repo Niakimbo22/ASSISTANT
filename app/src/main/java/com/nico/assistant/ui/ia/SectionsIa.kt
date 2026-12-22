@@ -1,5 +1,9 @@
 package com.nico.assistant.ui.ia
 
+import kotlin.math.roundToInt
+import com.nico.assistant.core.voix.QuiParle
+import com.nico.assistant.core.interruption.JournalCoupures
+import com.nico.assistant.core.interruption.ConfianceCoupure
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -363,6 +367,55 @@ fun SectionRythme(reglages: ReglagesIa) {
                     onSelect = { interruption = it; reglages.interruption = it }
                 )
                 Text(interruption.detail, style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+    if (interruption == ModeInterruption.VOIX) {
+        IosSectionGap()
+        SectionCoupure(reglages)
+    }
+}
+
+/** À quel point il doit être sûr que c'est toi, et ses dernières mesures à la même échelle. */
+@Composable
+fun SectionCoupure(reglages: ReglagesIa) {
+    val colors = Ios.colors
+    val context = LocalContext.current
+    val connue = remember { QuiParle.existe(context) && Prefs(context).knowMe }
+    var taux by remember { mutableStateOf(reglages.confianceCoupure) }
+    val journal = remember { JournalCoupures.lire(reglages) }
+    fun choisir(v: Float) {
+        taux = v.coerceIn(ConfianceCoupure.MIN, ConfianceCoupure.MAX)
+        reglages.confianceCoupure = taux
+    }
+    IosSection(
+        header = "Sûr que c'est toi qui le coupes",
+        footer = if (connue) "Il compare avec ta voix : les gens autour ne le coupent pas. S'il ne s'arrête pas quand tu parles, baisse un peu."
+        else "Apprends-lui ta voix (Réglages, Talos) : pour l'instant, il se fie seulement à qui parle le plus fort."
+    ) {
+        row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                    Text("Reconnaissance", style = IosType.body, color = colors.label, modifier = Modifier.weight(1f))
+                    Text("${(taux * 100).roundToInt()} %", style = IosType.body, color = colors.accent)
+                }
+                IosSlider(value = taux, onValueChange = { taux = it }, range = ConfianceCoupure.MIN..ConfianceCoupure.MAX, onValueChangeFinished = { choisir(taux) })
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    Text("Facile à couper", style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
+                    Text("Seulement moi", style = IosType.footnote, color = colors.secondaryLabel)
+                }
+            }
+        }
+        val heure = SimpleDateFormat("EEE HH:mm", Locale.FRANCE)
+        journal.forEach { l ->
+            row {
+                IosRow(
+                    title = if (l.coupe) "Coupé" else "Pas toi, il a continué",
+                    titleColor = if (l.coupe) colors.label else colors.secondaryLabel,
+                    subtitle = heure.format(Date(l.quand)) + if (l.coupe) " · touche si ce n'était pas toi" else " · touche si c'était toi",
+                    trailing = { Text("${(l.confiance * 100).roundToInt()} %", style = IosType.body, color = colors.secondaryLabel) },
+                    onClick = { choisir(if (l.coupe) maxOf(taux, l.confiance + 0.02f) else minOf(taux, l.confiance - 0.02f)) }
+                )
             }
         }
     }

@@ -103,6 +103,9 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         if (ready) tts.stop()
     }
 
+    /** Baisse la voix le temps de savoir qui parle. La synthèse d'Android ne sait pas le faire en cours de phrase. */
+    fun baisser(oui: Boolean) = VoixNaturelle.baisser(oui)
+
     /** Vitesse et hauteur réglées pour Talos (Réglages › Intelligence › Voix). */
     fun applyVoice() {
         val reglages = ReglagesIa(appContext)
