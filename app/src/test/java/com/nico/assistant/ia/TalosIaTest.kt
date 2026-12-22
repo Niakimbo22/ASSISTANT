@@ -201,14 +201,6 @@ class TalosIaTest {
     }
 
     @Test
-    fun `un outil inconnu est execute avec son nom comme libelle`() = runTest {
-        val inconnu = AppelOutil("action_fantome")
-        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(inconnu), txt("Ok.")))))
-        val r = TalosIa(env).traiter("fantôme")
-        assertEquals("action_fantome", r.actions.single().libelle)
-    }
-
-    @Test
     fun `une exception de l execution devient un echec rendu au cerveau`() = runTest {
         val cerveau = FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("Raté.")))
         val env = FauxEnv(listOf(cerveau), resultat = { throw IllegalStateException("boum") })
@@ -446,5 +438,50 @@ class TalosIaTest {
         assertEquals("Titre", TalosIa.nettoyer("## Titre"))
         assertEquals("code", TalosIa.nettoyer("`code`"))
         assertEquals("a b", TalosIa.nettoyer("a    b"))
+    }
+
+    private val secret = "Papa : le code est 1234."
+    private val lire = AppelOutil("action_ncos_messages", mapOf("command" to "lire_nouveaux"))
+    private val outilMessages = OutilIa("action_ncos_messages", "Messages.", libelle = "Messages", type = ActionType.NCOS_MESSAGES)
+    private val prive: (AppelOutil) -> ResultatOutil = { if (it == lire) ResultatOutil(it, true, "Messages lus.", aDire = secret) else ResultatOutil(it, true, "fait") }
+
+    private class Voix : Parole {
+        val dit = mutableListOf<String>()
+        override fun phrase(texte: String) { dit += texte }
+        override fun annuler() = dit.clear()
+    }
+
+    @Test
+    fun `le cerveau choisit, Talos repond, et la suite garde le fil sans le secret`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(appels(lire), txt("De rien.")))
+        val ia = TalosIa(FauxEnv(listOf(cerveau), outils = OUTILS + outilMessages, resultat = prive))
+        val voix = Voix()
+        val r = ia.traiter("y a du nouveau côté messages", parole = voix)
+        assertEquals(secret, r.texte)
+        assertEquals(listOf(secret), voix.dit)
+        assertTrue(r.dejaDit && r.surTelephone)
+        assertTrue("pas de second aller-retour", cerveau.rendus.isEmpty())
+
+        ia.traiter("merci à toi")
+        assertEquals(2, cerveau.ouvertures)
+        assertTrue(cerveau.systemeRecu!!, "Messages lus." in cerveau.systemeRecu!!)
+        assertFalse("1234" in cerveau.systemeRecu!! || cerveau.phrases.any { "1234" in it })
+    }
+
+    @Test
+    fun `messages et minuteur dans la meme phrase, tout est dit une fois`() = runTest {
+        val cerveau = FauxCerveau("Gemini", listOf(appels(lire, MINUTEUR), txt("Minuteur lancé.")))
+        val voix = Voix()
+        val r = TalosIa(FauxEnv(listOf(cerveau), outils = OUTILS + outilMessages, resultat = prive)).traiter("lis et compte", parole = voix)
+        assertEquals(listOf("Minuteur lancé.", secret), voix.dit)
+        assertEquals("Minuteur lancé. $secret", r.texte)
+        assertFalse(cerveau.rendus.single().any { "1234" in it.enDonnees().toString() })
+    }
+
+    @Test
+    fun `un outil jamais propose n est pas lance`() = runTest {
+        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(lire), txt("Non.")))), resultat = prive)
+        assertEquals("Non.", TalosIa(env).traiter("lis").texte)
+        assertTrue(env.executes.isEmpty())
     }
 }

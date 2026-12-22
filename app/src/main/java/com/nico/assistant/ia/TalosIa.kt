@@ -23,7 +23,9 @@ data class ResultatIa(
     /** Rouvrir le micro après la réponse : la conversation continue. */
     val relancer: Boolean,
     /** La réponse est déjà partie à la voix, phrase par phrase. */
-    val dejaDit: Boolean = false
+    val dejaDit: Boolean = false,
+    /** Talos a répondu lui-même : le cerveau a compris la demande, sans voir le résultat. */
+    val surTelephone: Boolean = false
 )
 
 /** Demande un « oui » avant une action sensible. Faux = refusé ou sans réponse. */
@@ -75,6 +77,9 @@ class TalosIa(
 ) {
 
     private var session: SessionCerveau? = null
+
+    /** Talos a répondu à la place du cerveau : la conversation continue, dans une session neuve. */
+    private var aRouvrir = false
     private var cerveauSession: Cerveau? = null
     private var outilsSession: List<OutilIa> = emptyList()
     private var dernierUsage = 0L
@@ -97,7 +102,7 @@ class TalosIa(
     val estPrete: Boolean get() = env.cerveaux().isNotEmpty()
 
     /** Une conversation récente est encore ouverte : la suite va directement à l'IA. */
-    val enConversation: Boolean get() = session != null && horloge() - dernierUsage < FIL_MS
+    val enConversation: Boolean get() = (session != null || aRouvrir) && horloge() - dernierUsage < FIL_MS
 
     /** Nom du cerveau qui va probablement répondre, pour l'affichage. */
     val cerveauProbable: String? get() = (cerveauSession.takeIf { enConversation } ?: env.cerveaux().firstOrNull())?.nom
@@ -133,6 +138,7 @@ class TalosIa(
     private fun fermerSession() {
         session?.close()
         session = null
+        aRouvrir = false
         cerveauSession = null
     }
 
@@ -239,9 +245,22 @@ class TalosIa(
         var reponse = s.envoyer(raconter(recents) + phrase, ::recu)
         phrases.terminer()
         var tours = 0
+        val direct = mutableListOf<String>()
+        val pourLeFil = mutableListOf<String>()
+        var fini = false
         while (reponse.appels.isNotEmpty() && tours < MAX_TOURS) {
             tours++
             val resultats = reponse.appels.map { appel -> lancer(appel, phrase, suivi, confirmateur, lignes) }
+            resultats.filter { it.aDire != null }.forEach {
+                direct += it.aDire.orEmpty()
+                pourLeFil += it.message
+            }
+            if (resultats.all { it.aDire != null }) {
+                // Tout est déjà répondu. Le cerveau attend encore ces résultats : la conversation
+                // en rouvrira un autre, à qui le fil sera rappelé.
+                fini = true
+                break
+            }
             suivi(EtapeIa.Reflechit(cerveau.nom))
             dit.clear()
             reponse = s.rendre(resultats, ::recu)
@@ -249,11 +268,21 @@ class TalosIa(
         }
         dernierUsage = horloge()
 
-        val texte = nettoyer(reponse.texte.ifBlank { conclusionParDefaut(lignes) })
+        val suite = if (fini) "" else nettoyer(reponse.texte.ifBlank { conclusionParDefaut(lignes) })
+        // Dit une fois le reste réglé, d'un bloc : la carte garde ainsi toute la réponse.
+        direct.forEach { parole.phrase(it) }
+        if (direct.isNotEmpty() && dit.isBlank() && suite.isNotEmpty()) parole.phrase(suite)
+        val texte = if (direct.isEmpty()) suite else (if (dit.isBlank()) direct + suite else listOf(suite) + direct).filter { it.isNotBlank() }.joinToString(" ")
+        val connu = if (direct.isEmpty()) texte else (pourLeFil + suite).filter { it.isNotBlank() }.joinToString(" ")
         faits.clear()
         recents.forEach { fil.addLast(it.phrase to it.resultat) }
-        fil.addLast(phrase to texte)
+        fil.addLast(phrase to connu)
         while (fil.size > MAX_FIL) fil.removeFirst()
+        if (fini) {
+            session?.close()
+            session = null
+            aRouvrir = true
+        }
         return ResultatIa(
             texte = texte,
             actions = lignes,
@@ -262,7 +291,8 @@ class TalosIa(
                 // Une appli vient de s'ouvrir ou de la musique de partir : rouvrir le micro
                 // capterait le son de l'appli, et l'utilisateur est passé à autre chose.
                 lignes.none { it.ok && it.type in QUITTENT_L_ECRAN },
-            dejaDit = dit.isNotBlank()
+            dejaDit = dit.isNotBlank() || direct.isNotEmpty(),
+            surTelephone = direct.isNotEmpty()
         )
     }
 
@@ -284,6 +314,10 @@ class TalosIa(
     ): ResultatOutil {
         var appel = demande
         val outil = outilsSession.firstOrNull { it.nom == appel.nom }
+        // Un outil ou un raccourci qu'on ne lui a pas proposé (à un invité, par exemple) ne se lance pas.
+        val inconnu = outil == null || (outil.nom == CatalogueOutils.RACCOURCI &&
+            outil.parametres.firstOrNull()?.choix.orEmpty().none { it.equals(appel.arguments["nom"]?.toString()?.trim(), ignoreCase = true) })
+        if (inconnu) return ResultatOutil(appel, false, "Cet outil n'existe pas ici.")
         val libelle = outil?.libelle ?: appel.nom
         suivi(EtapeIa.Agit(libelle, outil?.type))
 

@@ -27,7 +27,7 @@ interface Repertoire {
     /** Paquet de l'appli musique choisie. */
     fun musique(): String?
 
-    /** Applis NC.OS raccordées : leurs demandes ne sont comprises que si elles peuvent être faites. */
+    /** Applis NC.OS installées. Pas encore raccordée, l'appli est nommée et Talos dit comment faire. */
     fun ncos(): Set<AppNcos> = emptySet()
 }
 
@@ -38,7 +38,7 @@ class RepertoireAndroid(context: Context) : Repertoire {
     @Volatile private var applis: List<AppEntry> = emptyList()
     @Volatile private var luesA = 0L
 
-    override fun ncos(): Set<AppNcos> = ClientNcos.pretes(app)
+    override fun ncos(): Set<AppNcos> = ClientNcos.installees(app)
 
     override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
 

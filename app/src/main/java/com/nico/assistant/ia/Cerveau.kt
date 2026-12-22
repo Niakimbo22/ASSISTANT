@@ -46,7 +46,13 @@ data class AppelOutil(
     val id: String? = null
 )
 
-data class ResultatOutil(val appel: AppelOutil, val ok: Boolean, val message: String) {
+data class ResultatOutil(
+    val appel: AppelOutil,
+    val ok: Boolean,
+    val message: String,
+    /** Dit par Talos lui-même, sans passer par le cerveau : le contenu de messages privés. */
+    val aDire: String? = null
+) {
     /** Ce qu'on renvoie au modèle : court, et sans ambiguïté sur la réussite. */
     fun enDonnees(): Map<String, Any> =
         if (ok) mapOf("ok" to true, "resultat" to message.ifBlank { "fait" })
