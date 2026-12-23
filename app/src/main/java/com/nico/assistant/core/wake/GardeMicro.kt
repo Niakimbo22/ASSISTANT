@@ -18,7 +18,14 @@ enum class RaisonPause(val texte: String) {
  * « Talos » ne veut pas dire qu'on lui parle. On met alors l'écoute en pause, sans rien demander,
  * et elle reprend toute seule quand le micro se libère.
  */
-class GardeMicro(context: Context, private val surChangement: (RaisonPause?) -> Unit) {
+class GardeMicro(
+    context: Context,
+    /** Talos écoute une demande : le micro pris est le sien (ou celui du moteur vocal), pas celui d'une autre appli. */
+    private val enSession: () -> Boolean = { false },
+    /** Appelé toutes les deux secondes. */
+    private val surTic: () -> Unit = {},
+    private val surChangement: (RaisonPause?) -> Unit
+) {
 
     private val audio = context.getSystemService(AudioManager::class.java)
     private val fil = Handler(Looper.getMainLooper())
@@ -37,6 +44,7 @@ class GardeMicro(context: Context, private val surChangement: (RaisonPause?) -> 
     private val tic = object : Runnable {
         override fun run() {
             verifier()
+            surTic()
             fil.postDelayed(this, PERIODE_MS)
         }
     }
@@ -55,7 +63,7 @@ class GardeMicro(context: Context, private val surChangement: (RaisonPause?) -> 
         val autres = runCatching { audio.activeRecordingConfigurations }.getOrDefault(emptyList())
             .map { Enregistrement(it.clientAudioSessionId, it.clientAudioSource, it.isClientSilenced) }
         val maintenant = System.currentTimeMillis()
-        val brute = raison(audio.mode, autres, notreSession)
+        val brute = raison(audio.mode, autres, notreSession, enSession())
         // Un micro pris une fraction de seconde (une notification vocale) ne coupe rien.
         val raison = if (brute == RaisonPause.MICRO) {
             if (occupeDepuis == 0L) occupeDepuis = maintenant
@@ -86,8 +94,11 @@ class GardeMicro(context: Context, private val surChangement: (RaisonPause?) -> 
         private val EN_APPEL = setOf(AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION, 4, 5, 6)
 
         /** Logique pure : le mode audio du téléphone et les prises de son en cours. */
-        fun raison(mode: Int, enregistrements: List<Enregistrement>, notreSession: Int): RaisonPause? = when {
+        fun raison(mode: Int, enregistrements: List<Enregistrement>, notreSession: Int, enSession: Boolean = false): RaisonPause? = when {
             mode in EN_APPEL -> RaisonPause.APPEL
+            // Avant, Talos prenait le moteur vocal pour une autre appli, et lâchait le micro des
+            // écouteurs une seconde après avoir commencé à écouter.
+            enSession -> null
             enregistrements.any { it.session != notreSession && it.source in SOURCES && !it.muet } -> RaisonPause.MICRO
             else -> null
         }

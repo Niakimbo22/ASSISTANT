@@ -47,13 +47,22 @@ enum class WakeWord(val label: String, val asset: String, val hint: String) {
  */
 class WakeEngine(private val context: Context) {
 
-    @Volatile
-    private var thread: Thread? = null
+    /** Une écoute en cours. Chacune a son propre drapeau : relancer n'en réveille pas une ancienne, lente à s'arrêter. */
+    private class Boucle {
+        @Volatile
+        var active = true
+        var fil: Thread? = null
+    }
+
+    private val verrou = Any()
 
     @Volatile
-    private var running = false
+    private var boucle: Boucle? = null
 
-    val isRunning: Boolean get() = running
+    /** Change à chaque arrêt : un démarrage en cours voit qu'on n'en veut plus. */
+    private var arrets = 0
+
+    val isRunning: Boolean get() = boucle?.active == true
 
     /** Session audio du micro de l'écoute, -1 quand elle est arrêtée. */
     @Volatile
@@ -65,9 +74,9 @@ class WakeEngine(private val context: Context) {
      * fil principal). [onWake] est appelé sur le fil audio : à rebasculer soi-même.
      * Renvoie le problème rencontré, ou `null` si tout tourne.
      */
-    @Synchronized
     fun start(onWake: (Float) -> Unit, onRefus: (Float) -> Unit = {}, ecouteurs: Boolean = false, onMuet: () -> Unit = {}, onError: (WakeProblem) -> Unit): WakeProblem? {
         stop()
+        val depart = synchronized(verrou) { arrets }
         val prefs = Prefs(context)
         val word = WakeWord.from(prefs.wakeWord)
         val pipeline = try {
@@ -87,8 +96,7 @@ class WakeEngine(private val context: Context) {
             return WakeProblem.MicUnavailable
         }
 
-        running = true
-        session = record.audioSessionId
+        val b = Boucle()
         val worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ShortArray(WakePipeline.CHUNK)
@@ -100,17 +108,17 @@ class WakeEngine(private val context: Context) {
                     onError(WakeProblem.MicUnavailable)
                     return@Thread
                 }
-                while (running) {
+                while (b.active) {
                     var filled = 0
-                    while (filled < chunk.size && running) {
+                    while (filled < chunk.size && b.active) {
                         val n = record.read(chunk, filled, chunk.size - filled)
                         if (n < 0) {
-                            if (running) onError(WakeProblem.MicUnavailable)
+                            if (b.active) onError(WakeProblem.MicUnavailable)
                             return@Thread
                         }
                         filled += n
                     }
-                    if (!running) break
+                    if (!b.active) break
                     // Que des zéros : le micro est ouvert mais Android ne nous donne plus rien.
                     muets = if (chunk.all { it.toInt() == 0 }) muets + 1 else 0
                     if (muets == MUET) {
@@ -130,27 +138,44 @@ class WakeEngine(private val context: Context) {
                 }
             } catch (error: Exception) {
                 Log.w(TAG, "Erreur pendant la détection", error)
-                if (running) onError(WakeProblem.Other("La détection s'est arrêtée."))
+                if (b.active) onError(WakeProblem.Other("La détection s'est arrêtée."))
             } finally {
                 runCatching { record.stop() }
                 record.release()
-                session = -1
+                b.active = false
+                if (boucle === b) session = -1
                 pipeline.close()
             }
         }, "talos-ecoute")
-        thread = worker
+        b.fil = worker
+        val voulue = synchronized(verrou) {
+            (arrets == depart).also {
+                if (it) {
+                    boucle = b
+                    session = record.audioSessionId
+                }
+            }
+        }
+        if (!voulue) {
+            // Arrêtée pendant le chargement des modèles.
+            record.release()
+            pipeline.close()
+            return null
+        }
         worker.start()
         Log.i(TAG, "Détection active (${word.label}, confiance demandée ${prefs.wakeConfiance})")
         return null
     }
 
-    @Synchronized
+    /** N'attend jamais un démarrage en cours : appelé depuis le fil de l'interface. */
     fun stop() {
-        running = false
-        val current = thread ?: return
-        thread = null
+        val b = synchronized(verrou) {
+            arrets++
+            boucle.also { boucle = null; session = -1 }
+        } ?: return
+        b.active = false
         // Le fil sort de sa boucle au bloc suivant (80 ms au plus) et libère le micro.
-        runCatching { current.join(500) }
+        if (b.fil !== Thread.currentThread()) runCatching { b.fil?.join(500) }
     }
 
     @SuppressLint("MissingPermission") // Vérifiée par l'appelant ; une SecurityException est gérée.
@@ -285,11 +310,8 @@ class WakePipeline private constructor(
         features.forEachIndexed { i, f -> System.arraycopy(f, 0, stacked, i * EMBEDDING_SIZE, EMBEDDING_SIZE) }
     }
 
-    override fun close() {
-        runCatching { classifier.close() }
-        runCatching { embedding.close() }
-        runCatching { mel.close() }
-    }
+    /** Les modèles restent chargés (quelques Mo) : l'écoute reprend plus vite après chaque échange. */
+    override fun close() = Unit
 
     companion object {
         /** 80 ms à 16 kHz. */
@@ -302,15 +324,17 @@ class WakePipeline private constructor(
         private const val EMBEDDING_SIZE = 96
         private const val FEATURE_WINDOW = 16
 
+        private val MODELES = java.util.concurrent.ConcurrentHashMap<String, OrtSession>()
+
         fun load(context: Context, word: WakeWord): WakePipeline {
             val env = OrtEnvironment.getEnvironment()
-            fun session(asset: String): OrtSession {
+            fun session(asset: String): OrtSession = MODELES.getOrPut(asset) {
                 val bytes = context.assets.open("wake/$asset").use { it.readBytes() }
                 val options = OrtSession.SessionOptions().apply {
                     setIntraOpNumThreads(1)
                     setInterOpNumThreads(1)
                 }
-                return env.createSession(bytes, options)
+                env.createSession(bytes, options)
             }
             return WakePipeline(env, session("melspectrogram.onnx"), session("embedding_model.onnx"), session(word.asset))
         }

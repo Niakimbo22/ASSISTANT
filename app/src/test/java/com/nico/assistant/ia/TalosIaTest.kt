@@ -29,7 +29,7 @@ class TalosIaTest {
 
         private fun suivante(): Reponse {
             val s = script[minOf(i++, script.lastIndex)]
-            if (s is ErreurCerveau) throw s
+            if (s is Exception) throw s
             return s as Reponse
         }
 
@@ -76,6 +76,24 @@ class TalosIaTest {
             reparations++
             return reparation
         }
+    }
+
+    @Test
+    fun `une action faite ne se refait pas si le cerveau lache ensuite`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(Reponse("", listOf(MINUTEUR)), ErreurCerveau("réseau", ErreurCerveau.Type.RESEAU)))
+        val gemma = FauxCerveau("Gemma", listOf(Reponse("", listOf(MINUTEUR)), Reponse("Minuteur lancé.")))
+        val env = FauxEnv(listOf(gemini, gemma))
+        val r = TalosIa(env).traiter("mets un minuteur de 5 minutes")
+        assertEquals("un seul minuteur", 1, env.executes.size)
+        assertEquals("C'est fait.", r.texte)
+        assertEquals(0, gemma.ouvertures)
+    }
+
+    @Test
+    fun `une erreur imprevue passe la main au lieu de fermer l appli`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(IllegalStateException("réponse illisible")))
+        val gemma = FauxCerveau("Gemma", listOf(Reponse("Me voilà.")))
+        assertEquals("Me voilà.", TalosIa(FauxEnv(listOf(gemini, gemma))).traiter("salut").texte)
     }
 
     companion object {

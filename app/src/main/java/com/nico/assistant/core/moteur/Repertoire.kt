@@ -90,6 +90,14 @@ internal object Noms {
         setOf("soeur", "soeurette", "frangine")
     )
 
+    /** Un même titre, écrit ou dit autrement : « le docteur Morel » est enregistré « Dr Morel ». */
+    private val TITRES = mapOf(
+        "docteur" to "dr", "medecin" to "dr", "toubib" to "dr", "professeur" to "pr", "prof" to "pr", "monsieur" to "m", "mr" to "m", "madame" to "mme",
+        "tata" to "tatie", "tante" to "tatie", "tati" to "tatie", "tantine" to "tatie", "tonton" to "oncle"
+    )
+
+    private fun titre(mot: String) = TITRES[mot] ?: mot
+
     private val APPLIS = listOf(
         setOf("appareil photo", "camera", "appareil photos"),
         setOf("reglages", "parametres", "settings"),
@@ -104,7 +112,20 @@ internal object Noms {
         setOf("maps", "google maps", "plan", "plans"),
         setOf("calculatrice", "calculette", "calculator"),
         setOf("youtube music", "yt music", "you tube music"),
-        setOf("x", "twitter")
+        setOf("x", "twitter"),
+        setOf("snapchat", "snap", "snape", "snap chat"),
+        setOf("instagram", "insta", "instagramme"),
+        setOf("facebook", "fb", "face book"),
+        setOf("tiktok", "tic toc", "tik tok", "tic tac toc", "tictoc", "tiktoc"),
+        setOf("whatsapp", "whats app"),
+        setOf("discord", "discorde"),
+        setOf("leboncoin", "le bon coin", "bon coin"),
+        setOf("waze", "ouaze", "ouaz", "waise"),
+        setOf("shazam", "chazam"),
+        setOf("spotify", "spoti", "sportify"),
+        setOf("deezer", "diezer", "dizer"),
+        setOf("chatgpt", "chat gpt", "chat j ai pete"),
+        setOf("repere", "reperes", "contacts", "carnet d adresses")
     )
 
     private fun sansArticle(nom: String) = nom.replace(ARTICLES, "")
@@ -136,7 +157,7 @@ internal object Noms {
         val mots = court.split(' ')
         fun avec(egal: (String, String) -> Boolean) =
             normes.filter { (n, _) -> n.split(' ').let { du -> mots.all { m -> du.any { egal(m, it) } } } }.map { it.second }
-        return avec { a, b -> a == b }.ifEmpty { avec { a, b -> son(a) == son(b) } }
+        return avec { a, b -> a == b }.ifEmpty { avec { a, b -> titre(a) == titre(b) } }.ifEmpty { avec { a, b -> son(a) == son(b) } }
     }
 
     /** @param strict le nom doit être celui de l'appli, pas un morceau */
@@ -152,6 +173,8 @@ internal object Noms {
         val debut = normes.filter { it.first.startsWith("$court ") }
         if (debut.isNotEmpty()) return debut.minBy { it.first.length }.second
         normes.filter { " $court" in " ${it.first}" && court in it.first.split(' ') }.singleOrNull()?.let { return it.second }
+        // « calc » pour « Calculatrice », s'il n'y en a qu'une.
+        if (court.length >= 4) normes.filter { it.first.startsWith(court) }.singleOrNull()?.let { return it.second }
         return normes.filter { court.length >= 5 && FuzzyMatcher.similarity(colle(court), colle(it.first)) >= 0.85f }.singleOrNull()?.second
     }
 }

@@ -56,6 +56,16 @@ class TextNormalizerTest {
     }
 
     @Test
+    fun `deux nombres cote a cote ne s additionnent pas`() {
+        val cases = mapOf(
+            "deux trois minutes" to "2 3 minutes", "sept trente" to "7 30", "cinq dix" to "5 10", "vingt trente" to "20 30", "seize neuf" to "16 9",
+            "soixante dix sept" to "77", "quatre vingt onze" to "91", "cent dix sept" to "117", "vingt quatre" to "24", "trois quarante" to "3 40",
+            "neuf cent quatre vingt dix neuf" to "999", "cinq et dix" to "5 et 10"
+        )
+        for ((mots, chiffres) in cases) assertEquals("« $mots »", chiffres, TextNormalizer.wordsToDigits(mots))
+    }
+
+    @Test
     fun `les nombres composes passent aussi par les traits d union`() {
         assertEquals("mets un timer de 90 minutes", TextNormalizer.normalize("Mets un timer de quatre-vingt-dix minutes"))
         assertEquals("monte le volume a 75", TextNormalizer.normalize("Monte le volume à soixante-quinze"))

@@ -27,6 +27,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,11 +53,19 @@ sealed interface SpeechEvent {
         val rienEntendu: Boolean
             get() = code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
 
-        /** Quelqu'un a bien parlé : se refermer sans rien dire ferait croire à une panne. */
+        /** Le moteur vocal n'était pas prêt : recommencer suffit. */
+            val passager: Boolean
+                get() = code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || code == SpeechRecognizer.ERROR_CLIENT || code == DECONNECTE || code == TROP_DE_DEMANDES
+
+            /** Quelqu'un a bien parlé : se refermer sans rien dire ferait croire à une panne. */
         val pasCompris: Boolean get() = code == PAS_COMPRIS
 
         companion object {
             const val PAS_COMPRIS = -2
+
+            // Constantes d'Android 12, écrites en clair : l'appli marche dès Android 8.
+            private const val TROP_DE_DEMANDES = 10
+            private const val DECONNECTE = 11
         }
     }
 }
@@ -83,7 +92,27 @@ class SpeechManager(context: Context) {
      * `null` : on le laisse décider.
      * @param avant début de phrase déjà capté pendant que Talos parlait
      */
-    fun listen(preferOffline: Boolean = !Vocabulaire.enLigne(appContext), silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = callbackFlow {
+    fun listen(preferOffline: Boolean = !Vocabulaire.enLigne(appContext), silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = flow {
+        var essai = 0
+        while (true) {
+            var encore = false
+            var entendu = false
+            val debut = Chrono.maintenant()
+            ecouter(preferOffline, silenceMs, avant).collect { e ->
+                if (e is SpeechEvent.Partial) entendu = true
+                // Le moteur vocal d'Android se remet parfois mal de l'écoute précédente. Sans ça,
+                // Talos réveillé affichait une erreur au lieu d'écouter.
+                if (e is SpeechEvent.Failed && e.passager && !entendu && essai < MAX_REPRISES && Chrono.maintenant() - debut < PASSAGER_MS) encore = true
+                else emit(e)
+            }
+            if (!encore) return@flow
+            essai++
+            Log.w(TAG, "Moteur vocal pas prêt, nouvel essai ($essai)")
+            delay(REPRISE_MS * essai)
+        }
+    }
+
+    private fun ecouter(preferOffline: Boolean, silenceMs: Long?, avant: ShortArray): Flow<SpeechEvent> = callbackFlow {
         if (!isAvailable) {
             trySend(SpeechEvent.Failed(-1, "Reconnaissance vocale indisponible"))
             close()
@@ -294,16 +323,13 @@ class SpeechManager(context: Context) {
             .orEmpty()
 
     private fun errorMessage(code: Int): String = when (code) {
-        SpeechRecognizer.ERROR_AUDIO -> "Erreur audio"
-        SpeechRecognizer.ERROR_CLIENT -> "Erreur client"
-        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Permission micro manquante"
-        SpeechRecognizer.ERROR_NETWORK -> "Erreur réseau"
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Délai réseau dépassé"
+        SpeechRecognizer.ERROR_AUDIO -> "Le micro est pris par une autre appli"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Il me faut l'accès au micro"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "Internet ne répond pas"
         SpeechRecognizer.ERROR_NO_MATCH -> "Je n'ai rien compris"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Reconnaissance occupée"
-        SpeechRecognizer.ERROR_SERVER -> "Erreur serveur"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Je n'ai rien entendu"
-        else -> "Erreur de reconnaissance ($code)"
+        12, 13 -> "Le français manque à la dictée de ton téléphone. Télécharge-le dans les réglages de Google, partie Voix."
+        else -> "Le moteur vocal a eu un souci. Redis-moi ?"
     }
 
     private companion object {
@@ -316,6 +342,11 @@ class SpeechManager(context: Context) {
          */
         const val RESULTAT_MS = 1_200L
         const val ATTENTE_MS = 9_000L
+
+        /** Un moteur pas prêt le dit tout de suite ; plus tard, c'est une vraie panne. */
+        const val PASSAGER_MS = 2_500L
+        const val MAX_REPRISES = 2
+        const val REPRISE_MS = 250L
         val PANNES_RESEAU = setOf(SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER)
 
         /** Son terminé, le moteur a ce délai pour rendre un premier mot. */

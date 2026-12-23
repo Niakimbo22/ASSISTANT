@@ -196,7 +196,7 @@ class TalosIa(
         var derniere: ErreurCerveau? = null
         for (cerveau in ordre) {
             try {
-                return dialoguer(cerveau, phrase, variantes, suivi, confirmateur, parole)
+                return tenter(cerveau, phrase, variantes, suivi, confirmateur, parole)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ErreurCerveau) {
@@ -210,7 +210,7 @@ class TalosIa(
                 val repare = env.reparer(cerveau, e)
                 if (repare != null) {
                     try {
-                        return dialoguer(repare, phrase, variantes, suivi, confirmateur, parole)
+                        return tenter(repare, phrase, variantes, suivi, confirmateur, parole)
                     } catch (e2: ErreurCerveau) {
                         derniere = e2
                         parole.annuler()
@@ -221,6 +221,20 @@ class TalosIa(
             }
         }
         throw derniere ?: ErreurCerveau("Aucune IA disponible", ErreurCerveau.Type.AUTRE)
+    }
+
+    /** Une réponse illisible ou un pépin du moteur local ne doit pas fermer l'appli : un autre cerveau essaie. */
+    private suspend fun tenter(
+        cerveau: Cerveau, phrase: String, variantes: List<String>, suivi: (EtapeIa) -> Unit, confirmateur: Confirmateur, parole: Parole
+    ): ResultatIa = try {
+        dialoguer(cerveau, phrase, variantes, suivi, confirmateur, parole)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ErreurCerveau) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(TAG, "${cerveau.nom} : erreur imprévue", e)
+        throw ErreurCerveau("J'ai eu un souci en réfléchissant", ErreurCerveau.Type.PANNE, e)
     }
 
     private suspend fun dialoguer(
@@ -261,6 +275,7 @@ class TalosIa(
         val direct = mutableListOf<String>()
         val pourLeFil = mutableListOf<String>()
         var fini = false
+        var perdue = false
         while (reponse.appels.isNotEmpty() && tours < MAX_TOURS) {
             tours++
             val resultats = reponse.appels.map { appel -> lancer(appel, phrase, suivi, confirmateur, lignes) }
@@ -276,7 +291,16 @@ class TalosIa(
             }
             suivi(EtapeIa.Reflechit(cerveau.nom))
             dit.clear()
-            reponse = s.rendre(resultats, ::recu)
+            reponse = try {
+                s.rendre(resultats, ::recu)
+            } catch (e: ErreurCerveau) {
+                // L'action est faite. Passer la phrase à un autre cerveau la referait : un second
+                // minuteur, un second message. On conclut nous-mêmes, dans une session neuve.
+                if (lignes.none { it.ok }) throw e
+                Log.w(TAG, "${cerveau.nom} a lâché après l'action : ${e.message}")
+                perdue = true
+                Reponse("", emptyList())
+            }
             phrases.terminer()
         }
         dernierUsage = horloge()
@@ -292,7 +316,7 @@ class TalosIa(
         recents.forEach { fil.addLast(it.phrase to it.resultat) }
         fil.addLast(phrase to connu)
         while (fil.size > MAX_FIL) fil.removeFirst()
-        if (fini) {
+        if (fini || perdue) {
             session?.close()
             session = null
             aRouvrir = true

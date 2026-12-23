@@ -378,6 +378,106 @@ class MoteurInterneTest {
     )
 
     @Test
+    fun `une dictee ecorchee se rattrape`() = verifier(
+        "mais un minuteur de 5 minutes" to "SET_TIMER 300",
+        "mais le son à 50" to "SET_VOLUME music 50",
+        "mes le volume à fond" to "SET_VOLUME music 100",
+        "étaient la lampe" to "TOGGLE_TORCH off",
+        "a pelle papa" to "CALL_NUMBER 0611111111",
+        "montre le son" to "SET_VOLUME music +15",
+        "coup le son" to "SET_VOLUME music mute",
+        "ouvert YouTube" to "LAUNCH_APP app.youtube",
+        "réveil moi à 7h" to "SET_ALARM 07:00",
+        "euh mets un minuteur de euh 5 minutes" to "SET_TIMER 300",
+        "appelle papa vite" to "CALL_NUMBER 0611111111",
+        "tu me mets un minuteur de 5 minutes" to "SET_TIMER 300",
+        "envoie un whats app à papa coucou" to "OPEN_WHATSAPP_CHAT 0611111111 Coucou"
+    )
+
+    @Test
+    fun `une dictee ecorchee n invente rien`() = laisser(
+        "mais oui", "mais pourquoi", "mais c'est quoi ce truc", "mais du coup tu fais quoi", "mes parents sont là", "montre-moi la tour Eiffel",
+        "on était dans la voiture", "la lampe est allumée", "j'ai coupé le son hier", "tu mets combien de temps", "tu m'appelles papa",
+        "coupe le pain", "baisse la tête", "passe-moi du sel", "passe le bonjour à papa", "note bien ça", "joue au foot", "lance le ballon", "mais Géraldine elle a dit quoi"
+    )
+
+    @Test
+    fun `une autre transcription ne sert que si elle sonne pareil`() {
+        assertEquals("PLAY_MUSIC_SEARCH Werenoi", resume(comprendre("mais du Werenoi", "mets du Werenoi")))
+        assertNull(comprendre("raconte une blague", "ouvre YouTube"))
+    }
+
+    @Test
+    fun `baisser a fond, c est tout en bas`() = verifier(
+        "baisse la luminosité à fond" to "SET_BRIGHTNESS 0",
+        "baisse le son à fond" to "SET_VOLUME music 0",
+        "baisse le son au maximum" to "SET_VOLUME music 0",
+        "monte le son à fond" to "SET_VOLUME music 100"
+    )
+
+    @Test
+    fun `ordres courts et tournures de tous les jours`() = verifier(
+        "monte" to "SET_VOLUME music +15",
+        "baisse un peu" to "SET_VOLUME music -8",
+        "enlève le mode silencieux" to "SET_VOLUME ring unmute",
+        "remets la sonnerie" to "SET_VOLUME ring unmute",
+        "mets en mode ne pas déranger" to "TOGGLE_DND on",
+        "désactive la wifi" to "TOGGLE_WIFI off",
+        "zappe" to "MEDIA_CONTROL next",
+        "passe à la suivante" to "MEDIA_CONTROL next",
+        "balance du Werenoi" to "PLAY_MUSIC_SEARCH Werenoi",
+        "mets le dernier album de Ninho" to "PLAY_MUSIC_SEARCH dernier album de Ninho",
+        "ouvre maps" to "LAUNCH_APP app.google.maps",
+        "ouvre calc" to "LAUNCH_APP app.calculatrice",
+        "prends une photo" to "LAUNCH_APP app.appareil.photo",
+        "fais un screen" to "TAKE_SCREENSHOT",
+        "itinéraire Crolles" to "NAVIGATE_TO Crolles",
+        "appelle le médecin" to "CALL_NUMBER 0476000000",
+        "allume la lampe, coupe le son" to "TOGGLE_TORCH on | SET_VOLUME music mute"
+    )
+
+    @Test
+    fun `minuteurs dits autrement`() = verifier(
+        "mets 10 minutes" to "SET_TIMER 600",
+        "lance un chrono de 5 minutes" to "SET_TIMER 300",
+        "mets un minuteur pour les pâtes de 10 minutes" to "SET_TIMER 600 les pâtes",
+        "minuteur pizza 12 minutes" to "SET_TIMER 720 pizza",
+        "mets un minuteur de deux trois minutes" to "SET_TIMER 180"
+    )
+
+    @Test
+    fun `reveils repetes, heure seule et rappels a une heure`() {
+        verifier(
+            "réveille-moi à 7" to "SET_ALARM 07:00",
+            "réveille-moi à sept heures trente" to "SET_ALARM 07:30",
+            "mets un réveil à 7h tous les jours" to "SET_ALARM 07:00 1,2,3,4,5,6,7",
+            "mets un réveil à 6h45 en semaine" to "SET_ALARM 06:45 1,2,3,4,5",
+            "réveille-moi à 10 heures tous les samedis" to "SET_ALARM 10:00 6",
+            "rappelle-moi d'appeler papa à 18h" to "SET_ALARM 18:00 Appeler papa",
+            "rappelle-moi à 18h30 de sortir les poubelles" to "SET_ALARM 18:30 Sortir les poubelles",
+            "rappelle-moi de sortir les poubelles ce soir à 8 heures" to "SET_ALARM 20:00 Sortir les poubelles",
+            // Dit à 14 h 50 : 6 heures, c'est ce soir. Un réveil reste au matin.
+            "rappelle-moi à 6 heures d'appeler papa" to "SET_ALARM 18:00 Appeler papa",
+            "mets un réveil à 6 heures" to "SET_ALARM 06:00"
+        )
+        assertEquals("Réveil à 6 h 45, en semaine.", comprendre("mets un réveil à 6h45 en semaine")!!.commandes.single().reponse)
+        laisser("rappelle-moi de payer le loyer", "rappelle-moi lundi de payer le loyer", "rappelle-moi de passer à la maison")
+    }
+
+    @Test
+    fun `ouvrir une appli pour y faire quelque chose`() {
+        val c = comprendre("ouvre Spotify et mets Daft Punk")!!.commandes.single()
+        assertEquals("app.spotify" to "Daft Punk", c.actions.first().params["app"] to c.actions.first().params["query"])
+        verifier("ouvre WhatsApp et envoie un message à papa j'arrive" to "OPEN_WHATSAPP_CHAT 0611111111 J'arrive")
+    }
+
+    @Test
+    fun `le haut-parleur fait partie de l appel, meme avec Dial`() {
+        raccorder()
+        verifier("appelle papa et mets le haut-parleur" to "CALL_NUMBER 0611111111 on")
+    }
+
+    @Test
     fun `durees et heures se disent bien`() {
         assertEquals("1 heure 30", Quantites.dire(5400))
         assertEquals("10 minutes", Quantites.dire(600))

@@ -23,8 +23,12 @@ import com.nico.assistant.ia.gemini.FormatGemini
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -37,16 +41,24 @@ class CerveauLocal(private val context: Context) : Cerveau {
 
     override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau {
         val moteur = MoteurLocal.obtenir(context)
-        val conversation = withContext(Dispatchers.IO) {
-            moteur.createConversation(
-                ConversationConfig(
-                    systemInstruction = Contents.of(systeme),
-                    tools = outils.map { tool(OutilLocal(it)) },
-                    // On exécute nous-mêmes : confirmation, affichage, journal.
-                    automaticToolCalling = false
+        // Jusqu'au bout même si on ferme la carte : une conversation abandonnée en route resterait ouverte.
+        val conversation = withContext(NonCancellable + Dispatchers.IO) {
+            try {
+                moteur.createConversation(
+                    ConversationConfig(
+                        systemInstruction = Contents.of(systeme),
+                        tools = outils.map { tool(OutilLocal(it)) },
+                        // On exécute nous-mêmes : confirmation, affichage, journal.
+                        automaticToolCalling = false
+                    )
                 )
-            )
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemma ne s'ouvre pas", e)
+                throw ErreurCerveau("L'IA du téléphone a calé", ErreurCerveau.Type.AUTRE, e)
+            }
         }
+        if (!currentCoroutineContext().isActive) runCatching { conversation.close() }
+        currentCoroutineContext().ensureActive()
         return SessionLocale(conversation)
     }
 
@@ -116,13 +128,15 @@ object MoteurLocal {
             throw ErreurCerveau("L'IA du téléphone n'est pas encore téléchargée", ErreurCerveau.Type.MODELE)
         }
         val chemin = ModeleLocal.fichier(app).absolutePath
-        val charge = withContext(Dispatchers.IO) {
+        // Gardé même si on ferme la carte entre-temps : sinon ses 2 Go restaient pris, et un second
+        // moteur se chargeait la fois suivante.
+        withContext(NonCancellable + Dispatchers.IO) {
             // Le GPU est bien plus rapide ; s'il refuse (pilote absent), le processeur prend le relais.
-            charger(chemin, Backend.GPU(), app) ?: charger(chemin, Backend.CPU(), app)
+            (charger(chemin, Backend.GPU(), app) ?: charger(chemin, Backend.CPU(), app))?.also {
+                moteur = it
+                utilise()
+            }
         } ?: throw ErreurCerveau("Impossible de charger l'IA du téléphone", ErreurCerveau.Type.AUTRE)
-        moteur = charge
-        utilise()
-        charge
     }
 
     private fun charger(chemin: String, backend: Backend, app: Context): Engine? {

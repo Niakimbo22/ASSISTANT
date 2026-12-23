@@ -73,9 +73,12 @@ class ErreurCerveau(message: String, val type: Type, cause: Throwable? = null) :
 
         /** Modèle introuvable ou pas encore téléchargé. */
         MODELE,
+
+        /** Erreur imprévue (réponse illisible, moteur local qui cale) : l'autre cerveau peut essayer. */
+        PANNE,
         AUTRE
     }
 
     /** Vrai si l'autre cerveau a une chance de faire mieux. */
-    val repliPossible: Boolean get() = type == Type.RESEAU || type == Type.QUOTA || type == Type.MODELE
+    val repliPossible: Boolean get() = type == Type.RESEAU || type == Type.QUOTA || type == Type.MODELE || type == Type.PANNE
 }

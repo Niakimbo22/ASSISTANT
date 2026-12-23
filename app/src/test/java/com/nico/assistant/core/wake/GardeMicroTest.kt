@@ -25,6 +25,14 @@ class GardeMicroTest {
     }
 
     @Test
+    fun `pendant que Talos ecoute, le micro pris est le sien`() {
+        val moteurVocal = listOf(Enregistrement(12, AudioSource.VOICE_RECOGNITION, false))
+        assertEquals(null, GardeMicro.raison(AudioManager.MODE_NORMAL, moteurVocal, notreSession = 7, enSession = true))
+        // Un vrai appel passe toujours avant.
+        assertEquals(RaisonPause.APPEL, GardeMicro.raison(AudioManager.MODE_IN_CALL, moteurVocal, notreSession = 7, enSession = true))
+    }
+
+    @Test
     fun `un micro coupe par Android ou un detecteur de mot d un autre assistant ne comptent pas`() {
         assertEquals(null, raison(e = arrayOf(Enregistrement(12, AudioSource.MIC, true))))
         assertEquals(null, raison(e = arrayOf(Enregistrement(12, 1999, false))))

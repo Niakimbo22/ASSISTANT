@@ -115,9 +115,12 @@ object Personnalite {
 
     /** Les fins de conversation qui ne demandent pas de rouvrir le micro. */
     private val FINS = listOf(
-        "merci", "c'est tout", "c est tout", "c'est bon", "rien", "non merci", "laisse tomber",
-        "stop", "arrête", "à plus", "a plus", "bonne nuit", "ciao", "ok merci", "parfait"
+        "merci", "c'est tout", "c est tout", "c'est bon", "non merci", "laisse tomber",
+        "à plus", "a plus", "bonne nuit", "ciao", "ok merci"
     )
+
+    /** Seulement seuls : « j'y comprends rien » ou « arrête le minuteur » ne ferment pas la discussion. */
+    private val FINS_SEULES = setOf("rien", "non rien", "stop", "arrête", "parfait", "ok parfait")
 
     private val STOPS = setOf(
         "stop", "ok stop", "tais-toi", "tais toi", "chut", "silence", "arrête", "arrête-toi", "ça suffit",
@@ -131,6 +134,6 @@ object Personnalite {
     /** L'utilisateur clôt l'échange : Talos répond mais ne relance pas l'écoute. */
     fun estUneFin(phrase: String): Boolean {
         val p = phrase.lowercase().trim().trimEnd('.', '!', ' ')
-        return p.isBlank() || FINS.any { p == it || p.startsWith("$it ") || p.endsWith(" $it") }
+        return p.isBlank() || p in FINS_SEULES || FINS.any { p == it || p.startsWith("$it ") || p.endsWith(" $it") }
     }
 }

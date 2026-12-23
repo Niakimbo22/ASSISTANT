@@ -16,6 +16,7 @@ import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.repo.AutomationRepository
+import com.nico.assistant.core.session.Plantages
 import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.ia.Confirmateur
@@ -34,6 +35,8 @@ import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.Comprehension
 import com.nico.assistant.core.moteur.Instant
 import com.nico.assistant.core.moteur.MoteurInterne
+import com.nico.assistant.core.moteur.Oreille
+import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.moteur.Precision
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.moteur.RepertoireAndroid
@@ -181,7 +184,8 @@ class AssistantPipeline(
         }
 
         if (followUp && enAttente != null) {
-            enAttente.precision.suite(heard)?.let { return agir(it, heard, qui, enAttente.conversation) }
+            (listOf(heard) + alternatives).firstNotNullOfOrNull { runCatching { enAttente.precision.suite(it) }.getOrNull() }
+                ?.let { return agir(it, heard, qui, enAttente.conversation) }
         }
 
         val brain = ia?.takeIf { it.estPrete }
@@ -322,7 +326,9 @@ class AssistantPipeline(
             followUp = compris.question != null || enchainer, coupableALaVoix = !ecranQuitte
         )
         // Le contenu des messages reste sur le téléphone : l'IA sait seulement qu'ils ont été lus.
-        if (faits.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else faits, quiParle(qui))
+        // Elle apprend aussi ce que Talos vient de demander, sinon « vers sept heures » ne lui dit rien.
+        val su = listOfNotNull((if (prive) MESSAGES_LUS else faits).takeIf { faits.isNotEmpty() }, compris.question?.question).joinToString(" ")
+        if (su.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, su, quiParle(qui))
     }
 
     /** Ce que disent les actions quand elles n'ont pu qu'ouvrir un écran. */
@@ -398,7 +404,8 @@ class AssistantPipeline(
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: ErreurCerveau) {
+        } catch (e: Exception) {
+            if (e !is ErreurCerveau) return souci(e, heard)
             Log.w(TAG, "IA indisponible : ${e.message}")
             journalMiss(heard, 0f, "IA : ${e.message}${e.cause?.message?.takeIf { it.startsWith("code ") }?.let { " ($it)" }.orEmpty()}")
             speaker.speak(e.message ?: "Je n'arrive pas à réfléchir")
@@ -460,7 +467,9 @@ class AssistantPipeline(
             return
         }
         val engagement = Arbitrage.engagement(automation, repository::getById)
-        if (engagement != null && !confirm(heard, Arbitrage.question(automation, engagement, result.slots))) {
+        val question = engagement?.let { Arbitrage.question(automation, it, result.slots) }
+            ?: Question("Je lance « ${automation.name} » ?").takeIf { automation.confirmBeforeRun }
+        if (question != null && !confirm(heard, question)) {
             speaker.speak(ANNULE)
             _state.value = AssistantState.Answered(heard, ANNULE, emptyList(), SUR_LE_TELEPHONE, followUp = false)
             return
@@ -493,6 +502,15 @@ class AssistantPipeline(
         speaker.speak("J'ai pas compris")
         journalMiss(heard, 0f, "NoMatch")
         _state.value = AssistantState.NotUnderstood(heard)
+    }
+
+    /** Une erreur que personne n'avait prévue : on le dit et on la note, l'appli continue. */
+    suspend fun souci(e: Throwable, heard: String = "") {
+        Log.e(TAG, "Erreur imprévue", e)
+        journalMiss(heard, 0f, "Souci interne : ${Plantages.resumer(e)}")
+        speaker.taire()
+        speaker.speak(SOUCI)
+        _state.value = AssistantState.Failed(SOUCI)
     }
 
     private suspend fun fail(message: String) {
@@ -550,21 +568,30 @@ class AssistantPipeline(
 
         /** Affiché à la place du nom de l'IA quand elle n'a servi à rien. */
         const val SUR_LE_TELEPHONE = "Sur le téléphone"
-        private const val CONFIRM_TIMEOUT_MS = 30_000L
+        private const val SOUCI = "J'ai eu un souci. Redemande-moi ?"
 
-        private val YES = setOf("oui", "ouais", "yes", "vas y", "vas-y", "ok", "d'accord", "d accord", "carrément", "exactement", "confirme", "go", "c'est bon", "c'est ça", "envoie", "parfait", "bien sûr")
-        private val NO = setOf("non", "nan", "annule", "laisse tomber", "stop", "pas maintenant", "arrête", "surtout pas")
+        /** Le temps de relire un long message à voix haute, puis d'y réfléchir. */
+        private const val CONFIRM_TIMEOUT_MS = 45_000L
 
-        private val PAS_UN_REFUS = listOf("pourquoi pas", "pas de souci", "pas de problème")
+        private val HESITE = Regex("^(?:(?:euh|heu|ah|eh|bah|ben|bon|alors|hum|talos) )+")
+        private val OUI = Regex(
+            "^(?:oui|ouais|ouaip|ouai|yes|yep|vas y|ok|okay|d accord|carrement|exact|exactement|(?:je )?confirme|go|c est (?:bon|ca|ok|parti)|parfait|bien sur|" +
+                "evidemment|absolument|tout a fait|volontiers|ca marche|ca roule|nickel|affirmatif|pourquoi pas|pas de (?:souci|probleme))\\b"
+        )
+        /** Seuls : « envoie » veut dire oui, « envoie plutôt à Luca » sûrement pas. */
+        private val OUI_SEUL = Regex("(?:envoie|appelle|lance|valide|note|fais|allez)(?: (?:le|la|ca))?")
+        private val NON = Regex("\\b(?:non|nan|nope|annule|annuler|stop|arrete|laisse (?:tomber|beton)|surtout pas|jamais)\\b")
+        private val PAS_UN_REFUS = Regex("\\b(?:pourquoi pas|pas de (?:souci|probleme)|pas mal)\\b")
+        /** Il change d'avis en route : ni oui ni non, on redemande. */
+        private val RESERVE = Regex("\\b(?:mais|plutot|attends|sauf|enfin)\\b")
 
         /** Lit un oui ou un non dans ce qu'a entendu le micro ; `null` si ce n'est ni l'un ni l'autre. */
         fun readYesNo(heard: List<String>): Boolean? {
-            val phrases = heard.map { it.lowercase().trim().trimEnd('.', '!', ' ') }
-            fun matches(words: Set<String>) = phrases.any { p -> words.any { w -> p == w || p.startsWith("$w ") || p.startsWith("$w,") } }
+            val phrases = heard.map { Phrase.normer(it).replace(HESITE, "") }.filter { it.isNotEmpty() }
             return when {
                 // « n'envoie pas », « pas ça » : au moindre refus, on ne fait rien.
-                matches(NO) || phrases.any { " pas " in " $it " && PAS_UN_REFUS.none(it::contains) } -> false
-                matches(YES) -> true
+                phrases.any { NON.containsMatchIn(it) || Regex("\\bpas\\b").containsMatchIn(it.replace(PAS_UN_REFUS, "")) } -> false
+                phrases.any { (OUI.containsMatchIn(it) && !RESERVE.containsMatchIn(it)) || OUI_SEUL.matches(it) } -> true
                 else -> null
             }
         }
@@ -581,6 +608,9 @@ class AssistantPipeline(
                 val rest = trimmed.substring(match.range.last + 1).trim()
                 if (rest.isNotEmpty()) return rest
             }
+            // « Thalos, allume la lampe » : la dictée l'écrit rarement comme il faut.
+            Regex("^(?:(?:dis|hey|ok|eh)\\s+)?(\\p{L}+)[\\s,.!?:;-]+(?=\\S)", RegexOption.IGNORE_CASE).find(trimmed)
+                ?.takeIf { Oreille.estTalos(it.groupValues[1]) }?.let { return trimmed.substring(it.range.last + 1).trim() }
             return trimmed
         }
 

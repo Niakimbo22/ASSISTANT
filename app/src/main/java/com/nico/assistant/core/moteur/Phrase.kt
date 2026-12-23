@@ -32,6 +32,9 @@ class Phrase private constructor(private val original: String, val norme: String
 
     val vide: Boolean get() = norme.isEmpty()
 
+    /** Où l'original marque une pause : « allume la lampe, coupe le son ». Positions dans [norme]. */
+    fun virgules(): List<Int> = norme.indices.filter { norme[it] == ' ' && original[index[it]] in ",;.!?" }
+
     companion object {
         fun de(texte: String): Phrase {
             val norme = StringBuilder()
@@ -72,12 +75,15 @@ internal object Politesse {
     private val DEBUTS = listOf(
         "(?:ok|okay|hey|eh|euh|bon|ben|alors|donc|du coup|et|puis|ensuite|apres|maintenant|allez|vas y|oui|ouais|d accord|super|sinon|attends)",
         "(?:dis )?(?:talos|jarvis)",
-        "(?:s il (?:te|vous) plait|stp|svp)",
+        "(?:s il (?:te|vous) plait|s te plait|ste plait|stp|svp)",
+        "(?:bah|hop|genre|dis moi juste)",
+        // « tu me mets un minuteur » : un ordre poli. Pas « tu m'appelles », qui parle de lui.
+        "tu (?:me|nous|m)(?= (?:mets|allumes|eteins|coupes|ouvres|lances|montes|baisses|actives|desactives|fais|reveilles|rappelles|passes|joues|previens|envoies) )",
         "(?:est ce que )?(?:tu (?:peux|pourrais|veux bien|sais)|vous (?:pouvez|pourriez)|(?:peux|pourrais) tu|veux tu(?: bien)?|(?:pouvez|pourriez) vous)(?: (?:me|nous)(?! rappeler (?!de |d |dans |que ))| m(?! (?:ap|rap)))?",
         "(?:je (?:veux|voudrais|souhaite|souhaiterais)|j aimerais|j ai envie d|j ai envie de|j ai besoin de|j ai besoin d|il faut|il faudrait|faudrait|faut)(?: bien)?(?: que tu(?: me| m)?)?"
     ).map { Regex("^$it(?= |$)") }
 
-    private val FINS = Regex("(?:^| )(?:s il (?:te|vous) plait|stp|svp|merci(?: (?:beaucoup|bien|d avance))?|maintenant|tout de suite|talos|jarvis|hein|la maintenant|si tu peux)$")
+    private val FINS = Regex("(?:^| )(?:s il (?:te|vous) plait|s te plait|ste plait|stp|svp|merci(?: (?:beaucoup|bien|d avance))?|maintenant|tout de suite|talos|jarvis|hein|la maintenant|si tu peux)$")
 
     fun sansDebut(phrase: Phrase): Phrase {
         var p = phrase

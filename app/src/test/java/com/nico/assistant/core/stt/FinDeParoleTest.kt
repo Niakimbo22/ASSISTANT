@@ -38,6 +38,24 @@ class FinDeParoleTest {
     }
 
     @Test
+    fun `une phrase en suspens attend plus longtemps`() {
+        niveau(0, 1_000, 7f)
+        fin.partiel("mets un minuteur de", 900)
+        niveau(1_000, 3_000, -2f)
+        assertFalse(fin.estFinie(2_600))
+        // Il n'ajoute rien : on ne le fait pas attendre indéfiniment.
+        assertTrue(fin.estFinie(2_750))
+    }
+
+    @Test
+    fun `reconnaitre une phrase en suspens`() {
+        for (t in listOf("mets un minuteur de", "appelle", "Appelle", "envoie un message à", "allume la", "Talos, appelle", "tu peux mettre", "rappelle-moi", "coupe le wifi et", "dis à maman que", "est-ce que"))
+            assertTrue(t, FinDeParole.enSuspens(t))
+        for (t in listOf("allume la lampe", "stop", "monte", "baisse", "pause", "appelle papa", "il est quelle heure là", "mets le son", "oui", "non", "minuteur 5 minutes", "décroche", "merci", "quel temps fait-il", "il y en a", "c'est qui", "tu es où", "t'es sûr"))
+            assertFalse(t, FinDeParole.enSuspens(t))
+    }
+
+    @Test
     fun `dans le bruit les mots seuls tranchent`() {
         niveau(0, 200, -2f)
         fin.partiel("quelle heure est-il", 1_000)
