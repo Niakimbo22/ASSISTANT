@@ -161,7 +161,7 @@ class ActionExecutorTest {
         val report = executor.run(automation(ActionSpec(type = ActionType.SPEAK)))
 
         assertFalse(report.success)
-        assertEquals("boum", report.errorMessage)
+        assertEquals("SPEAK a planté", report.errorMessage)
     }
 
     @Test

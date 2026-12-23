@@ -20,7 +20,9 @@ data class ExecutionContext(
     /** Profondeur d'appel courante, pour la protection anti-boucle. */
     val depth: Int = 0,
     /** Automatisations déjà traversées dans cette exécution. */
-    val visited: Set<String> = emptySet()
+    val visited: Set<String> = emptySet(),
+    /** Faux quand Android refuserait d'ouvrir un écran d'ici. Neutre par défaut, pour les tests. */
+    val peutOuvrir: () -> Boolean = { true }
 )
 
 /** Composition : une automatisation peut en appeler une autre (spec §5.3). */
