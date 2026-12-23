@@ -88,13 +88,7 @@ class EnvironnementAndroid(
             invite = invite,
             verrouille = verrouille,
             // Ni leur nom ni leur adresse ne partent chez Google : le téléphone fait la correspondance.
-            reperes = reperes.tous.value.mapNotNull {
-                when (it.sorte) {
-                    Sorte.PERSONNE -> "« ${Liens.titre(it.dit).lowercase().replace(Regex("^t(?=on |a )"), "m")} »"
-                    Sorte.LIEU -> "« ${if (it.dit == "maison") "la maison" else it.dit} »"
-                    else -> null
-                }
-            },
+            reperes = reperes.tous.value.mapNotNull { it.pourIa }.map { "« $it »" },
             appellation = if (invite) "" else reglages.appellation,
             ton = reglages.ton,
             longueur = reglages.longueur,

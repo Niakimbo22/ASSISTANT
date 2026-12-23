@@ -48,6 +48,14 @@ data class Repere(val sorte: Sorte, val dit: String, val vaut: String, val cle: 
             Sorte.CHOSE -> Choses.titre(dit)
             Sorte.PHRASE -> "« ${dit.replaceFirstChar { it.uppercase() }} »"
         }
+
+    /** Le mot que l'IA peut employer à la place du nom ou de l'adresse : « ma copine », « la maison ». */
+    val pourIa: String?
+        get() = when (sorte) {
+            Sorte.PERSONNE -> Liens.aMoi(dit)
+            Sorte.LIEU -> Lieux.aMoi(dit)
+            else -> null
+        }
 }
 
 /** Les repères de l'utilisateur, gardés sur le téléphone, visibles et effaçables dans les réglages. */

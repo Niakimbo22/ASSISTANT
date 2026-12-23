@@ -114,10 +114,20 @@ internal object Liens {
         "medecin traitant" to "médecin traitant", "kine" to "kiné", "proprietaire" to "propriétaire", "entraineur" to "entraîneur", "collegue" to "collègue"
     )
 
-    /** « ta copine », pour l'écran des réglages. */
-    fun titre(cle: String): String {
-        val feminin = cle in FEMININS
-        return "${if (feminin) "Ta" else "Ton"} ${ACCENTS[cle] ?: cle}"
+    /** « Ta copine », pour les réglages. [cle] peut porter un nom : « pote lucas ». */
+    fun titre(cle: String): String = (if (feminin(cle)) "Ta " else "Ton ") + nommer(cle)
+
+    /** « ma copine », comme il le dirait. */
+    fun aMoi(cle: String): String = (if (feminin(cle)) "ma " else "mon ") + nommer(cle)
+
+    private fun sens(cle: String) = SENS.filter { cle == it.cle || cle.startsWith("${it.cle} ") }.maxByOrNull { it.cle.length }
+
+    private fun feminin(cle: String) = sens(cle)?.cle in FEMININS
+
+    private fun nommer(cle: String): String {
+        val lien = sens(cle)?.cle ?: return cle
+        val nom = cle.removePrefix(lien).trim()
+        return (ACCENTS[lien] ?: lien) + if (nom.isEmpty()) "" else " ${nom.replaceFirstChar { it.uppercase() }}"
     }
 
     private val FEMININS = setOf(

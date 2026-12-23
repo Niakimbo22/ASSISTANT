@@ -194,6 +194,22 @@ class ApprendreTest {
         assertEquals("J'appelle Papa ?", appel.commandes.single().confirmation!!.texte)
     }
 
+    @Test
+    fun `ce qu il a appris se lit bien, et l IA emploie des mots que le telephone retrouve`() {
+        fun lire(sorte: Sorte, dit: String) = Repere(sorte, dit, "x").let { it.titre to it.pourIa }
+        assertEquals("Ta copine" to "ma copine", lire(Sorte.PERSONNE, "copine"))
+        assertEquals("Ton frère" to "mon frère", lire(Sorte.PERSONNE, "frere"))
+        assertEquals("Ta grand-mère" to "ma grand-mère", lire(Sorte.PERSONNE, "grand mere"))
+        assertEquals("Chez toi" to "la maison", lire(Sorte.LIEU, "maison"))
+        assertEquals("Ton travail" to "mon travail", lire(Sorte.LIEU, "travail"))
+        assertEquals("Chez ta copine" to "chez ma copine", lire(Sorte.LIEU, "chez copine"))
+        assertEquals("Chez ton pote Lucas" to "chez mon pote Lucas", lire(Sorte.LIEU, "chez pote lucas"))
+        assertEquals("« Playlist du matin »" to null, lire(Sorte.CHOSE, "playlist du matin"))
+        for (lieu in listOf("maison", "travail", "stage", "lycee", "ecole", "fac", "salle", "chez copine", "chez pote lucas")) {
+            assertEquals(lieu, Lieux.lire(com.nico.assistant.core.moteur.Phrase.normer(Repere(Sorte.LIEU, lieu, "x").pourIa!!))!!.cle)
+        }
+    }
+
     // --- Se corriger en parlant ---------------------------------------------------
 
     @Test

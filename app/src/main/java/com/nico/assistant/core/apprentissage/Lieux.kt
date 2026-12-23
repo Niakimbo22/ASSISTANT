@@ -11,7 +11,10 @@ data class Lieu(val cle: String, val question: String, val dit: String = "")
 /** « à la maison », « au boulot », « chez ma copine ». */
 internal object Lieux {
 
-    private class Sens(val cle: String, val motif: Regex, val dit: String)
+    private class Sens(val cle: String, val motif: Regex, val dit: String) {
+        /** « ton travail » → « mon travail » */
+        val aMoi = if (cle == "maison") "la maison" else dit.replaceFirst("t", "m")
+    }
 
     private val SENS = listOf(
         Sens("maison", Regex("(?:(?:la|ma) )?maison|chez (?:moi|nous)|(?:mon )?(?:domicile|appart|appartement)"), "chez toi"),
@@ -46,6 +49,9 @@ internal object Lieux {
 
     private val PAS_UN_LIEU = Regex("^(?:oui|non|ouais|nan|rien|annule|stop|laisse|je|tu|il|on|pourquoi|comment|quoi|ok|merci|attends|appelle|mets|ouvre|sais)\\b|\\bsais\\b")
 
+    /** « la maison », « mon travail », « chez ma copine » */
+    fun aMoi(cle: String): String = SENS.firstOrNull { it.cle == cle }?.aMoi ?: "chez ${Liens.aMoi(cle.removePrefix("chez "))}"
+
     fun titre(cle: String): String = SENS.firstOrNull { it.cle == cle }?.dit?.replaceFirstChar { it.uppercase() }
-        ?: cle.removePrefix("chez ").let { qui -> "Chez ${runCatching { Liens.titre(qui).lowercase() }.getOrDefault(qui)}" }
+        ?: "Chez ${Liens.titre(cle.removePrefix("chez ")).replaceFirstChar { it.lowercase() }}"
 }
