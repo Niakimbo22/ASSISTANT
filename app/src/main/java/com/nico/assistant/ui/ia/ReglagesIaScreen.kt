@@ -104,6 +104,10 @@ fun ReglagesIaScreen(onBack: () -> Unit, onDiscuter: () -> Unit) {
             SectionVoix(reglages)
             IosSectionGap()
         }
+        item(key = "reperes") {
+            SectionReperes()
+            IosSectionGap()
+        }
         if (ia) {
             item(key = "memoire") {
                 SectionConnaissance(reglages, onDiscuter)

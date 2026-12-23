@@ -38,7 +38,17 @@ data class Geste(val type: ActionType, val params: Map<String, String> = emptyMa
  * @param cle pour une personne, la fin de son numéro : elle peut être renommée dans le carnet
  */
 @Serializable
-data class Repere(val sorte: Sorte, val dit: String, val vaut: String, val cle: String = "", val gestes: List<Geste> = emptyList())
+data class Repere(val sorte: Sorte, val dit: String, val vaut: String, val cle: String = "", val gestes: List<Geste> = emptyList()) {
+
+    /** « Ta copine », « Chez toi », « « Balance la loupiote » », pour les réglages. */
+    val titre: String
+        get() = when (sorte) {
+            Sorte.PERSONNE -> Liens.titre(dit)
+            Sorte.LIEU -> Lieux.titre(dit)
+            Sorte.CHOSE -> Choses.titre(dit)
+            Sorte.PHRASE -> "« ${dit.replaceFirstChar { it.uppercase() }} »"
+        }
+}
 
 /** Les repères de l'utilisateur, gardés sur le téléphone, visibles et effaçables dans les réglages. */
 class Reperes private constructor(context: Context) {

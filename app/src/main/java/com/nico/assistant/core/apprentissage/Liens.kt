@@ -116,7 +116,7 @@ internal object Liens {
 
     /** « ta copine », pour l'écran des réglages. */
     fun titre(cle: String): String {
-        val feminin = SENS.first { it.cle == cle }.mots.first().let { it in FEMININS }
+        val feminin = cle in FEMININS
         return "${if (feminin) "Ta" else "Ton"} ${ACCENTS[cle] ?: cle}"
     }
 

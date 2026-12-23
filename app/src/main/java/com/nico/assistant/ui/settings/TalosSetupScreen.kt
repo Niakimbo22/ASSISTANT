@@ -189,6 +189,27 @@ fun TalosSetupScreen(
             IosSectionGap()
         }
 
+        item(key = "verrou") {
+            val connu = remember(resume) { QuiParle.estActif(context) }
+            var maVoix by remember { mutableStateOf(prefs.verrouMaVoix) }
+            IosSection(
+                header = "Téléphone verrouillé",
+                footer = "Lampe, musique, minuteurs, météo : pour tout le monde. Appels, messages et applis : ta voix, ou ton code. " +
+                    "Un enregistrement de ta voix pourrait le tromper : dans le doute, coupe ce réglage.",
+                separatorInset = 60.dp
+            ) {
+                row {
+                    IosRow(
+                        title = "Tout faire avec ma voix",
+                        subtitle = if (connu) null else "Il doit d'abord connaître ta voix",
+                        icon = { IosIconTile(Symbols.LockFilled, colors.gray) },
+                        accessory = if (connu) IosAccessory.Switch(maVoix) { maVoix = it; prefs.verrouMaVoix = it } else IosAccessory.None
+                    )
+                }
+            }
+            IosSectionGap()
+        }
+
         item(key = "ecouteurs") {
             var ecouteurs by remember { mutableStateOf(prefs.wakeEcouteurs) }
             val parDefaut = remember(resume) { DefaultAssistant.isHeld(context) }
