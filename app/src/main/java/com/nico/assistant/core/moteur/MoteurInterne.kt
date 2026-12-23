@@ -673,13 +673,20 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private fun noter(lien: Lien, c: ContactTel) =
             Comprehension(Commande("Je retiens", reponse = "C'est noté : ${lien.dit}, c'est ${c.nom}.", personnel = true)).retenir(lien, c)
 
-        /** « c'est qui ma copine ? » : il le dit, ou le demande. */
+        /** « c'est qui ma copine ? » : il le dit, ou le demande. « c'est qui Angelina ? » : seulement s'il le sait. */
         private fun quiEst(n: String): Comprehension? {
-            val qui = Regex("(?:(?:tu )?(?:te )?(?:sais|rappelles|souviens|connais) )?(?:c est )?qui (?:est |c est )?((?:mon|ma) .+)").matchEntire(n)?.groupValues?.get(1) ?: return null
-            val lien = Liens.lire(qui)?.takeIf { it.nom.isEmpty() } ?: return null
+            val qui = QUI_EST.firstNotNullOfOrNull { it.matchEntire(n) }?.groupValues?.get(1) ?: return null
             val tous = contacts ?: return null
+            fun dire(texte: String) = Comprehension(Commande("Je sais", reponse = texte, personnel = true))
+            val lien = Liens.lire(qui)
+            if (lien == null) {
+                val c = Noms.contacts(qui, tous).singleOrNull() ?: return null
+                val liens = repertoire.reperes().filter { it.sorte == Sorte.PERSONNE && it.cle == c.cle }
+                return if (liens.isEmpty()) null else dire("C'est ${liens.joinToString(" et ") { it.titre.replaceFirstChar(Char::lowercase) }}.")
+            }
+            if (lien.nom.isNotEmpty()) return null
             val c = connu(lien.cle, tous) ?: return faireConnaissance(lien, tous) { noter(lien, it) }
-            return Comprehension(Commande("Je sais", reponse = "${lien.dit.replaceFirstChar { it.uppercase() }}, c'est ${c.nom}.", personnel = true))
+            return dire("${lien.dit.replaceFirstChar { it.uppercase() }}, c'est ${c.nom}.")
         }
 
         /** « oublie qui est ma copine », « oublie mon adresse » */
@@ -957,6 +964,11 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val REVEIL = Regex("(?:reveill(?:e|er|es|ez)(?: moi)?|reveil moi|(?:$METTRE|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|activ(?:e|er)|ajout(?:e|er)|fai(?:s|re)|lanc(?:e|er))(?: moi)? (?:un |le |mon |une |l )(?:reveil|alarme)|(?:reveil|alarme))(?: (.+))?")
 
         val APPEL = Regex("(?:r?appel(?:le|les|er|ez)?|telephon(?:e|er|es) a|(?:pass(?:e|er)|donne(?:r)?) (?:un )?(?:petit )?(?:coup de (?:fil|telephone|tel)|appel) a|contact(?:e|er|es)|join(?:s|dre|dres)|compos(?:e|er)|(?:lanc(?:e|er)|fai(?:s|re)) un appel (?:a|avec|vers)) (.+)")
+        val QUI_EST = listOf(
+            Regex("(?:(?:tu )?(?:te )?(?:sais|rappelles|souviens|connais) )?(?:c est )?qui (?:est |c est )?(.+)"),
+            Regex("(.+) c est qui")
+        )
+
         const val HAUT_PARLEUR = "(?:en mode |en |sur |avec |et mets |et met |et active )?(?:le |un )?hauts? parleurs?"
         /** « le premier », « la deuxième »… dans l'ordre où Talos les a cités. */
         val RANGS = listOf("premier|premiere", "deuxieme|second|seconde", "troisieme", "quatrieme")

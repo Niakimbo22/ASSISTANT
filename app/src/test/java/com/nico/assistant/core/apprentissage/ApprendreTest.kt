@@ -137,6 +137,16 @@ class ApprendreTest {
     }
 
     @Test
+    fun `c est qui`() {
+        assertEquals("IA", resume(dire("c'est qui Angelina")))
+        assertEquals("C'est noté : ta copine, c'est Angelina ❤️.", resume(dire("c'est qui ma copine")!!.repondre("oui")))
+        assertEquals("Ta copine, c'est Angelina ❤️.", resume(dire("tu sais qui est ma copine ?")))
+        assertEquals("C'est ta copine.", resume(dire("c'est qui Angelina ?")))
+        assertEquals("C'est ta copine.", resume(dire("Angelina c'est qui")))
+        for (phrase in listOf("qui est Napoléon", "c'est qui le président", "qui a gagné hier", "qui est là")) assertEquals(phrase, "IA", resume(dire(phrase)))
+    }
+
+    @Test
     fun `papa et maman restent directs`() {
         assertEquals("CALL_NUMBER 0611111111", resume(dire("appelle mon père")))
         assertEquals("CALL_NUMBER 0622222222", resume(dire("appelle maman")))
