@@ -128,9 +128,9 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
-    /** Bouton power, geste des écouteurs, mot d'activation : la carte doit se voir écran verrouillé. */
+    /** Pas le bouton power : n'importe qui tenant le téléphone verrouillé pourrait appeler ou écrire. */
     internal fun surVerrouillage(intent: Intent?): Boolean =
-        intent?.action == Intent.ACTION_ASSIST || duCasque(intent) || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true
+        duCasque(intent) || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true
 
     override fun onStop() {
         super.onStop()

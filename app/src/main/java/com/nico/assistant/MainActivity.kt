@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -169,6 +171,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private const val REFUS_IMMEDIAT_MS = 400L
+
 /** Écrans de l'app ; [depth] donne le sens de l'animation (avant / arrière). */
 private enum class Screen(val depth: Int) {
     HOME(0),
@@ -244,6 +248,7 @@ private fun AppRoot(
     var pendingTalosStart by rememberSaveable { mutableStateOf(false) }
     // Demandées par un geste de l'utilisateur : refusées pour de bon, on ouvre la fiche de l'appli.
     var demandees by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    var demandeA by rememberSaveable { mutableLongStateOf(0L) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (pendingTalosStart && result[Manifest.permission.RECORD_AUDIO] != false &&
             Permission.MICRO.isGranted(context)
@@ -253,7 +258,9 @@ private fun AppRoot(
         }
         pendingTalosStart = false
         val activite = context as? Activity
-        val bloquee = activite != null && demandees.any {
+        // Une réponse instantanée : Android n'a pas montré sa fenêtre. Fermée à la main, elle reviendra.
+        val sansFenetre = SystemClock.elapsedRealtime() - demandeA < REFUS_IMMEDIAT_MS
+        val bloquee = activite != null && sansFenetre && demandees.any {
             result[it] == false && !ActivityCompat.shouldShowRequestPermissionRationale(activite, it)
         }
         demandees = ArrayList()
@@ -264,6 +271,7 @@ private fun AppRoot(
         val runtime = permission.runtimePermissions
         if (runtime.isNotEmpty() && !permission.isGranted(context)) {
             demandees = ArrayList(runtime)
+            demandeA = SystemClock.elapsedRealtime()
             permissionLauncher.launch(runtime.toTypedArray())
         } else {
             permission.openSettings(context)
@@ -319,6 +327,7 @@ private fun AppRoot(
             !Permission.MICRO.isGranted(context) -> {
                 pendingTalosStart = true
                 demandees = ArrayList(Permission.MICRO.runtimePermissions)
+                demandeA = SystemClock.elapsedRealtime()
                 permissionLauncher.launch(
                     (Permission.MICRO.runtimePermissions + Permission.NOTIFICATIONS.runtimePermissions).toTypedArray()
                 )

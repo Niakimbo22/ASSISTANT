@@ -226,9 +226,9 @@ class InterfaceTest {
     }
 
     @Test
-    fun `le bouton power s affiche aussi sur l ecran verrouille`() {
+    fun `sur l ecran verrouille, le bouton power ne montre pas la carte`() {
         val carte = Robolectric.buildActivity(AssistActivity::class.java).get()
-        assertTrue(carte.surVerrouillage(Intent(Intent.ACTION_ASSIST)))
+        assertFalse("le bouton power reste derrière le verrou", carte.surVerrouillage(Intent(Intent.ACTION_ASSIST)))
         assertFalse(carte.surVerrouillage(Intent(Intent.ACTION_MAIN)))
     }
 
