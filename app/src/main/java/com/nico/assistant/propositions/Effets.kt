@@ -168,7 +168,9 @@ class Effets(context: Context) {
     private suspend fun action(type: ActionType, vararg params: Pair<String, String>): ActionResult? {
         val ctx = ExecutionContext(context, emptyMap(), Speaker.SILENT, shizuku, peutOuvrir = { peutOuvrirDepuisLeFond(context) })
         val resultat = withTimeoutOrNull(DELAI_MS) {
-            runCatching { ActionRegistry.get(type).execute(ctx, params.toMap()) }.getOrElse { ActionResult.Failure(it.message ?: "Erreur") }
+            runCatching { ActionRegistry.get(type).execute(ctx, params.toMap()) }
+                .onFailure { Log.w(TAG, "$type a échoué", it) }
+                .getOrElse { ActionResult.Failure("Ça n'a pas marché.") }
         }
         if (resultat !is ActionResult.Success) Log.w(TAG, "$type : $resultat")
         return resultat

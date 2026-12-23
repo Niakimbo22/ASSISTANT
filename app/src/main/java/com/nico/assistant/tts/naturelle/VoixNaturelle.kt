@@ -146,7 +146,7 @@ object VoixNaturelle {
                 // Coupé pendant une écriture : l'erreur vient de la coupure, la voix de secours ne doit pas prendre le relais.
                 if (!isActive) throw CancellationException("Coupé")
                 Log.e(TAG, "Voix naturelle indisponible", e)
-                _erreur.value = "${e::class.simpleName} : ${e.message.orEmpty().take(160)}"
+                _erreur.value = if (e is OutOfMemoryError) "Pas assez de mémoire libre sur le téléphone." else "Si ça revient, supprime la voix et retélécharge-la."
                 l.enPanne = true
                 val reste = generateSequence { l.restantes.poll() }.joinToString(" ")
                 if (reste.isNotBlank()) surEchec(reste)

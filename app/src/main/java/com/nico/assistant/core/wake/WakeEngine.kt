@@ -28,13 +28,12 @@ sealed interface WakeProblem {
 
 /** Les mots d'activation livrés avec l'app (modèles openWakeWord dans les assets). */
 enum class WakeWord(val label: String, val asset: String, val hint: String) {
-    HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Prononcé à l'anglaise"),
-
     /** Modèle maison, entraîné par les scripts de `outils/talos`. */
-    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Réentraîné en décembre 2026");
+    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Réentraîné en décembre 2026"),
+    HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Prononcé à l'anglaise");
 
     companion object {
-        fun from(name: String?): WakeWord = entries.firstOrNull { it.name == name } ?: HEY_JARVIS
+        fun from(name: String?): WakeWord = entries.firstOrNull { it.name == name } ?: TALOS
     }
 }
 

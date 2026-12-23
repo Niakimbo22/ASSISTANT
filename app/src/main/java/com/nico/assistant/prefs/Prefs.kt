@@ -42,9 +42,9 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_WAKE_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_WAKE_ENABLED, value).apply()
 
-    /** Mot d'activation choisi : nom de l'énum `WakeWord` (HEY_JARVIS par défaut). */
+    /** Mot d'activation choisi : nom de l'énum `WakeWord` (TALOS par défaut). */
     var wakeWord: String
-        get() = sp.getString(KEY_WAKE_WORD, "HEY_JARVIS").orEmpty()
+        get() = sp.getString(KEY_WAKE_WORD, "TALOS").orEmpty()
         set(value) = sp.edit().putString(KEY_WAKE_WORD, value).apply()
 
     /** Confiance minimale pour se réveiller (0,5 à 0,97). Remplace l'ancienne sensibilité. */

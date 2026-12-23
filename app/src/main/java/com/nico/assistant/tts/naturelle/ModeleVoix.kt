@@ -96,7 +96,7 @@ object ModeleVoix {
             // Un refus d'Android (autorisation, stockage) ne doit jamais faire planter l'app.
             android.util.Log.e("NICO_VOIX", "Téléchargement de la voix impossible", e)
             annuler(app)
-            _etat.value = Etat.Erreur("Téléchargement impossible : ${e.message ?: "erreur inconnue"}")
+            _etat.value = Etat.Erreur("Téléchargement impossible. Vérifie la place libre, puis réessaie.")
         }
     }
 

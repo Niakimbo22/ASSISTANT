@@ -86,7 +86,7 @@ object ModeleLocal {
             gestionnaire(app).enqueue(requete)
         } catch (e: Exception) {
             Log.e(TAG, "Téléchargement impossible", e)
-            _etat.value = Etat.Erreur("Téléchargement impossible : ${e.message ?: "erreur inconnue"}")
+            _etat.value = Etat.Erreur("Téléchargement impossible. Vérifie la place libre, puis réessaie.")
             return
         }
         prefs(app).edit().putLong(K_ID, id).apply()
