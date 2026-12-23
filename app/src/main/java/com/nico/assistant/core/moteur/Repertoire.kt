@@ -38,6 +38,12 @@ interface Repertoire {
 
     /** Les faits retenus : « Sa copine s'appelle Angelina » aide à trouver le bon contact. */
     fun souvenirs(): List<String> = emptyList()
+
+    /** L'historique d'appels est-il ouvert à Talos ? */
+    fun historiqueLisible(): Boolean = false
+
+    /** @see JournalAppels.dernier */
+    fun dernierAppel(recu: Boolean = false, manque: Boolean = false): AppelPasse? = null
 }
 
 class RepertoireAndroid(context: Context) : Repertoire {
@@ -52,6 +58,10 @@ class RepertoireAndroid(context: Context) : Repertoire {
     override fun reperes(): List<Repere> = Reperes.de(app).tous.value
 
     override fun souvenirs(): List<String> = MemoireTalos.de(app).souvenirs.value.map { it.texte }
+
+    override fun historiqueLisible(): Boolean = JournalAppels.lisible(app)
+
+    override fun dernierAppel(recu: Boolean, manque: Boolean): AppelPasse? = JournalAppels.dernier(app, recu, manque)
 
     override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
 

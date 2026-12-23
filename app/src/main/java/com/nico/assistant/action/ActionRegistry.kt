@@ -1,6 +1,7 @@
 package com.nico.assistant.action
 
 import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.CancelAlarmAction
 import com.nico.assistant.action.impl.GlobalAction
 import com.nico.assistant.action.impl.TakeScreenshotAction
 import com.nico.assistant.action.impl.TapTextAction
@@ -31,6 +32,7 @@ import com.nico.assistant.action.impl.SetTimerAction
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.ShareTextAction
 import com.nico.assistant.action.impl.SpeakAction
+import com.nico.assistant.action.impl.StopwatchAction
 import com.nico.assistant.action.impl.ToggleAirplaneAction
 import com.nico.assistant.action.impl.ToggleBluetoothAction
 import com.nico.assistant.action.impl.ToggleDndAction
@@ -86,6 +88,8 @@ object ActionRegistry {
         ShowToastAction(),
         SetTimerAction(),
         SetAlarmAction(),
+        CancelAlarmAction(),
+        StopwatchAction(),
         CreateNoteAction(),
         CopyToClipboardAction(),
         RunAutomationAction(),

@@ -37,8 +37,10 @@ internal object OuiNon {
 
     /** Une correction se lit d'abord dans la meilleure transcription : sans elle, un simple oui ou non. */
     fun accord(entendus: List<String>): Accord? {
-        val corriges = entendus.mapNotNull(::correction).distinct()
-        if (corriges.isNotEmpty() && correction(entendus.first()) != null) return Accord.Corrige(corriges)
+        if (entendus.isEmpty() || lire(entendus.take(1)) != true) {
+            val corriges = entendus.mapNotNull(::correction).distinct()
+            if (corriges.isNotEmpty() && correction(entendus.first()) != null) return Accord.Corrige(corriges)
+        }
         return when (lire(entendus)) {
             true -> Accord.Oui
             false -> Accord.Non
@@ -51,7 +53,9 @@ internal object OuiNon {
         // « non, pas papa, plutôt maman », « pas lui, c'est Luca »
         Regex("^(?:(?:non|nan|mais non|oui) )*pas .{1,40}? (?:(?:mais|plutot|c est|c etait) )+(.+)$"),
         // « non, plutôt Luca », « attends, c'est Luca »
-        Regex("^(?:(?:non|nan|mais non|oui|ouais) )*(?:$VIRAGE )+(.+)$"),
+        Regex("^(?:(?:non|nan|mais non) )*(?:$VIRAGE )+(.+)$"),
+        // « oui, mais en haut-parleur »
+        Regex("^(?:oui|ouais|ok) (?:mais|plutot|enfin|attends|par contre) (?:$VIRAGE )*(.+)$"),
         // « non, Luca », « non, à Luca »
         Regex("^(?:(?:non|nan|mais non) )+(.+)$"),
         // « à Luca plutôt », « Luca plutôt »
@@ -60,17 +64,18 @@ internal object OuiNon {
     /** Ce qui suit « non » sans rien proposer d'autre. */
     private val RIEN_A_LA_PLACE = Regex(
         "(?:non|nan|merci|c est bon|laisse(?: tomber| beton)?|annule(?:r| tout)?|rien|stop|arrete|tant pis|surtout pas|pas|pas ca|ca|jamais|oui|ouais|ok|d accord|" +
-            "plus tard|pas maintenant|pas la peine|n (?:appelle|envoie|ecris) (?:pas|rien|personne)|je (?:veux|voulais) pas|c est pas ca|personne|lui|elle)(?: (?:merci|talos|du tout|laisse|finalement))*"
+            "plus tard|pas maintenant|(?:c est )?pas (?:la peine|grave)|(?:finalement )?(?:j ai change d avis|on verra|oublie)|j ai rien dit|n (?:appelle|envoie|ecris) (?:pas|rien|personne)|je (?:veux|voulais) pas|c est pas ca|personne|lui|elle)(?: (?:merci|talos|du tout|laisse|finalement|oublie|plus tard))*"
     )
 
     /** « non, plutôt Luca » → « Luca », dans son écriture d'origine ; `null` si rien n'est proposé à la place. */
     fun correction(entendu: String): String? {
         val p = Phrase.de(entendu).let { p -> HESITE.find(p.norme)?.let { p.depuis(it.range.last + 1) } ?: p }
+        val sansNon = p.norme.replace(Regex("^(?:(?:non|nan|mais non) )+"), "")
         for (motif in CORRECTIONS) {
             val m = motif.matchEntire(p.norme) ?: continue
             var quoi = Politesse.sansFin(p.sous(m.groups[1]!!.range))
             Regex("^(.+) (?:plutot|a la place)$").matchEntire(quoi.norme)?.let { quoi = quoi.sous(it.groups[1]!!.range) }
-            if (quoi.vide || RIEN_A_LA_PLACE.matches(quoi.norme) || Regex("^(?:pas|n) ").containsMatchIn(quoi.norme)) return null
+            if (quoi.vide || RIEN_A_LA_PLACE.matches(sansNon) || RIEN_A_LA_PLACE.matches(quoi.norme) || Regex("^(?:pas|n) ").containsMatchIn(quoi.norme)) return null
             return quoi.brut(ponctuation = true)
         }
         return null

@@ -46,7 +46,9 @@ data class Commande(
     /** Dit avant d'agir : pendant un appel, il serait trop tard. */
     val direAvant: Boolean = false,
     /** À la place d'un « oui » : « non, plutôt Luca », « non, dis-lui que j'arrive ». */
-    val corriger: ((String) -> Comprehension?)? = null
+    val corriger: ((String) -> Comprehension?)? = null,
+    /** La réponse ne regarde que l'utilisateur : qui l'a appelé, par exemple. */
+    val personnel: Boolean = false
 ) {
     val type: ActionType? get() = actions.firstOrNull()?.type
 }
@@ -78,6 +80,16 @@ data class Comprehension(val commandes: List<Commande>, val question: Precision?
 
 /** Le téléphone tel qu'il est à l'instant de la demande. */
 data class Instant(val maintenant: Long, val batterie: Int?)
+
+/** Un appel : rien ne part sans la réponse à [question]. */
+internal fun commandeAppel(nom: String, numero: String, lisible: String?, question: String, hautParleur: Boolean = false) = Commande(
+    "Appeler $nom",
+    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur }).toMap(), critical = true)),
+    "J'appelle $nom${if (hautParleur) " en haut-parleur" else ""}.",
+    confirmation = Question(question, lisible),
+    // « et mets le haut-parleur » fait partie de l'appel : ce n'est pas une seconde demande.
+    libre = !hautParleur, direAvant = true
+)
 
 /**
  * Le moteur de commandes de Talos : comprend les demandes simples sur le téléphone, sans
@@ -190,6 +202,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val n = p.norme
             if (n.isEmpty()) return null
             ncos(p)?.let { return it }
+            PhrasesUtiles.comprendre(p, repertoire, instant.maintenant)?.let { return Comprehension(it) }
             return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n) ?: maMusique(p) ?: titre(p)?.let(::Comprehension)
@@ -540,16 +553,12 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 qui = if (hautParleur.range.first == 0) qui.depuis(hautParleur.range.last + 1) else qui.sous(0 until hautParleur.range.first)
                 if (qui.vide) return null
             }
-            fun appeler(nom: String, numero: String, lisible: String?): Comprehension = Comprehension(
-                Commande(
-                    "Appeler $nom",
-                    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur != null }).toMap(), critical = true)),
-                    "J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""}.",
-                    confirmation = Question("J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""} ?", lisible),
-                    // « et mets le haut-parleur » fait partie de l'appel : ce n'est pas une seconde demande.
-                    libre = hautParleur == null, direAvant = true,
-                    corriger = { dit -> autrePersonne(dit, "J'appelle qui") { appeler(it.nom, it.numero, it.lisible) } }
-                )
+            fun appeler(nom: String, numero: String, lisible: String?, fort: Boolean = hautParleur != null): Comprehension = Comprehension(
+                commandeAppel(nom, numero, lisible, "J'appelle $nom${if (fort) " en haut-parleur" else ""} ?", fort).copy(corriger = { dit ->
+                    val n = Phrase.normer(dit)
+                    if (Regex("(?:et )?$HAUT_PARLEUR").matches(n)) appeler(nom, numero, lisible, fort = true)
+                    else appel(Phrase.de((if (APPEL.matches(n)) dit else "appelle $dit") + if (fort) " en haut-parleur" else ""))
+                })
             )
             numero(qui)?.let { return appeler("le $it", it.filter { c -> c.isDigit() || c == '+' }, null) }
             val nom = qui.norme.replace(Regex(" sur son (?:portable|mobile|telephone)$"), "")
@@ -652,7 +661,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         /** Il change d'avis pendant la question : quelqu'un d'autre, ou `null` si ce n'est pas un nom. */
         private fun autrePersonne(dit: String, question: String, suite: (ContactTel) -> Comprehension?): Comprehension? =
-            destinataire(Phrase.normer(dit).replace(Regex("^(?:(?:r?appelle|telephone|envoie(?: le)?|ecris(?: lui)?|c est|plutot|a|au) )+"), ""), question, suite)
+            destinataire(Phrase.normer(dit).replace(Regex("^(?:(?:envoie(?: le)?|ecris(?: lui)?|c est|plutot|a|au) )+"), ""), question, suite)
 
         /** Plusieurs personnes enregistrées sous le même nom : la fin du numéro les distingue. */
         private fun jumeaux(trouves: List<ContactTel>, suite: (ContactTel) -> Comprehension?): Comprehension {
@@ -925,7 +934,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val RETOURNER = Regex("\\b(?:(?:je|on|tu|nous) (?:l|la|le|lui)|il|elle|son|sa|ses)\\b")
 
         val NOTE = Regex("^(?:not(?:e|er)(?: que| qu)?|(?:pren(?:ds|dre)|fai(?:s|re)|ecri(?:s|re)|cre(?:e|er)|ajout(?:e|er)|ouvre) (?:en note|une (?:nouvelle )?note|note)(?: (?:que|qu|disant|pour dire|avec|de))?|nouvelle note)(?: |$)")
-        val ITINERAIRE = Regex("(?:(?:(?:lanc(?:e|er)|$METTRE|donne(?: moi)?|calcul(?:e|er)|ouvre|demarre) )?(?:l |un |le |la )?(?:itineraire|trajet|gps|navigation|route) (?:vers|pour(?: aller (?:a|au|aux))?|jusqu (?:a|au)|a|au|en direction de)|(?:itineraire|gps)|(?:emmen(?:e|er)|amen(?:e|er)|condui(?:s|re)|guid(?:e|er))(?: moi)? (?:jusqu (?:a|au)|a|au|aux|vers|en)) (.+)")
+        val ITINERAIRE = Regex("(?:(?:(?:lanc(?:e|er)|$METTRE|donne(?: moi)?|calcul(?:e|er)|ouvre|demarre) )?(?:l |un |le |la )?(?:itineraire|trajet|gps|navigation|route) (?:(?:vers|pour(?: aller (?:a|au|aux))?|jusqu (?:a|au)|a|au|en direction de) |(?=chez ))|(?:itineraire|gps) |(?:(?:em|r?a|re)men(?:e|er)|condui(?:s|re)|guid(?:e|er))(?: moi)? (?:(?:jusqu (?:a|au)|a|au|aux|vers|en) |(?=chez )))(.+)")
 
         /** Débuts qui ne sont jamais un titre : « mets-toi », « mets à jour », « mets-en un autre ». */
         val PAS_UN_TITRE = Regex("^(?:toi|vous|en|y|a|au|aux|dans|sur|sous|un|une|le|la|les|l|mon|ma|mes|ton|ta|tes|son|sa|ses|fin|ca|cela|ceci|ce|cet|cette|ces|tout|rien|autre|comme|juste|que|qu|si|mieux|bien|plus|moins|encore|je|j|tu|t|il|elle|on|c|voila|non|oui|euh|moi|quoi|quelque|n importe|bon|attends|combien|comment|pourquoi|quand|qui|ou|coup|\\d+)\\b")

@@ -50,6 +50,8 @@ enum class ActionType(
     WAIT(ActionGlyph.WAIT),
     SET_TIMER(ActionGlyph.TIMER),
     SET_ALARM(ActionGlyph.ALARM),
+    CANCEL_ALARM(ActionGlyph.ALARM),
+    STOPWATCH(ActionGlyph.TIMER),
     CREATE_NOTE(ActionGlyph.NOTE),
     COPY_TO_CLIPBOARD(ActionGlyph.COPY),
     SHOW_TOAST(ActionGlyph.NOTIFICATION),
@@ -71,6 +73,6 @@ enum class ActionType(
     val repond: Boolean get() = this in REPONDENT
 
     companion object {
-        private val REPONDENT = setOf(NCOS_APPELS, NCOS_MESSAGES, NCOS_METEO, NCOS_HORLOGE)
+        private val REPONDENT = setOf(NCOS_APPELS, NCOS_MESSAGES, NCOS_METEO, NCOS_HORLOGE, STOPWATCH)
     }
 }
