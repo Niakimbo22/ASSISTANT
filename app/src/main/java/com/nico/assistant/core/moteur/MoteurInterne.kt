@@ -59,21 +59,25 @@ data class Question(val texte: String, val detail: String? = null)
 /**
  * Il manque une information : Talos la demande, et [suite] comprend la réponse.
  *
- * @param prive la question cite des contacts : elle ne se pose pas à n'importe qui
+ * @param prive la question touche à sa vie : elle ne se pose pas à quelqu'un d'autre
+ * @param inoffensive peut se poser même téléphone verrouillé
  * @param sinon quand aucune transcription n'a convenu à [suite]
  */
 data class Precision(
     val question: String,
     val prive: Boolean = false,
+    val inoffensive: Boolean = false,
     val sinon: ((String) -> Comprehension?)? = null,
     val suite: (String) -> Comprehension?
 )
 
 /**
  * @param question ce qu'il reste à demander une fois les [commandes] faites
- * @param apprend ce que l'utilisateur vient d'apprendre à Talos, à retenir
+ * @param apprend ce que l'utilisateur vient d'apprendre à Talos, à retenir ; [oublie] ce qu'il veut effacer
  */
-data class Comprehension(val commandes: List<Commande>, val question: Precision? = null, val apprend: List<Repere> = emptyList()) {
+data class Comprehension(
+    val commandes: List<Commande>, val question: Precision? = null, val apprend: List<Repere> = emptyList(), val oublie: List<Repere> = emptyList()
+) {
     constructor(commande: Commande) : this(listOf(commande))
     constructor(question: Precision) : this(emptyList(), question)
 }
@@ -138,7 +142,9 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val n = Politesse.sansFin(Politesse.sansDebut(phrase)).norme
             val r = repertoire.reperes().firstOrNull { it.sorte == Sorte.PHRASE && it.dit == n } ?: return null
             if (r.gestes.isEmpty()) return demande(Phrase.de(r.vaut))
-            return Comprehension(Commande(r.vaut, r.gestes.map { it.action() }, "C'est fait."))
+            return Comprehension(r.gestes.mapIndexed { i, geste ->
+                Commande(r.vaut, listOf(geste.action()), if (i == r.gestes.lastIndex) "C'est fait." else "", muette = i < r.gestes.lastIndex)
+            })
         }
 
         /** Seconde lecture, d'une dictée écorchée. Trop incertaine pour un titre, un message ou une adresse. */
@@ -171,7 +177,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 dansLAppli(a, apres)?.let { return it }
                 val b = demande(apres) ?: elide(avant, apres) ?: continue
                 if (a.question != null && b.question != null) continue
-                return Comprehension(a.commandes + b.commandes, a.question ?: b.question)
+                return Comprehension(a.commandes + b.commandes, a.question ?: b.question, a.apprend + b.apprend)
             }
             return null
         }
@@ -444,7 +450,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             for (motif in listOf(MINUTEUR_NU, CHRONO)) motif.matchEntire(p.norme)?.let { m -> Quantites.duree(m.groupValues[1])?.let { return regler(it, null) } }
             val m = MINUTEUR.matchEntire(p.norme) ?: return null
             val suite = m.groupValues[1]
-            if (suite.isEmpty()) return Comprehension(Precision("De combien de temps ?") { dit ->
+            if (suite.isEmpty()) return Comprehension(Precision("De combien de temps ?", inoffensive = true) { dit ->
                 val r = Politesse.sansFin(Politesse.sansDebut(Phrase.de(dit))).norme.replace(Regex("^(?:de|d|pour) "), "")
                 (Quantites.duree(r) ?: Quantites.duree("$r minutes"))?.let { regler(it, null) }
             })
@@ -470,7 +476,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private fun reveil(n: String): Comprehension? {
             val m = REVEIL.matchEntire(n) ?: return null
             val suite = m.groupValues[1]
-            if (suite.isEmpty()) return Comprehension(Precision("Pour quelle heure ?") { dit ->
+            if (suite.isEmpty()) return Comprehension(Precision("Pour quelle heure ?", inoffensive = true) { dit ->
                 heureDe(Politesse.sansFin(Politesse.sansDebut(Phrase.de(dit))).norme)
             })
             return heureDe(suite)
@@ -650,13 +656,36 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         /** « ma copine c'est Angelina », « Théo est mon frère » : il se présente ses proches tout seul. */
         private fun presenter(p: Phrase): Comprehension? {
-            val n = p.norme
+            val n = Politesse.sansFin(p).norme
+            effacer(n)?.let { return it }
+            quiEst(n)?.let { return it }
             val (qui, nom) = Regex("^(?:(?:retiens|note|sache|rappelle toi|souviens toi) (?:bien )?que )?((?:mon|ma) .+?) (?:c est|est|s appelle|s appelait) (.+)$").matchEntire(n)?.let { it.groupValues[1] to it.groupValues[2] }
                 ?: Regex("^(?:(?:retiens|note|sache|rappelle toi|souviens toi) (?:bien )?que )?(.+?) (?:c est|est) ((?:mon|ma) .+)$").matchEntire(n)?.let { it.groupValues[2] to it.groupValues[1] }
                 ?: return null
             val lien = Liens.lire(qui)?.takeIf { it.nom.isEmpty() } ?: return null
             val c = Noms.contacts(nom, contacts ?: return null).singleOrNull() ?: return null
-            return Comprehension(Commande("Je retiens", reponse = "C'est noté : ${lien.dit}, c'est ${c.nom}.")).retenir(lien, c)
+            return noter(lien, c)
+        }
+
+        private fun noter(lien: Lien, c: ContactTel) =
+            Comprehension(Commande("Je retiens", reponse = "C'est noté : ${lien.dit}, c'est ${c.nom}.", personnel = true)).retenir(lien, c)
+
+        /** « c'est qui ma copine ? » : il le dit, ou le demande. */
+        private fun quiEst(n: String): Comprehension? {
+            val qui = Regex("(?:(?:tu )?(?:te )?(?:sais|rappelles|souviens|connais) )?(?:c est )?qui (?:est |c est )?((?:mon|ma) .+)").matchEntire(n)?.groupValues?.get(1) ?: return null
+            val lien = Liens.lire(qui)?.takeIf { it.nom.isEmpty() } ?: return null
+            val tous = contacts ?: return null
+            val c = connu(lien.cle, tous) ?: return faireConnaissance(lien, tous) { noter(lien, it) }
+            return Comprehension(Commande("Je sais", reponse = "${lien.dit.replaceFirstChar { it.uppercase() }}, c'est ${c.nom}.", personnel = true))
+        }
+
+        /** « oublie qui est ma copine », « oublie mon adresse » */
+        private fun effacer(n: String): Comprehension? {
+            val quoi = Regex("(?:oublie|efface|supprime) (?:qui est |l adresse de |ou est )?((?:mon|ma|la|le) .+|chez .+)").matchEntire(n)?.groupValues?.get(1) ?: return null
+            val cle = Liens.lire(quoi)?.takeIf { it.nom.isEmpty() }?.cle ?: (if (quoi == "mon adresse") "maison" else Lieux.lire(quoi)?.cle)
+            val oublies = repertoire.reperes().filter { it.sorte != Sorte.PHRASE && (it.dit == cle || it.sorte == Sorte.CHOSE && quoi.substringAfter(' ') == it.dit) }
+            if (oublies.isEmpty()) return null
+            return Comprehension(listOf(Commande("J'oublie", reponse = "C'est oublié.", personnel = true)), oublie = oublies)
         }
 
         /** Il change d'avis pendant la question : quelqu'un d'autre, ou `null` si ce n'est pas un nom. */
@@ -813,7 +842,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
             return Comprehension(Precision(chose.question, prive = true, sinon = { dit ->
                 Comprehension(Commande("Annulé", reponse = "D'accord, j'annule.")).takeIf { OuiNon.lire(listOf(dit)) == false }
             }) { dit ->
-                Choses.nom(dit)?.let { nom -> suite(nom)?.let { it.copy(apprend = it.apprend + Repere(Sorte.CHOSE, chose.cle, nom)) } }
+                // « allume la lampe » : il est passé à autre chose.
+                Choses.nom(dit)?.takeIf { demande(Phrase.de(dit)) == null }?.let { nom -> suite(nom)?.let { it.copy(apprend = it.apprend + Repere(Sorte.CHOSE, chose.cle, nom)) } }
             })
         }
 

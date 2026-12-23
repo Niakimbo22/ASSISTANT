@@ -77,6 +77,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_KNOW_ME, true)
         set(value) = sp.edit().putBoolean(KEY_KNOW_ME, value).apply()
 
+    /** Téléphone verrouillé : sa voix suffit pour tout ce qui n'est pas inoffensif. */
+    var verrouMaVoix: Boolean
+        get() = sp.getBoolean("verrou_ma_voix", true)
+        set(value) = sp.edit().putBoolean("verrou_ma_voix", value).apply()
+
     /** Écoutes d'affilée où le moteur vocal n'a rien rendu de notre son ; à la deuxième, on arrête de le lui passer. */
     var echecsPartage: Int
         get() = sp.getInt(KEY_ECHECS_PARTAGE, 0)

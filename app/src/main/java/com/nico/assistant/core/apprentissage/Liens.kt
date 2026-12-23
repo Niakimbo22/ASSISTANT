@@ -74,6 +74,15 @@ internal object Liens {
     /** Dire « ma copine Angelina » suffit à apprendre qui c'est ; « mon pote Lucas » n'apprend rien. */
     fun unique(cle: String): Boolean = cle !in PLUSIEURS
 
+    /** « Sa copine s'appelle Angelina », « Théo est son frère » : le contact de ce nom, s'il n'y en a qu'un. */
+    fun dansUnSouvenir(fait: String, contact: (String) -> ContactTel?): Repere? {
+        val n = Phrase.normer(fait)
+        val (qui, nom) = Regex("(?:sa|son) (.+?) (?:c est|est|s appelle|se nomme) (.+)").matchEntire(n)?.let { it.groupValues[1] to it.groupValues[2] }
+            ?: Regex("(.+?) (?:c est|est) (?:sa|son) (.+)").matchEntire(n)?.let { it.groupValues[2] to it.groupValues[1] } ?: return null
+        val lien = lire("ma $qui")?.takeIf { it.nom.isEmpty() } ?: return null
+        return contact(nom)?.let { Repere(Sorte.PERSONNE, lien.cle, it.nom, it.cle) }
+    }
+
     /**
      * Qui ça peut être, d'après le carnet et ce que Talos a retenu. Un cœur dans un nom désigne
      * l'amour, sauf pour la famille : « Maman ❤️ ».

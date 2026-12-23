@@ -15,6 +15,7 @@ import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.matching.MatchEngine
+import com.nico.assistant.core.moteur.Accord
 import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.ContactTel
 import com.nico.assistant.core.moteur.MoteurInterne
@@ -400,7 +401,7 @@ class PipelineMoteurTest {
         repository = repository,
         speaker = voix,
         ia = if (avecIa) ia else null,
-        voiceYesNo = { oui },
+        voiceYesNo = { oui?.let { if (it) Accord.Oui else Accord.Non } },
         moteur = MoteurInterne(object : Repertoire {
             override fun contacts() = listOf(ContactTel("Papa", "0611111111"))
             override fun applis() = listOf(AppEntry("YouTube", "app.youtube"))
@@ -420,8 +421,8 @@ class PipelineMoteurTest {
     private val ia by lazy {
         TalosIa(object : EnvironnementIa {
             override fun cerveaux() = listOf(cerveau)
-            override suspend fun systeme(compact: Boolean, invite: Boolean) = ""
-            override suspend fun outils(invite: Boolean) = emptyList<OutilIa>()
+            override suspend fun systeme(compact: Boolean, invite: Boolean, verrouille: Boolean) = ""
+            override suspend fun outils(invite: Boolean, verrouille: Boolean) = emptyList<OutilIa>()
             override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String) = ResultatOutil(appel, true, "")
             override val conversationSuivie = true
         })

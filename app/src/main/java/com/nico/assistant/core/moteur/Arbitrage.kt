@@ -10,6 +10,7 @@ import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
 import com.nico.assistant.action.impl.RunAutomationAction
 import com.nico.assistant.core.executor.SlotResolver
+import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.data.seed.SeedAutomations
@@ -66,6 +67,10 @@ internal object Arbitrage {
     /** Ce raccourci dit le contenu de messages privés, lui-même ou par un autre qu'il lance. */
     suspend fun litDesMessages(a: Automation, parId: suspend (String) -> Automation?): Boolean =
         chercher(a, parId, 0, ::litDesMessages) != null
+
+    /** Tout ce que fait ce raccourci peut se faire téléphone verrouillé. */
+    suspend fun inoffensif(a: Automation, parId: suspend (String) -> Automation?): Boolean =
+        chercher(a, parId) { it.type != ActionType.RUN_AUTOMATION && !Verrou.inoffensive(it) } == null
 
     fun litDesMessages(action: ActionSpec): Boolean = action.commandeMessages in NcosMessagesAction.LISENT
 
