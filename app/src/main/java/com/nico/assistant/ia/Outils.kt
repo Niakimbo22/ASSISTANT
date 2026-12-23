@@ -4,6 +4,7 @@ import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
+import com.nico.assistant.util.TextUtils
 
 /**
  * Un outil que l'IA peut appeler. Presque tous sont générés depuis l'[ActionRegistry][com.nico.assistant.action.ActionRegistry] :
@@ -57,6 +58,20 @@ object CatalogueOutils {
     const val IMAGES = "montrer_images"
     const val SCHEMA = "dessiner_schema"
     const val METEO = "meteo"
+
+    /** Le texte d'un bouton qui engage : on ne le touche pas sans un « oui ». */
+    private val ENGAGEANTS = setOf(
+        "envoyer", "envoie", "envoyez", "send", "appeler", "appelle", "appel", "rappeler", "call",
+        "payer", "paye", "paie", "payez", "paiement", "pay", "virer", "virement", "transferer", "transfer",
+        "acheter", "achete", "achetez", "achat", "commander", "commandez", "buy", "purchase", "order",
+        "publier", "publie", "publiez", "poster", "partager", "publish", "post", "tweet", "share",
+        "supprimer", "supprime", "supprimez", "effacer", "delete", "remove",
+        "valider", "valide", "validez", "confirmer", "confirme", "confirmez", "submit", "confirm", "validate"
+    )
+
+    /** Un début de mot suffit : toucher « Envoy » atteint aussi le bouton « Envoyer ». */
+    fun engage(texte: String): Boolean = TextUtils.normalize(texte).split(Regex("[^\\p{L}\\p{N}]+"))
+        .any { mot -> mot in ENGAGEANTS || mot.length >= 4 && ENGAGEANTS.any { it.startsWith(mot) } }
 
     /** Chercher et montrer, sans rien faire au téléphone. */
     val SAVOIR = setOf(RECHERCHER, IMAGES, SCHEMA, METEO)

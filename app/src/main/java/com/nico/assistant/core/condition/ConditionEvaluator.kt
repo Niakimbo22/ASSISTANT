@@ -7,10 +7,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.net.wifi.WifiManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.util.Log
-import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.data.db.ConditionType
 import java.util.Calendar
 
@@ -34,6 +34,10 @@ class ConditionEvaluator(
 
     fun evaluate(conditions: List<Condition>): ConditionVerdict {
         for (condition in conditions) {
+            // Invérifiable : bloque même inversée, plutôt que d'agir au hasard.
+            if (condition.type == ConditionType.WIFI_CONNECTED && !condition.params["ssid"].isNullOrBlank()) {
+                return ConditionVerdict(false, "${describe(condition)} (le nom du réseau n'est plus vérifiable, recrée cette condition)")
+            }
             val raw = runCatching { test(condition) }.getOrElse {
                 Log.w(TAG, "Condition ${condition.type} inévaluable", it)
                 // Une condition qu'on ne sait pas évaluer ne doit pas bloquer silencieusement.
@@ -56,7 +60,7 @@ class ConditionEvaluator(
         ConditionType.DAY_OF_WEEK ->
             ConditionRules.matchesDay(ConditionRules.dayCodeOf(now()), condition.params["days"])
 
-        ConditionType.WIFI_CONNECTED -> wifiConnected(condition.params["ssid"])
+        ConditionType.WIFI_CONNECTED -> wifiConnected()
 
         ConditionType.BATTERY_BELOW -> {
             val threshold = condition.params["level"]?.trim()?.toIntOrNull() ?: 20
@@ -75,13 +79,11 @@ class ConditionEvaluator(
         ConditionType.HEADPHONES_PLUGGED -> headphonesPlugged()
     }
 
-    private fun wifiConnected(ssid: String?): Boolean {
-        val wifi = context.getSystemService(Context.WIFI_SERVICE) as? WifiManager ?: return false
-        if (!wifi.isWifiEnabled) return false
-        if (ssid.isNullOrBlank()) return true
+    /** Connecté, pas seulement allumé. Le réseau actif ne suffit pas : un Wi-Fi sans Internet ne l'est pas. */
+    private fun wifiConnected(): Boolean {
+        val reseaux = context.getSystemService(ConnectivityManager::class.java) ?: return false
         @Suppress("DEPRECATION")
-        val current = wifi.connectionInfo?.ssid?.trim('"').orEmpty()
-        return TextNormalizer.normalize(current) == TextNormalizer.normalize(ssid)
+        return reseaux.allNetworks.any { reseaux.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
     }
 
     private fun batteryLevel(): Int? =
@@ -101,11 +103,15 @@ class ConditionEvaluator(
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
             ?.adapter ?: return false
         if (!adapter.isEnabled) return false
-        val connected = adapter.getProfileConnectionState(BluetoothProfile.A2DP) ==
-            BluetoothProfile.STATE_CONNECTED
-        if (device.isNullOrBlank()) return connected
-        // Sans BLUETOOTH_CONNECT on ne peut pas nommer l'appareil : on se rabat sur « connecté ».
-        return connected
+        if (device.isNullOrBlank()) {
+            return adapter.getProfileConnectionState(BluetoothProfile.A2DP) == BluetoothProfile.STATE_CONNECTED
+        }
+        // Le nom se lit sur les sorties audio, sans demander d'autorisation Bluetooth.
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        val noms = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.type in BLUETOOTH_TYPES }
+            .map { it.productName?.toString().orEmpty() }
+        return ConditionRules.nomPresent(device, noms)
     }
 
     private fun headphonesPlugged(): Boolean {
@@ -120,6 +126,12 @@ class ConditionEvaluator(
 
     companion object {
         private const val TAG = "NICO_EXEC"
+
+        private val BLUETOOTH_TYPES = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER
+        )
 
         private val HEADPHONE_TYPES = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,

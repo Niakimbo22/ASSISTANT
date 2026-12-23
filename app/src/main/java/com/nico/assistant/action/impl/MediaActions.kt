@@ -50,8 +50,9 @@ class PlayMusicSearchAction : Action {
         for (intent in searchIntents(pkg, query)) {
             val result = ctx.launch(intent)
             if (result is ActionResult.Success) return ActionResult.Success("Recherche « $query »")
+            if ((result as ActionResult.Failure).reason == OUVERTURE_BLOQUEE) return result
         }
-        return ActionResult.Failure("Aucun intent de recherche accepté par $pkg")
+        return ActionResult.Failure("L'appli musique n'accepte pas la recherche")
     }
 
     companion object {

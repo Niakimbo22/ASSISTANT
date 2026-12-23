@@ -1,6 +1,7 @@
 package com.nico.assistant.core.executor
 
 import com.nico.assistant.action.ActionResult
+import com.nico.assistant.action.ActionType
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
@@ -39,7 +40,9 @@ data class ExecutionReport(
      */
     fun feedbackText(): String {
         blockedBy?.let { return "${automation.name} : $it non remplie" }
-        automation.feedbackText?.takeIf { it.isNotBlank() }?.let {
+        // La phrase choisie annonce une réussite : jamais quand rien n'a marché ou que l'essentiel a raté.
+        val reussi = !stoppedEarly && failures.none { it.spec.critical } && (succeeded > 0 || total == 0)
+        automation.feedbackText?.takeIf { it.isNotBlank() && reussi }?.let {
             return SlotResolver.resolve(it, slots)
         }
         if (total == 0) return "${automation.name} n'a aucune action"
@@ -53,9 +56,16 @@ data class ExecutionReport(
         if (dit.isNotBlank()) return dit
         return when {
             success -> "OK, ${automation.name}"
-            succeeded == 0 -> "${automation.name} a échoué"
+            succeeded == 0 -> "${automation.name} a échoué" + errorMessage?.let { " : $it" }.orEmpty()
             else -> "${automation.name}, $succeeded action${plural(succeeded)} sur $total"
         }
+    }
+
+    /** Comme [feedbackText], mais muet quand la chaîne a déjà parlé : un « OK » couperait la phrase. */
+    fun texteADire(): String {
+        val dejaDit = success && automation.feedbackText.isNullOrBlank() &&
+            outcomes.any { it.spec.type == ActionType.SPEAK && it.succeeded } && outcomes.none { it.spec.type.repond }
+        return if (dejaDit) "" else feedbackText()
     }
 
     fun toLog(heardText: String, matchScore: Float, timestamp: Long): ExecutionLogEntity =

@@ -22,6 +22,7 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 /** Vocabulaire commun des bascules système : on / off / toggle. */
@@ -122,7 +123,7 @@ class ToggleBluetoothAction : SystemToggleAction() {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
 
     override suspend fun fallback(ctx: ExecutionContext, enabled: Boolean): ActionResult =
-        if (demander(ctx.context, enabled)) ActionResult.Success("Fenêtre Bluetooth ouverte")
+        if (ctx.peutOuvrir() && demander(ctx.context, enabled)) ActionResult.Success("Fenêtre Bluetooth ouverte")
         else ctx.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Réglages Bluetooth ouverts")
 
     /** Avec le pilotage de l'écran, Talos accepte lui-même la fenêtre d'Android. */
@@ -184,13 +185,22 @@ class ToggleDndAction : SystemToggleAction() {
                 "Autorise l'accès Ne pas déranger"
             )
         }
-        return runCatching {
+        runCatching {
             manager.setInterruptionFilter(
                 if (enabled) NotificationManager.INTERRUPTION_FILTER_PRIORITY
                 else NotificationManager.INTERRUPTION_FILTER_ALL
             )
-            ActionResult.Success(describe(enabled))
-        }.getOrElse { ActionResult.Failure(it.message ?: "Ne pas déranger inaccessible") }
+        }.getOrElse { return ActionResult.Failure("Ne pas déranger inaccessible") }
+        // Depuis Android 15, une appli ne coupe que son propre mode : on relit avant de l'annoncer.
+        repeat(10) {
+            if (current(ctx.context) == enabled) return ActionResult.Success(describe(enabled))
+            delay(100)
+        }
+        if (current(ctx.context) == enabled) return ActionResult.Success(describe(enabled))
+        // « Réglages » en tête : le pipeline dit alors qu'il reste un interrupteur à toucher.
+        val message = "Réglages Ne pas déranger ouverts"
+        val ecran = ctx.launch(Intent("android.settings.ZEN_MODE_SETTINGS"), message)
+        return if (ecran is ActionResult.Success) ecran else ctx.launch(Intent(Settings.ACTION_SOUND_SETTINGS), message)
     }
 }
 
@@ -239,9 +249,14 @@ class SetBrightnessAction : Action {
             ?: return ActionResult.Failure("Niveau de luminosité invalide")
         val raw = (percent * 255 / 100).coerceIn(1, 255)
 
+        // En mode automatique, Android reprendrait la main aussitôt.
         if (ctx.shizuku.isReady()) {
+            ctx.shizuku.exec("settings put system screen_brightness_mode ${Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL}")
             val result = ctx.shizuku.exec("settings put system screen_brightness $raw")
             if (result.isSuccess) return ActionResult.Success("Luminosité à $percent %")
+        }
+        if (Settings.System.canWrite(ctx.context)) runCatching {
+            Settings.System.putInt(ctx.context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
         }
         return writeSystemSetting(ctx, Settings.System.SCREEN_BRIGHTNESS, raw) {
             "Luminosité à $percent %"
@@ -327,7 +342,7 @@ class SetVolumeAction : Action {
             }
         }.getOrElse {
             // Couper la sonnerie exige l'accès Ne pas déranger sur Android récent.
-            ActionResult.Failure(it.message ?: "Volume inaccessible")
+            ActionResult.Failure("Volume inaccessible")
         }
     }
 
@@ -407,5 +422,5 @@ internal suspend fun writeSystemSetting(
     return runCatching {
         Settings.System.putInt(ctx.context.contentResolver, key, value)
         ActionResult.Success(message())
-    }.getOrElse { ActionResult.Failure(it.message ?: "Réglage inaccessible") }
+    }.getOrElse { ActionResult.Failure("Réglage inaccessible") }
 }

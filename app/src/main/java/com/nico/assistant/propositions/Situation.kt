@@ -109,6 +109,22 @@ object Phrases {
         else -> "Je remets tout comme avant ?"
     }
 
+    /** Titre et détail du compte rendu : « C'est fait » seulement pour ce que le téléphone confirme. */
+    fun bilan(faits: List<Geste>, ecran: List<Geste>, rates: List<Geste>): Pair<String, String> = when {
+        ecran.isNotEmpty() -> "Je t'ai ouvert l'écran" to
+            titres(ecran) + if (rates.isEmpty()) "" else ". Pas pu : ${titres(rates)}"
+        rates.isNotEmpty() -> (if (faits.isEmpty()) "Je n'ai pas pu" else "Fait, sauf") to titres(rates)
+        else -> "C'est fait" to titres(faits)
+    }
+
+    fun bilanRetour(faits: List<Geste>, ecran: List<Geste>, rates: List<Geste>): Pair<String, String> = when {
+        ecran.isNotEmpty() -> bilan(faits, ecran, rates)
+        rates.isNotEmpty() -> "Je n'ai pas tout remis" to titres(rates)
+        else -> "C'est remis" to titres(faits)
+    }
+
+    private fun titres(gestes: List<Geste>) = gestes.joinToString(" · ") { it.titre }
+
     fun heure(h: Int, m: Int): String = if (m == 0) "$h h" else "$h h %02d".format(m)
 
     fun jours(jours: Set<Int>): String = when (jours) {

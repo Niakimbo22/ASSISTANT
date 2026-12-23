@@ -1,12 +1,19 @@
 package com.nico.assistant.action.impl
 
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.telecom.TelecomManager
 import android.telephony.SmsManager
+import android.util.Log
+import androidx.core.content.ContextCompat
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionCategory
 import com.nico.assistant.action.ActionResult
@@ -19,6 +26,9 @@ import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.ncos.RetourNcos
 import com.nico.assistant.util.ContactResolver
+import java.util.UUID
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Appelle un numéro, ou un contact retrouvé au nom prononcé.
@@ -137,8 +147,8 @@ class SendSmsAction : Action {
         )
     )
 
-    /** Ping peut démarrer à froid. */
-    override fun timeoutMs(params: Map<String, String>): Long = 20_000L
+    /** Ping peut démarrer à froid, et Android peut mettre 20 s à confirmer l'envoi. */
+    override fun timeoutMs(params: Map<String, String>): Long = 45_000L
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val message = params.required(PARAM_MESSAGE) ?: return ActionResult.Failure("Message vide")
@@ -160,8 +170,8 @@ class SendSmsAction : Action {
             }
         }
         if (direct && ctx.context.hasPermission(Manifest.permission.SEND_SMS)) {
-            val sent = sendDirectly(ctx, number, message)
-            if (sent is ActionResult.Success) return sent
+            // Un envoi tenté, réussi ou non, se dit tel quel : rouvrir un SMS tout prêt ferait un doublon.
+            sendDirectly(ctx.context, number, message)?.let { return it }
         }
 
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}"))
@@ -169,24 +179,53 @@ class SendSmsAction : Action {
         return ctx.launch(intent, "SMS pré-rempli")
     }
 
-    private fun sendDirectly(ctx: ExecutionContext, number: String, message: String): ActionResult =
-        runCatching {
-            val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                ctx.context.getSystemService(SmsManager::class.java)
+    /**
+     * « SMS envoyé » seulement quand Android le confirme, partie par partie.
+     * @return `null` si l'envoi n'a même pas pu être tenté
+     */
+    private suspend fun sendDirectly(context: Context, number: String, message: String): ActionResult? {
+        val manager = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(SmsManager::class.java)
             } else {
                 @Suppress("DEPRECATION")
                 SmsManager.getDefault()
-            } ?: return ActionResult.Failure("Service SMS indisponible")
+            }
+        }.getOrNull() ?: return null
 
-            manager.sendMultipartTextMessage(
-                number,
-                null,
-                manager.divideMessage(message),
-                null,
-                null
-            )
-            ActionResult.Success("SMS envoyé")
-        }.getOrElse { ActionResult.Failure(it.message ?: "Envoi du SMS impossible") }
+        // Une action par envoi : la réponse d'un ancien SMS ne valide jamais le suivant.
+        val action = "${context.packageName}.SMS_ENVOYE.${UUID.randomUUID()}"
+        val reponses = Channel<Int>(Channel.UNLIMITED)
+        val recepteur = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                reponses.trySend(resultCode)
+            }
+        }
+        ContextCompat.registerReceiver(context, recepteur, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            val parties = runCatching {
+                val parties = manager.divideMessage(message)
+                val suivis = ArrayList(parties.indices.map {
+                    PendingIntent.getBroadcast(
+                        context, it, Intent(action).setPackage(context.packageName),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT
+                    )
+                })
+                manager.sendMultipartTextMessage(number, null, parties, suivis, null)
+                parties.size
+            }.getOrElse {
+                Log.w("NICO_EXEC", "SMS impossible à envoyer", it)
+                return null
+            }
+            val codes = mutableListOf<Int>()
+            withTimeoutOrNull(ATTENTE_ENVOI_MS) {
+                while (codes.size < parties) codes += reponses.receive()
+            }
+            return lireEnvoi(parties, codes)
+        } finally {
+            context.unregisterReceiver(recepteur)
+        }
+    }
 
     companion object {
         const val PARAM_MESSAGE = "message"
@@ -195,5 +234,24 @@ class SendSmsAction : Action {
         /** Même vocabulaire que les bascules système, pour que l'UI n'ait qu'un composant. */
         const val TOGGLE_OFF = "off"
         private val TOGGLE_ON_VALUES = setOf("on", "true", "1")
+
+        private const val ATTENTE_ENVOI_MS = 20_000L
+
+        /** @param codes les codes de résultat reçus d'Android, un par partie qui a répondu */
+        internal fun lireEnvoi(parties: Int, codes: List<Int>): ActionResult {
+            val erreur = codes.firstOrNull { it != Activity.RESULT_OK }
+            if (erreur == null) {
+                return if (codes.size >= parties) ActionResult.Success("SMS envoyé")
+                else ActionResult.Failure("Je ne sais pas si le SMS est parti, vérifie avant de recommencer.")
+            }
+            val raison = when (erreur) {
+                SmsManager.RESULT_ERROR_NO_SERVICE -> "pas de réseau"
+                SmsManager.RESULT_ERROR_RADIO_OFF -> "le mode avion est activé"
+                SmsManager.RESULT_ERROR_LIMIT_EXCEEDED -> "trop de SMS envoyés d'un coup"
+                else -> "Android a refusé l'envoi"
+            }
+            val debut = if (Activity.RESULT_OK in codes) "Le SMS n'est parti qu'en partie" else "Le SMS n'est pas parti"
+            return ActionResult.Failure("$debut : $raison.")
+        }
     }
 }

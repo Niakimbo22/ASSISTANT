@@ -1,5 +1,6 @@
 package com.nico.assistant.core.condition
 
+import com.nico.assistant.core.matching.TextNormalizer
 import java.util.Calendar
 
 /**
@@ -10,6 +11,12 @@ object ConditionRules {
 
     /** Les trois lettres attendues dans `days="MON,TUE"`, dans l'ordre de [Calendar]. */
     val DAY_CODES = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+
+    /** Le nom choisi figure dans l'un des [noms], sans tenir compte des accents ni de la casse. */
+    fun nomPresent(cherche: String, noms: List<String>): Boolean {
+        val voulu = TextNormalizer.normalize(cherche)
+        return voulu.isNotEmpty() && noms.any { voulu in TextNormalizer.normalize(it) }
+    }
 
     /** `"22:00"` → 1320 minutes. `null` si la valeur est illisible. */
     fun parseTime(value: String?): Int? {

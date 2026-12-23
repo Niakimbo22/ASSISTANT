@@ -35,7 +35,7 @@ class ExecutionReportTest {
     fun `un echec total le dit franchement`() {
         val report = report(ActionResult.Failure("rien"), ActionResult.Failure("non plus"))
 
-        assertEquals("Mode sortie a échoué", report.feedbackText())
+        assertEquals("Mode sortie a échoué : rien", report.feedbackText())
         assertEquals("rien", report.errorMessage)
     }
 
@@ -62,6 +62,28 @@ class ExecutionReportTest {
         )
 
         assertEquals("Je mets daft punk", report.feedbackText())
+    }
+
+    @Test
+    fun `le feedback personnalise se tait quand rien n a marche ou qu une action critique a rate`() {
+        val auto = automation(2).copy(feedbackText = "Bonne route")
+        val rien = ExecutionReport(auto, listOf(ActionOutcome(spec(0), ActionResult.Failure("Pas de GPS")), ActionOutcome(spec(1), ActionResult.Failure("non"))))
+        assertEquals("Mode sortie a échoué : Pas de GPS", rien.feedbackText())
+
+        val critique = ExecutionReport(
+            auto,
+            listOf(ActionOutcome(spec(0), ActionResult.Success()), ActionOutcome(spec(1).copy(critical = true), ActionResult.Failure("non"))),
+            stoppedEarly = true
+        )
+        assertEquals("Mode sortie, 1 action sur 2", critique.feedbackText())
+    }
+
+    @Test
+    fun `rien a ajouter quand la chaine a deja parle`() {
+        val parle = report(ActionResult.Success())
+        assertEquals("", parle.texteADire())
+        assertEquals("Bonne route", parle.copy(automation = automation(1).copy(feedbackText = "Bonne route")).texteADire())
+        assertEquals("Mode sortie a échoué : non", report(ActionResult.Failure("non")).texteADire())
     }
 
     @Test

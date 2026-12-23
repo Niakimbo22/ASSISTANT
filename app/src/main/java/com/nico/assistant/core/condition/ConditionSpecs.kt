@@ -29,16 +29,6 @@ object ConditionSpecs {
             )
         )
 
-        ConditionType.WIFI_CONNECTED -> listOf(
-            ParamSpec(
-                key = "ssid",
-                label = "Nom du réseau",
-                type = ParamType.TEXT,
-                required = false,
-                hint = "Vide = n'importe quel réseau"
-            )
-        )
-
         ConditionType.BATTERY_BELOW -> listOf(
             ParamSpec(key = "level", label = "Seuil (%)", type = ParamType.NUMBER, default = "20")
         )
@@ -57,7 +47,7 @@ object ConditionSpecs {
             ParamSpec(key = "package", label = "Application", type = ParamType.APP_PICKER)
         )
 
-        ConditionType.CHARGING, ConditionType.HEADPHONES_PLUGGED -> emptyList()
+        ConditionType.WIFI_CONNECTED, ConditionType.CHARGING, ConditionType.HEADPHONES_PLUGGED -> emptyList()
     }
 
     /** Valeurs par défaut d'une condition qu'on vient d'ajouter. */
@@ -68,7 +58,10 @@ object ConditionSpecs {
     fun summarize(condition: Condition): String {
         val details = condition.params.entries
             .filter { it.value.isNotBlank() }
-            .joinToString(" · ") { "${it.key} = ${it.value}" }
+            .joinToString(" · ") {
+                if (it.key == "ssid") "réseau « ${it.value} » : le nom n'est plus vérifiable, recrée la condition"
+                else "${it.key} = ${it.value}"
+            }
         return if (condition.negated) {
             listOf("inversée", details).filter { it.isNotBlank() }.joinToString(" · ")
         } else {
