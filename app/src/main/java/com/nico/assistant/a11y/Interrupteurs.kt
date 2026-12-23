@@ -114,12 +114,21 @@ object Interrupteurs {
         return touche
     }
 
+    /** Pendant que le panneau glisse, Android refuse le toucher : on recommence jusqu'à ce qu'il l'accepte. */
+    private suspend fun insister(voulu: Boolean, etat: () -> Boolean?, bouton: () -> Element?): Boolean {
+        repeat(3) {
+            if (attendre(TROUVER_MS) { bouton()?.takeIf { it.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true } } == null) return false
+            if (attendre(CHANGER_MS) { true.takeIf { etat() == voulu } } != null) return true
+        }
+        return true
+    }
+
     /** Le petit panneau par-dessus l'écran ; refermé dans tous les cas, l'appelant le rouvre s'il le faut. */
     private suspend fun parLePanneau(context: Context, cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
         val ouvert = runCatching { context.startActivity(Intent(cible.panneau).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
         if (!ouvert) return false
         delay(400)
-        val touche = attendre(TROUVER_MS) { trouver(cible) }?.let { toucher(it, voulu, etat) } == true
+        val touche = insister(voulu, etat) { trouver(cible) }
         MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         delay(300)
         return touche
@@ -128,10 +137,9 @@ object Interrupteurs {
     /** Le volet qu'on tire du haut de l'écran, avec ses boutons. */
     private suspend fun parLeVolet(cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
         if (!MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return false
-        val bouton = attendre(TROUVER_MS) {
+        val touche = insister(voulu, etat) {
             MusicAccessibilityService.racine()?.takeIf { it.packageName == "com.android.systemui" }?.let { choisir(lire(it, 0), cible.mots) }
         }
-        val touche = bouton?.let { toucher(it, voulu, etat) } == true
         MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         delay(300)
         return touche
