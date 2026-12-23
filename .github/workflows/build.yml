@@ -13,7 +13,8 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # Sur la branche par défaut, une publication commencée va jusqu'au bout.
+  cancel-in-progress: ${{ github.ref_name != github.event.repository.default_branch }}
 
 jobs:
   build:
@@ -94,8 +95,21 @@ jobs:
           body: |
             Dernier build de la branche par défaut.
             numero-build: ${{ github.run_number }}
-          files: |
-            publication/nicoassistant-debug.apk
-            publication/version.json
+          files: publication/nicoassistant-debug.apk
+          make_latest: true
+          prerelease: false
+
+      # En second : l'appli ne doit jamais lire un version.json dont l'APK n'est pas encore là.
+      - name: Publier version.json
+        if: github.ref_name == github.event.repository.default_branch
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-debug
+          target_commitish: ${{ github.sha }}
+          name: NicoAssistant — build ${{ github.run_number }}
+          body: |
+            Dernier build de la branche par défaut.
+            numero-build: ${{ github.run_number }}
+          files: publication/version.json
           make_latest: true
           prerelease: false
