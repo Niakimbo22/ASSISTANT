@@ -2,6 +2,7 @@ package com.nico.assistant.ui.settings
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nico.assistant.a11y.MusicAccessibilityService
@@ -51,7 +52,10 @@ class SystemSettingsViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             _testResult.value = shizuku.exec("echo ok").fold(
                 onSuccess = { "Réponse : ${it.trim().ifBlank { "(vide)" }}" },
-                onFailure = { "Échec : ${it.message}" }
+                onFailure = {
+                    Log.w(TAG, "Test Shizuku raté", it)
+                    "Échec : Shizuku n'a pas répondu."
+                }
             )
         }
     }
@@ -98,8 +102,11 @@ class SystemSettingsViewModel(application: Application) : AndroidViewModel(appli
                         it.write(json.toByteArray())
                     } ?: error("Fichier inaccessible")
                 }
-                "${automations.size} automatisations exportées"
-            }.getOrElse { "Export impossible : ${it.message}" }
+                "${compte(automations.size)} ${if (automations.size > 1) "exportés" else "exporté"}"
+            }.getOrElse {
+                Log.w(TAG, "Export raté", it)
+                "Export impossible : je n'ai pas pu écrire le fichier."
+            }
         }
     }
 
@@ -117,8 +124,11 @@ class SystemSettingsViewModel(application: Application) : AndroidViewModel(appli
                 }
                 val imported = AutomationTransfer.import(text, regenerateIds = true).getOrThrow()
                 imported.forEach { repository.save(it) }
-                "${imported.size} automatisations importées"
-            }.getOrElse { "Import impossible : ${it.message}" }
+                "${compte(imported.size)} ${if (imported.size > 1) "importés" else "importé"}"
+            }.getOrElse {
+                Log.w(TAG, "Import raté", it)
+                messageImportRate(it)
+            }
         }
     }
 
@@ -127,4 +137,15 @@ class SystemSettingsViewModel(application: Application) : AndroidViewModel(appli
     }
 
     private suspend fun AutomationRepository.observeAllOnce() = observeAll().first()
+
+    internal companion object {
+        private const val TAG = "NICO_EXEC"
+
+        fun compte(n: Int) = "$n raccourci${if (n > 1) "s" else ""}"
+
+        /** Jamais le texte de l'exception : il est technique, souvent en anglais. */
+        fun messageImportRate(erreur: Throwable): String =
+            if (erreur is AutomationTransfer.VersionTropRecente) "Import impossible : ce fichier vient d'une version plus récente de Talos."
+            else "Import impossible : je n'ai pas trouvé de raccourcis lisibles dans ce fichier."
+    }
 }

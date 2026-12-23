@@ -1,6 +1,7 @@
 package com.nico.assistant.data.transfer
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.RunAutomationAction
 import com.nico.assistant.core.condition.Condition
 import com.nico.assistant.data.db.ConditionType
 import com.nico.assistant.data.db.MatchMode
@@ -76,11 +77,27 @@ object AutomationTransfer {
     fun import(text: String, regenerateIds: Boolean = false): Result<List<Automation>> =
         runCatching {
             val bundle = json.decodeFromString(AutomationBundle.serializer(), text)
-            require(bundle.version <= AutomationBundle.FORMAT_VERSION) {
-                "Fichier écrit par une version plus récente (v${bundle.version})"
-            }
-            bundle.automations.map { it.toDomain(regenerateIds) }
+            if (bundle.version > AutomationBundle.FORMAT_VERSION) throw VersionTropRecente(bundle.version)
+            val lus = bundle.automations.map { it.toDomain() }
+            if (regenerateIds) renumeroter(lus) else lus
         }
+
+    class VersionTropRecente(version: Int) : IllegalArgumentException("Fichier écrit par une version plus récente (v$version)")
+
+    /** Nouveaux identifiants, et les « lancer un autre raccourci » suivent. */
+    private fun renumeroter(lus: List<Automation>): List<Automation> {
+        val nouveaux = lus.associate { it.id to UUID.randomUUID().toString() }
+        return lus.map { a ->
+            a.copy(
+                id = nouveaux.getValue(a.id),
+                actions = a.actions.map { action ->
+                    val cible = action.params[RunAutomationAction.PARAM_AUTOMATION_ID]
+                        ?.takeIf { action.type == ActionType.RUN_AUTOMATION }?.let(nouveaux::get)
+                    if (cible == null) action else action.copy(params = action.params + (RunAutomationAction.PARAM_AUTOMATION_ID to cible))
+                }
+            )
+        }
+    }
 
     private fun Automation.toDto() = AutomationDto(
         id = id,
@@ -104,10 +121,10 @@ object AutomationTransfer {
         }
     )
 
-    private fun AutomationDto.toDomain(regenerateIds: Boolean): Automation {
+    private fun AutomationDto.toDomain(): Automation {
         require(name.isNotBlank()) { "Automatisation sans nom" }
         return Automation(
-            id = if (regenerateIds) UUID.randomUUID().toString() else id,
+            id = id,
             name = name,
             enabled = enabled,
             phrases = phrases,
