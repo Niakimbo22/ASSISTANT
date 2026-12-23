@@ -3,6 +3,8 @@ package com.nico.assistant.action.impl
 import android.app.Application
 import android.app.SearchManager
 import android.content.Intent
+import android.net.wifi.WifiManager
+import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
 import com.nico.assistant.R
 import com.nico.assistant.action.Action
@@ -126,6 +128,16 @@ class ActionsTest {
         val intent = lastActivity()
         assertEquals(Intent.ACTION_DIAL, intent.action)
         assertEquals("tel:0612345678", intent.data.toString())
+    }
+
+    @Test
+    fun `en mode avion, l appel est refuse franchement, sauf un numero d urgence`() = runTest {
+        Settings.Global.putInt(application.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 1)
+        @Suppress("DEPRECATION")
+        application.getSystemService(WifiManager::class.java).isWifiEnabled = false
+        val refus = CallNumberAction().execute(ctx, mapOf("number" to "0612345678"))
+        assertEquals("Le mode avion est activé, je ne peux pas appeler.", (refus as ActionResult.Failure).reason)
+        assertTrue(CallNumberAction().execute(ctx, mapOf("number" to "112")) is ActionResult.Success)
     }
 
     @Test

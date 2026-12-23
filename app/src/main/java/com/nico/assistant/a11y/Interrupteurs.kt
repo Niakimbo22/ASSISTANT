@@ -117,7 +117,7 @@ object Interrupteurs {
     /** Pendant que le panneau glisse, Android refuse le toucher : on recommence jusqu'à ce qu'il l'accepte. */
     private suspend fun insister(voulu: Boolean, etat: () -> Boolean?, bouton: () -> Element?): Boolean {
         repeat(3) {
-            if (attendre(TROUVER_MS) { bouton()?.takeIf { it.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true } } == null) return false
+            if (attendre(TROUVER_MS) { bouton()?.takeIf { b -> runCatching { b.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true } } == null) return false
             if (attendre(CHANGER_MS) { true.takeIf { etat() == voulu } } != null) return true
         }
         return true

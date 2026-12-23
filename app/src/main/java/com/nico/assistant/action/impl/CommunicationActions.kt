@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.telecom.TelecomManager
@@ -25,6 +26,7 @@ import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.ncos.RetourNcos
+import com.nico.assistant.propositions.Effets
 import com.nico.assistant.util.ContactResolver
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
@@ -70,6 +72,10 @@ class CallNumberAction : Action {
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val number = resolveNumber(ctx, params) ?: return numberFailure(ctx, params)
+        // Android refuserait après coup, alors que Talos aurait dit « C'est parti ». Un numéro d'urgence passe toujours.
+        if (Effets.avion(ctx.context) && !wifiAllume(ctx.context) && number.count { it.isDigit() } > 3) {
+            return ActionResult.Failure("Le mode avion est activé, je ne peux pas appeler.")
+        }
 
         val uri = Uri.parse("tel:${Uri.encode(number)}")
         if (ctx.context.hasPermission(Manifest.permission.CALL_PHONE)) {
@@ -85,6 +91,10 @@ class CallNumberAction : Action {
         const val PARAM_CONTACT = "contact"
         const val PARAM_NUMBER = "number"
         const val PARAM_SPEAKER = "speaker"
+
+        /** En mode avion, un appel peut encore passer par le Wi-Fi. */
+        private fun wifiAllume(context: Context): Boolean =
+            context.applicationContext.getSystemService(WifiManager::class.java)?.isWifiEnabled == true
 
         internal fun resolveNumber(ctx: ExecutionContext, params: Map<String, String>): String? {
             params.required(PARAM_NUMBER)?.let { return it }
