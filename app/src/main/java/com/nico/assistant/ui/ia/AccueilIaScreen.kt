@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,8 +92,8 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
     val context = LocalContext.current
     val reglages = remember { ReglagesIa(context) }
     val haptics = rememberHaptics()
-    val rejoue = remember { reglages.accueilVu }
-    var cerveau by remember {
+    val rejoue = rememberSaveable { reglages.accueilVu }
+    var cerveau by rememberSaveable {
         mutableStateOf(reglages.cerveau.takeIf { rejoue || it != ChoixCerveau.AUCUN } ?: ChoixCerveau.LES_DEUX)
     }
     var cleValide by remember { mutableStateOf(reglages.modeleGemini.isNotBlank()) }
@@ -110,8 +111,8 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
             }
         }
     }
-    var index by remember { mutableIntStateOf(0) }
-    var sens by remember { mutableIntStateOf(1) }
+    var index by rememberSaveable { mutableIntStateOf(0) }
+    var sens by rememberSaveable { mutableIntStateOf(1) }
     val etape = etapes[index.coerceIn(0, etapes.lastIndex)]
 
     fun finir(essai: Boolean) {
@@ -137,10 +138,10 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
     BackHandler(enabled = index > 0) { precedent() }
 
     // La séance s'ouvre par-dessus : au retour, l'accueil reprend où il en était.
-    var seance by remember { mutableStateOf(false) }
+    var seance by rememberSaveable { mutableStateOf(false) }
     var voixApprise by remember { mutableStateOf(QuiParle.existe(context)) }
 
-    var discussion by remember { mutableStateOf(false) }
+    var discussion by rememberSaveable { mutableStateOf(false) }
     val souvenirs by remember { MemoireTalos.de(context) }.souvenirs.collectAsState()
 
     // Le bouton principal dit ce qui va se passer, et devient « Plus tard » quand l'étape n'est pas faite.

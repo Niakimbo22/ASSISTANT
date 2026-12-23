@@ -1,16 +1,15 @@
 package com.nico.assistant
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -28,8 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nico.assistant.a11y.MusicAccessibilityService
@@ -51,6 +53,7 @@ import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
+import com.nico.assistant.ui.maj.OuvrirInstallation
 import com.nico.assistant.ui.connaissance.ConnaissanceScreen
 import com.nico.assistant.ui.ncos.NcosScreen
 import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
@@ -64,6 +67,9 @@ import com.nico.assistant.ui.settings.SystemSettingsViewModel
 import com.nico.assistant.ui.settings.TalosSetupScreen
 import com.nico.assistant.ui.settings.rememberResumeCount
 import com.nico.assistant.ui.theme.Appearance
+import com.nico.assistant.ui.theme.IosAlert
+import com.nico.assistant.ui.theme.IosAlertButton
+import com.nico.assistant.ui.theme.barresSelon
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosMotion
 import com.nico.assistant.ui.theme.NicoAssistantTheme
@@ -83,19 +89,18 @@ class MainActivity : ComponentActivity() {
     private val newShortcutPhrase = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-        )
+        val prefsDepart = Prefs(this)
+        barres(runCatching { Appearance.valueOf(prefsDepart.appearance) }.getOrDefault(Appearance.AUTO))
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         AssistantSession.init(this)
-        consume(intent)
+        // Recréée (rotation, thème) : la demande a déjà été traitée, le micro ne se rouvre pas.
+        if (savedInstanceState == null) consume(intent)
         setContent {
             val prefs = remember { Prefs(this) }
             var appearance by remember {
                 mutableStateOf(runCatching { Appearance.valueOf(prefs.appearance) }.getOrDefault(Appearance.AUTO))
             }
+            LaunchedEffect(appearance) { barres(appearance) }
             NicoAssistantTheme(appearance) {
                 AppRoot(
                     listenRequested = listenRequested,
@@ -108,6 +113,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    private fun barres(appearance: Appearance) {
+        barresSelon(appearance)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
     }
 
     override fun onResume() {
@@ -203,22 +213,37 @@ private fun AppRoot(
     val wakeWord = remember(talosStatus, resume) { TalosService.wordLabel(context) }
     val isDefaultAssistant = remember(resume) { DefaultAssistant.isHeld(context) }
 
-    // Première ouverture depuis l'arrivée de l'IA : son accueil d'abord.
-    var backStack by remember {
+    // Première ouverture depuis l'arrivée de l'IA : son accueil d'abord. La pile est gardée en
+    // noms d'écrans : rotation ou changement de thème ne ramènent plus à l'accueil.
+    var noms by rememberSaveable {
         val premiereFois = !ReglagesIa(context).accueilVu
         val nouveau = QuoiDeNeuf.aMontrer(context, premiereFois)
-        mutableStateOf(listOfNotNull(Screen.HOME, Screen.ACCUEIL_IA.takeIf { premiereFois }, Screen.NOUVEAUTES.takeIf { nouveau }))
+        mutableStateOf(ArrayList(listOfNotNull(Screen.HOME, Screen.ACCUEIL_IA.takeIf { premiereFois }, Screen.NOUVEAUTES.takeIf { nouveau }).map { it.name }))
     }
+    // Processus recréé par Android : le brouillon n'existe plus, l'éditeur ne se rouvre pas vide.
+    remember {
+        val editeur = noms.indexOf(Screen.EDITOR.name)
+        if (editeur > 0 && !editorViewModel.charge) noms = ArrayList(noms.take(editeur))
+        true
+    }
+    val backStack = noms.map { Screen.valueOf(it) }
     val screen = backStack.last()
-    fun push(target: Screen) {
-        backStack = backStack + target
+    // Garde par écran le défilement et ce qui est saisi, pour le retour en arrière.
+    val etats = rememberSaveableStateHolder()
+    fun aller(pile: List<Screen>) {
+        // Un écran où l'on entre repart du début ; ceux qu'on retrouve restent où ils étaient.
+        pile.filterNot { it.name in noms }.forEach { etats.removeState(it.name) }
+        noms = ArrayList(pile.map { it.name })
     }
+    fun push(target: Screen) = aller(noms.map { Screen.valueOf(it) } + target)
     fun pop() {
-        if (backStack.size > 1) backStack = backStack.dropLast(1)
+        if (noms.size > 1) noms = ArrayList(noms.dropLast(1))
     }
 
     // Autorisations « boîte de dialogue » (micro, notifications) ; les autres ouvrent les réglages.
-    var pendingTalosStart by remember { mutableStateOf(false) }
+    var pendingTalosStart by rememberSaveable { mutableStateOf(false) }
+    // Demandées par un geste de l'utilisateur : refusées pour de bon, on ouvre la fiche de l'appli.
+    var demandees by rememberSaveable { mutableStateOf(ArrayList<String>()) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (pendingTalosStart && result[Manifest.permission.RECORD_AUDIO] != false &&
             Permission.MICRO.isGranted(context)
@@ -227,10 +252,18 @@ private fun AppRoot(
             talosEnabled = true
         }
         pendingTalosStart = false
+        val activite = context as? Activity
+        val bloquee = activite != null && demandees.any {
+            result[it] == false && !ActivityCompat.shouldShowRequestPermissionRationale(activite, it)
+        }
+        demandees = ArrayList()
+        // Android n'affichera plus sa fenêtre : sans ça, le bouton ne ferait rien.
+        if (bloquee) Permission.MICRO.openSettings(context)
     }
     fun requestPermission(permission: Permission) {
         val runtime = permission.runtimePermissions
         if (runtime.isNotEmpty() && !permission.isGranted(context)) {
+            demandees = ArrayList(runtime)
             permissionLauncher.launch(runtime.toTypedArray())
         } else {
             permission.openSettings(context)
@@ -244,7 +277,23 @@ private fun AppRoot(
             .flatMap { it.runtimePermissions }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
     }
-    LaunchedEffect(Unit) { demanderLeNecessaire() }
+    var dejaDemande by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!dejaDemande) demanderLeNecessaire()
+        dejaDemande = true
+    }
+
+    // Un raccourci à créer depuis une phrase : jamais par-dessus un brouillon modifié sans demander.
+    var aRemplacer by rememberSaveable { mutableStateOf<String?>(null) }
+    fun ouvrirEditeur(phrase: String) {
+        editorViewModel.load(null, initialPhrase = phrase)
+        val pile = noms.map { Screen.valueOf(it) }
+        val place = pile.indexOf(Screen.EDITOR)
+        aller(if (place >= 0) pile.take(place + 1) else pile + Screen.EDITOR)
+    }
+    fun creerDepuis(phrase: String) {
+        if (Screen.EDITOR.name in noms && editorViewModel.modifie) aRemplacer = phrase else ouvrirEditeur(phrase)
+    }
 
     // Déclenchement externe (tuile, widget, raccourci) : la carte d'écoute s'ouvre par-dessus.
     LaunchedEffect(listenRequested.value) {
@@ -258,8 +307,7 @@ private fun AppRoot(
     LaunchedEffect(newShortcutPhrase.value) {
         val phrase = newShortcutPhrase.value ?: return@LaunchedEffect
         newShortcutPhrase.value = null
-        editorViewModel.load(null, initialPhrase = phrase)
-        backStack = listOf(Screen.HOME, Screen.EDITOR)
+        creerDepuis(phrase)
     }
 
     fun toggleTalos(on: Boolean) {
@@ -270,6 +318,7 @@ private fun AppRoot(
             }
             !Permission.MICRO.isGranted(context) -> {
                 pendingTalosStart = true
+                demandees = ArrayList(Permission.MICRO.runtimePermissions)
                 permissionLauncher.launch(
                     (Permission.MICRO.runtimePermissions + Permission.NOTIFICATIONS.runtimePermissions).toTypedArray()
                 )
@@ -311,104 +360,108 @@ private fun AppRoot(
             label = "navigation",
             modifier = Modifier.fillMaxSize()
         ) { current ->
-            when (current) {
-                Screen.HOME -> AutomationListScreen(
-                    viewModel = listViewModel,
-                    talosStatus = talosStatus,
-                    talosEnabled = talosEnabled,
-                    wakeWord = wakeWord,
-                    isDefaultAssistant = isDefaultAssistant,
-                    onMakeDefault = { DefaultAssistant.openSettings(context) },
-                    listening = voiceState is AssistantState.Listening,
-                    voiceLevel = (voiceState as? AssistantState.Listening)?.level ?: 0f,
-                    onToggleTalos = ::toggleTalos,
-                    onOpenTalos = { push(Screen.TALOS) },
-                    onCreate = {
-                        editorViewModel.load(null)
-                        push(Screen.EDITOR)
-                    },
-                    onEdit = { automation ->
-                        editorViewModel.edit(automation)
-                        push(Screen.EDITOR)
-                    },
-                    onMic = {
-                        if (voiceState is AssistantState.Idle) voiceViewModel.listen() else voiceViewModel.reset()
-                    },
-                    onOpenSettings = { push(Screen.SETTINGS) },
-                    topBanner = { BandeauMiseAJour() }
-                )
+            etats.SaveableStateProvider(current.name) {
+                when (current) {
+                    Screen.HOME -> AutomationListScreen(
+                        viewModel = listViewModel,
+                        talosStatus = talosStatus,
+                        talosEnabled = talosEnabled,
+                        wakeWord = wakeWord,
+                        isDefaultAssistant = isDefaultAssistant,
+                        onMakeDefault = { DefaultAssistant.openSettings(context) },
+                        listening = voiceState is AssistantState.Listening,
+                        voiceLevel = (voiceState as? AssistantState.Listening)?.level ?: 0f,
+                        onToggleTalos = ::toggleTalos,
+                        onOpenTalos = { push(Screen.TALOS) },
+                        onCreate = {
+                            editorViewModel.load(null)
+                            push(Screen.EDITOR)
+                        },
+                        onEdit = { automation ->
+                            editorViewModel.edit(automation)
+                            push(Screen.EDITOR)
+                        },
+                        onMic = {
+                            if (voiceState is AssistantState.Idle) voiceViewModel.listen() else voiceViewModel.reset()
+                        },
+                        onOpenSettings = { push(Screen.SETTINGS) },
+                        topBanner = { BandeauMiseAJour() }
+                    )
 
-                Screen.EDITOR -> EditorScreen(
-                    viewModel = editorViewModel,
-                    wakeWord = wakeWord,
-                    isBackendAvailable = isBackendAvailable,
-                    onBack = { pop() }
-                )
+                    Screen.EDITOR -> EditorScreen(
+                        viewModel = editorViewModel,
+                        wakeWord = wakeWord,
+                        isBackendAvailable = isBackendAvailable,
+                        carteOuverte = voiceState !is AssistantState.Idle,
+                        onBack = { pop() }
+                    )
 
-                Screen.SETTINGS -> SystemSettingsScreen(
-                    viewModel = settingsViewModel,
-                    appearance = appearance,
-                    onAppearanceChange = onAppearanceChange,
-                    onBack = { pop() },
-                    onOpenTalos = { push(Screen.TALOS) },
-                    onApprendreVoix = { push(Screen.VOIX) },
-                    onOpenLogs = { push(Screen.LOGS) },
-                    onOpenIa = { push(Screen.IA) },
-                    onOpenNcos = { push(Screen.NCOS) },
-                    onVoirNouveautes = { push(Screen.NOUVEAUTES) },
-                    onOpenPropositions = { push(Screen.PROPOSITIONS) },
-                    // Comme au premier lancement : mêmes demandes, même parcours, retour à l'écran d'accueil.
-                    onRejouerAccueil = {
-                        demanderLeNecessaire()
-                        backStack = listOf(Screen.HOME, Screen.ACCUEIL_IA)
-                    },
-                    onRequestPermission = ::requestPermission
-                )
+                    Screen.SETTINGS -> SystemSettingsScreen(
+                        viewModel = settingsViewModel,
+                        appearance = appearance,
+                        onAppearanceChange = onAppearanceChange,
+                        onBack = { pop() },
+                        onOpenTalos = { push(Screen.TALOS) },
+                        onApprendreVoix = { push(Screen.VOIX) },
+                        onOpenLogs = { push(Screen.LOGS) },
+                        onOpenIa = { push(Screen.IA) },
+                        onOpenNcos = { push(Screen.NCOS) },
+                        onVoirNouveautes = { push(Screen.NOUVEAUTES) },
+                        onOpenPropositions = { push(Screen.PROPOSITIONS) },
+                        // Comme au premier lancement : mêmes demandes, même parcours, retour à l'écran d'accueil.
+                        onRejouerAccueil = {
+                            demanderLeNecessaire()
+                            aller(listOf(Screen.HOME, Screen.ACCUEIL_IA))
+                        },
+                        onRequestPermission = ::requestPermission
+                    )
 
-                Screen.TALOS -> TalosSetupScreen(
-                    onBack = { pop() },
-                    onRequestPermission = ::requestPermission,
-                    onApprendreVoix = { push(Screen.VOIX) }
-                )
+                    Screen.TALOS -> TalosSetupScreen(
+                        onBack = { pop() },
+                        onRequestPermission = ::requestPermission,
+                        onApprendreVoix = { push(Screen.VOIX) },
+                        onToggle = ::toggleTalos
+                    )
 
-                Screen.VOIX -> ApprendreVoixScreen(onBack = { pop() })
+                    Screen.VOIX -> ApprendreVoixScreen(onBack = { pop() })
 
-                Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
+                    Screen.LOGS -> LogsScreen(viewModel = logsViewModel, onBack = { pop() })
 
-                Screen.IA -> ReglagesIaScreen(
-                    onBack = { pop() },
-                    onDiscuter = { if (Permission.MICRO.isGranted(context)) push(Screen.CONNAISSANCE) else requestPermission(Permission.MICRO) }
-                )
+                    Screen.IA -> ReglagesIaScreen(
+                        onBack = { pop() },
+                        onDiscuter = { if (Permission.MICRO.isGranted(context)) push(Screen.CONNAISSANCE) else requestPermission(Permission.MICRO) }
+                    )
 
-                Screen.CONNAISSANCE -> ConnaissanceScreen(onBack = { pop() })
+                    Screen.CONNAISSANCE -> ConnaissanceScreen(onBack = { pop() })
 
-                Screen.NCOS -> NcosScreen(onBack = { pop() })
+                    Screen.NCOS -> NcosScreen(onBack = { pop() })
 
-                Screen.NOUVEAUTES -> {
-                    val deja = remember { !QuoiDeNeuf.aMontrer(context, premiereFois = false) }
-                    QuoiDeNeufScreen(
-                        attendre = !deja,
-                        onFermer = {
-                            QuoiDeNeuf.noterVu(context)
+                    Screen.NOUVEAUTES -> {
+                        val deja = remember { !QuoiDeNeuf.aMontrer(context, premiereFois = false) }
+                        QuoiDeNeufScreen(
+                            attendre = !deja,
+                            onFermer = {
+                                QuoiDeNeuf.noterVu(context)
+                                pop()
+                            }
+                        )
+                    }
+
+                    Screen.PROPOSITIONS -> PropositionsScreen(
+                        onBack = { pop() },
+                        onOuvrirEcoute = { push(Screen.TALOS) },
+                        onRequestPermission = ::requestPermission
+                    )
+
+                    Screen.ACCUEIL_IA -> AccueilIaScreen(
+                        onTerminer = { pop() },
+                        onEssayer = {
                             pop()
-                        }
+                            voiceViewModel.listen()
+                        },
+                        onRequestPermission = ::requestPermission
                     )
                 }
-
-                Screen.PROPOSITIONS -> PropositionsScreen(
-                    onBack = { pop() },
-                    onOuvrirEcoute = { push(Screen.TALOS) },
-                    onRequestPermission = ::requestPermission
-                )
-
-                Screen.ACCUEIL_IA -> AccueilIaScreen(
-                    onTerminer = { pop() },
-                    onEssayer = {
-                        pop()
-                        voiceViewModel.listen()
-                    },
-                    onRequestPermission = ::requestPermission
-                )
             }
         }
 
@@ -425,10 +478,27 @@ private fun AppRoot(
                 // construit à l'usage.
                 onCreateAutomation = { phrase ->
                     voiceViewModel.reset()
-                    editorViewModel.load(null, initialPhrase = phrase)
-                    if (screen != Screen.EDITOR) push(Screen.EDITOR)
+                    creerDepuis(phrase)
                 }
             )
         }
+    }
+
+    // La confirmation d'une mise à jour s'ouvre quel que soit l'écran.
+    OuvrirInstallation()
+
+    aRemplacer?.let { phrase ->
+        IosAlert(
+            title = "Remplacer le brouillon ?",
+            message = "Le raccourci en cours de modification n'est pas enregistré.",
+            buttons = listOf(
+                IosAlertButton("Le garder", bold = true) { aRemplacer = null },
+                IosAlertButton("Remplacer", destructive = true) {
+                    aRemplacer = null
+                    ouvrirEditeur(phrase)
+                }
+            ),
+            onDismiss = { aRemplacer = null }
+        )
     }
 }

@@ -29,6 +29,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -59,6 +62,41 @@ private data class Affichage(
 )
 
 /**
+ * Ouvre l'écran d'Android qu'attend l'installation (confirmation, ou autorisation d'installer),
+ * une fois par état. Posé à la racine : « Mettre à jour » depuis les Réglages aboutit aussi.
+ */
+@Composable
+fun OuvrirInstallation() {
+    val contexte = LocalContext.current
+    val etat by PiloteMiseAJour.etat.collectAsState()
+    val cycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val auPremierPlan = cycle.isAtLeast(Lifecycle.State.RESUMED)
+    var traite by remember { mutableStateOf<EtatMiseAJour?>(null) }
+
+    LaunchedEffect(etat, auPremierPlan) {
+        if (!auPremierPlan || etat === traite) return@LaunchedEffect
+        traite = etat
+        when (val courant = etat) {
+            is EtatMiseAJour.ConfirmationRequise -> ouvrirConfirmation(contexte, courant.confirmation)
+            is EtatMiseAJour.AutorisationRequise -> if (!courant.reglagesOuverts) {
+                ouvrirReglageInstallation(contexte)
+                PiloteMiseAJour.reglagesInstallationOuverts()
+            }
+            else -> Unit
+        }
+    }
+}
+
+/** Rouvre à la demande ce que l'installation attend (fenêtre fermée trop vite). */
+fun reprendreInstallation(contexte: Context, etat: EtatMiseAJour) {
+    when (etat) {
+        is EtatMiseAJour.ConfirmationRequise -> ouvrirConfirmation(contexte, etat.confirmation)
+        is EtatMiseAJour.AutorisationRequise -> ouvrirReglageInstallation(contexte)
+        else -> Unit
+    }
+}
+
+/**
  * Bandeau de mise à jour, en tête de l'accueil (même comportement que les apps NCOS : jamais
  * bloquant, toujours fermable). Le téléchargement démarre tout seul, une fois par build ; il
  * ne reste qu'à valider la confirmation d'Android, qui s'ouvre d'elle-même.
@@ -79,18 +117,6 @@ fun BandeauMiseAJour(modifier: Modifier = Modifier) {
             PiloteMiseAJour.accepter()
         }
     }
-    LaunchedEffect(etat, auPremierPlan) {
-        if (!auPremierPlan) return@LaunchedEffect
-        when (val courant = etat) {
-            is EtatMiseAJour.ConfirmationRequise -> ouvrirConfirmation(contexte, courant.confirmation)
-            is EtatMiseAJour.AutorisationRequise -> if (!courant.reglagesOuverts) {
-                ouvrirReglageInstallation(contexte)
-                PiloteMiseAJour.reglagesInstallationOuverts()
-            }
-            else -> Unit
-        }
-    }
-
     val affichage = affichagePour(etat, contexte)
     AnimatedVisibility(
         visible = affichage != null,
@@ -127,7 +153,7 @@ private fun Bandeau(a: Affichage) {
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(colors.accent)
-                        .clickable(onClick = a.surAction)
+                        .clickable(role = Role.Button, onClick = a.surAction)
                         .padding(horizontal = 14.dp, vertical = 7.dp)
                 ) {
                     Text(label, style = IosType.subheadline, color = Color.White)
@@ -141,7 +167,7 @@ private fun Bandeau(a: Affichage) {
                     modifier = Modifier
                         .padding(start = 6.dp)
                         .size(22.dp)
-                        .clickable(interactionSource = null, indication = null, onClick = PiloteMiseAJour::ecarter)
+                        .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = PiloteMiseAJour::ecarter)
                 )
             }
         }
