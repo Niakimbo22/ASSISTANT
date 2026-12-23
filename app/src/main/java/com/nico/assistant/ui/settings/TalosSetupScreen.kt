@@ -248,6 +248,7 @@ fun TalosSetupScreen(
                         IosRow(
                             title = permission.title,
                             subtitle = permission.why,
+                            subtitleMaxLines = 3,
                             icon = {
                                 IosIconTile(if (ok) Symbols.Check else Symbols.WarningFilled, if (ok) colors.green else colors.orange)
                             },

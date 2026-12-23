@@ -90,7 +90,8 @@ object Interrupteurs {
         Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
         // Réussi : on rend l'écran d'avant. Raté : on laisse les réglages ouverts, l'utilisateur finit.
         if (fait) for (i in 0..ouverts) {
-            if (racineDesReglages() == null) break
+            // Seulement si les réglages sont devant : un « retour » de trop fermerait l'appli de l'utilisateur.
+            if ("settings" !in MusicAccessibilityService.racine()?.packageName?.toString().orEmpty()) break
             MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(300)
         }
@@ -138,7 +139,7 @@ object Interrupteurs {
     private suspend fun parLeVolet(cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
         if (!MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return false
         val touche = insister(voulu, etat) {
-            MusicAccessibilityService.racine()?.takeIf { it.packageName == "com.android.systemui" }?.let { tuile(lire(it, 0), cible.mots) }
+            MusicAccessibilityService.racine { it == "com.android.systemui" }?.let { tuile(lire(it, 0), cible.mots) }
         }
         MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         delay(300)
@@ -163,7 +164,7 @@ object Interrupteurs {
 
     /** Jamais ailleurs que dans les réglages d'Android : un interrupteur d'une autre appli ne nous regarde pas. */
     private fun racineDesReglages(): AccessibilityNodeInfo? =
-        MusicAccessibilityService.racine()?.takeIf { "settings" in it.packageName?.toString().orEmpty() }
+        MusicAccessibilityService.racine { "settings" in it }
 
     private fun trouver(cible: Cible): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots) }
 

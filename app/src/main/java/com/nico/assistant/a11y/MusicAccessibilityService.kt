@@ -442,6 +442,14 @@ class MusicAccessibilityService : AccessibilityService() {
         fun racine(): AccessibilityNodeInfo? = runCatching { instance?.rootInActiveWindow }.getOrNull()
 
         /**
+         * La fenêtre d'une appli, même si une autre est passée devant : l'aperçu d'une capture
+         * d'écran, une bulle ou la carte de Talos prennent la place de fenêtre active.
+         */
+        fun racine(voulue: (String) -> Boolean): AccessibilityNodeInfo? =
+            racine()?.takeIf { voulue(it.packageName?.toString().orEmpty()) }
+                ?: runCatching { instance?.windows?.firstNotNullOfOrNull { f -> f.root?.takeIf { voulue(it.packageName?.toString().orEmpty()) } } }.getOrNull()
+
+        /**
          * Certains Android ne signalent pas l'interrupteur d'une ligne de réglages : il est classé
          * « sans importance », c'est toute la ligne qui se touche. À n'activer que le temps de chercher.
          */

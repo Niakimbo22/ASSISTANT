@@ -169,7 +169,7 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
         row {
             IosRow(
                 title = "Obtenir une clé gratuite",
-                subtitle = "Google AI Studio › « Create API key », puis copie-la",
+                subtitle = "Crée-la sur Google AI Studio, puis copie-la",
                 icon = { IosIconTile(Symbols.KeyFilled, colors.orange) },
                 accessory = IosAccessory.Chevron,
                 onClick = { ouvrir(context, URL_CLE_GEMINI) }
