@@ -217,6 +217,7 @@ class ApprendreEnParlantTest {
         deuxFois("prépare-moi le même truc", outil(ActionType.SET_BRIGHTNESS, "level" to 10))
         deuxFois("prépare la soirée de demain", outil(ActionType.SET_BRIGHTNESS, "level" to 10))
         deuxFois("inverse la petite loupiote", outil(ActionType.TOGGLE_TORCH, "state" to "toggle"))
+        deuxFois("ramène la voiture au garage familial", outil(ActionType.NAVIGATE_TO, "destination" to "la maison"))
         // Deux façons de faire : rien n'est sûr.
         var n = 0
         appelsIa = { listOf(outil(ActionType.SET_BRIGHTNESS, "level" to 10 * ++n)) }

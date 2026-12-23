@@ -3,6 +3,8 @@ package com.nico.assistant.core.apprentissage
 import android.content.Context
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.NavigateToAction
+import com.nico.assistant.core.moteur.Oreille
 import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.moteur.Politesse
 import com.nico.assistant.ia.CatalogueOutils
@@ -61,7 +63,7 @@ class Habitudes(context: Context) {
         private val JSON = Json { ignoreUnknownKeys = true }
         private val LISTE = ListSerializer(Vue.serializer())
 
-        fun norme(phrase: String): String = Politesse.sansFin(Politesse.sansDebut(Phrase.de(phrase))).norme
+        fun norme(phrase: String): String = Politesse.sansFin(Politesse.sansDebut(Phrase.de(Oreille.nettoyer(phrase)))).norme
 
         /** Rien qui parte vers quelqu'un, rien qui efface, rien qui dépende du jour ou de l'heure. */
         private val APPRENABLES = setOf(
@@ -78,6 +80,8 @@ class Habitudes(context: Context) {
                 val params = CatalogueOutils.parametresAction(ActionRegistry.find(type) ?: return null, fait.appel.arguments)
                 // « Allume-la » inverse : le même mot ferait une fois sur deux le contraire.
                 if (params.values.any { it == "toggle" }) return null
+                // « la maison » : c'est l'adresse apprise qui compte, pas ce mot.
+                if (type == ActionType.NAVIGATE_TO && Lieux.lire(Phrase.normer(params[NavigateToAction.PARAM_DESTINATION].orEmpty())) != null) return null
                 Geste(type, params)
             }
         }
