@@ -66,21 +66,21 @@ internal class ApprendreVoixViewModel(application: Application) : AndroidViewMod
         etape = EtapeVoix.Presentation
     }
 
-    /** Appli quittée : le micro est rendu jusqu'au retour. */
-    private suspend fun attendreLeRetour() {
-        if (present.value) return
+    /** Appli quittée : le micro est rendu jusqu'au retour. Renvoie le ticket qui le tient. */
+    private suspend fun attendreLeRetour(ticket: Int): Int {
+        if (present.value) return ticket
         niveau = 0f
-        MicArbiter.giveBack()
+        MicArbiter.giveBack(ticket)
         present.first { it }
         AssistantSession.cancel()
-        MicArbiter.borrow()
+        return MicArbiter.borrow()
     }
 
     private suspend fun apprendre(mot: WakeWord, phrases: List<PhraseAApprendre>) {
         val context = getApplication<Application>()
         // Le micro ne sert qu'à un seul à la fois : l'écoute permanente s'arrête le temps de la séance.
         AssistantSession.cancel()
-        MicArbiter.borrow()
+        var ticket = MicArbiter.borrow()
         try {
             val apprentissage = ApprentissageVoix(context, mot)
             phrases.forEachIndexed { i, phrase ->
@@ -90,7 +90,7 @@ internal class ApprendreVoixViewModel(application: Application) : AndroidViewMod
                 // Le temps de lire la consigne ; plus long quand il faut poser le téléphone.
                 delay(if ("recule" in phrase.consigne) 4_000 else 900)
                 while (true) {
-                    attendreLeRetour()
+                    ticket = attendreLeRetour(ticket)
                     coupure = CompletableDeferred()
                     etape = EtapeVoix.Phrase(i, remarque, ecoute = true)
                     val resultat: EssaiVoix? = coroutineScope {
@@ -136,7 +136,7 @@ internal class ApprendreVoixViewModel(application: Application) : AndroidViewMod
             }
         } finally {
             niveau = 0f
-            MicArbiter.giveBack()
+            MicArbiter.giveBack(ticket)
             TalosService.restart(context)
         }
     }

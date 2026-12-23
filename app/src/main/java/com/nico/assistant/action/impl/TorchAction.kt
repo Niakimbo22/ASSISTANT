@@ -55,7 +55,7 @@ class ToggleTorchAction : Action {
             manager.setTorchMode(cameraId, wanted)
             TorchState.isOn = wanted
             ActionResult.Success(if (wanted) "Lampe allumée" else "Lampe éteinte")
-        }.getOrElse { ActionResult.Failure(it.message ?: "Lampe indisponible") }
+        }.getOrElse { ActionResult.Failure("La lampe est déjà prise par une autre appli.") }
     }
 
     private fun torchCameraId(manager: CameraManager): String? = runCatching {

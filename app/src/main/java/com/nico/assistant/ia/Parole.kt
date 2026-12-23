@@ -73,6 +73,6 @@ class DecoupeurPhrases(private val surBrut: (String) -> Unit = {}, private val s
         const val FINS = ".!?…"
         const val PAUSES = ",;:"
         const val LONGUE = 45
-        val ABREVIATIONS = setOf("Mme", "Mlle", "Dr", "St", "Ste", "av", "bd", "env", "ex")
+        val ABREVIATIONS = setOf("MM", "Mme", "Mlle", "Dr", "St", "Ste", "av", "bd", "env", "ex")
     }
 }

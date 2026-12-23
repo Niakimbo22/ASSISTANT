@@ -67,7 +67,7 @@ class EnvironnementAndroid(
         val nouveau = runCatching { CerveauGemini.choisirModele(reglages.cleGemini, reglages.modeGemini) }.getOrNull() ?: return null
         if (nouveau == reglages.modeleGemini) return null
         reglages.modeleGemini = nouveau
-        return CerveauGemini(reglages.cleGemini, nouveau)
+        return CerveauGemini(reglages.cleGemini, nouveau, secours = reglages.modeGemini.ordre)
     }
 
     override suspend fun systeme(compact: Boolean, invite: Boolean): String = Personnalite.systeme(

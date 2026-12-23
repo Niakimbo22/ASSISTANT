@@ -22,6 +22,8 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **Deux demandes** (« … et coupe le son ») : toutes comprises, ou l'IA s'occupe du tout.
 - **Rien ne part vers quelqu'un sans un « oui »** : appel, SMS, WhatsApp, et raccourcis qui en contiennent, que la demande vienne du moteur ou de l'IA (`EnvironnementIa.verifier`). La question dit le nom exact du carnet d'adresses et la carte affiche le numéro. Deux contacts du même nom : Talos demande lequel, par la fin du numéro.
 - **Haut-parleur** : « appelle papa en haut-parleur ».
+- **Rappels et réveils** : « rappelle-moi à 18 h de sortir le linge », « réveille-moi à 7 h tous les lundis », minuteurs nommés ou nus (« 10 minutes », « un chrono de 5 minutes »). « Baisse à fond » coupe le son.
+- **`Oreille`** : si la phrase telle quelle ne donne rien, le moteur relit avec les confusions courantes du moteur vocal (« mais un réveil » → « mets », « étaient la lampe » → « éteins »), puis essaie les autres transcriptions si elles *sonnent* pareil. Jamais sur un texte libre (message, note, recherche) : ce que l'utilisateur dicte n'est pas corrigé.
 - **S'il manque quelque chose** (durée, heure, homonyme, message), Talos le demande et comprend la réponse sans l'IA.
 - **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
 - **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
@@ -47,7 +49,9 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 - Ne sont proposées que les actions dont le moyen d'agir est disponible (Shizuku, accessibilité), ou qui ont un repli.
 - Exclues : SPEAK, SHOW_TOAST, WAIT, SEND_INTENT, RUN_AUTOMATION. Les raccourcis passent par `lancer_raccourci`, avec leurs vrais noms.
 - `memoriser` et `oublier` alimentent la mémoire.
-- **Confirmation** (choix de Nico) : les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Tout appel ou message aussi (choix de Nico) ; un SMS est relu, puis envoyé sans ouvrir d'appli.
+- **Confirmation** (choix de Nico) : les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Tout appel ou message aussi (choix de Nico) ; un SMS est relu, puis envoyé sans ouvrir d'appli. Toucher ou écrire à l'écran d'une autre appli demande aussi un « oui ».
+- **Jamais deux fois** : si le cerveau lâche après une action, l'action n'est pas refaite ; Talos dit ce qui est fait.
+- **« C'est fait » se vérifie** : SMS (accusé d'envoi d'Android), Ne pas déranger, musique, Wi-Fi et Bluetooth sont relus avant de l'annoncer. Un écran seulement ouvert est dit comme tel.
 
 ## Mémoire et personnalité
 
@@ -59,7 +63,7 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 
 Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `core/pipeline/Chrono` (journal `NICO_IA`, et affiché dans Réglages › Intelligence › Rythme).
 
-- **Fin de parole** (`core/stt/FinDeParole`) : plus de mot nouveau et micro retombé au bruit de fond pendant 0,7 s (réglable) → on conclut, sans attendre la marge d'Android.
+- **Fin de parole** (`core/stt/FinDeParole`) : plus de mot nouveau et micro retombé au bruit de fond pendant 0,7 s (réglable) → on conclut, sans attendre la marge d'Android. Phrase en suspens (« envoie un message à… ») : 2,5 fois plus de temps.
 - **Gemini en flux** (`streamGenerateContent`, SSE) : `DecoupeurPhrases` sort chaque phrase dès qu'elle est complète, et la voix la dit pendant que la suite s'écrit. Réflexion interne au minimum (`thinkingConfig`), avec repli si le modèle le refuse.
 - **Connexion** : gardée ouverte d'une question à l'autre, et ouverte dès que l'écoute commence.
 - **Voix** : première phrase en 5 étapes, les suivantes en 8.
@@ -95,6 +99,8 @@ Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, 
 - **Règle de réveil** (`core/wake/DecisionReveil`) : une confiance d'au moins 85 % (réglable), tenue sur deux trames, puis 2 s de garde. Avec la voix apprise, la confiance mêle le score du modèle (65 %) et la voix (35 %). Avant le 22/12, la voix apprise *baissait* le seuil de 25 %, d'où des réveils pour rien. Simulé sur 5 voix de synthèse : les vrais appels tombent presque tous entre 86 et 97 %, 22 phrases pièges sur 25 sont écartées.
 - **Derniers appels entendus** (`JournalReveils`) : les 6 derniers réveils et refus avec leur confiance ; toucher un réveil inutile remonte l'exigence juste au-dessus.
 - **« S'aider de ma voix »** (`ApprentissageVoix`, `SignatureVoix`) : 11 phrases lues, et une petite régression logistique apprise sur le téléphone. Aucun enregistrement gardé. Elle écarte presque tous les faux réveils, mais **ne distingue pas les personnes** : simulé, le « Talos » de quelqu'un d'autre passe 9 fois sur 10.
+- **Jamais sourd** (`GardeMicro`, `TalosService.veiller`) : si la détection s'arrête ou reste en pause sans session en cours, elle est relancée. Le micro prêté se rend avec un ticket (`MicArbiter`) : seul le dernier emprunteur peut le rendre.
+- **Plantages** (`core/session/Plantages`) : un arrêt brutal est noté dans l'historique au lancement suivant (Android 11+).
 - Entraînement et mesures : `outils/talos/LISEZMOI.md`.
 
 ## Qui parle
@@ -140,6 +146,8 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 ## Se taire, et se laisser couper
 
 - **Fermé = muet** : quitter la carte ou l'appli (accueil, récents, verrouillage, balayage) coupe la voix et le micro (`AssistantSession.quitter`). Seule exception : Talos vient lui-même d'ouvrir une appli, il a six secondes pour finir sa confirmation. La carte ne se referme jamais pendant qu'il parle.
+- **Écran verrouillé** : le bouton power (assistant par défaut) n'affiche pas la carte par-dessus le verrou, sinon n'importe qui pourrait appeler ou écrire. À décider avec Nico.
+- **Musique** (`tts/FocusVoix`) : elle baisse pendant que Talos parle, puis remonte.
 - **Coupure à la voix** (`core/interruption`) : une voix dépasse l'écho de Talos → il baisse le son, écoute 0,6 à 1,6 s, compare à la voix apprise et ne se tait qu'au-dessus du taux choisi (70 % par défaut). Sinon il remonte le son. Après deux fausses alertes, il vérifie sans baisser.
 - **Voix non apprise** : il ne juge que le volume, c'est bien moins fiable dehors.
 - Repères mesurés sur dix voix de synthèse avec un reste d'écho ; jamais sur un vrai téléphone. Les dernières mesures s'affichent dans les réglages, un toucher ajuste le taux.

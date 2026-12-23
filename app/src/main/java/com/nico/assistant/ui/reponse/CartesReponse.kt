@@ -106,7 +106,7 @@ internal object Photo {
             cnx.connectTimeout = 6_000
             cnx.readTimeout = 12_000
             Recherche.ENTETES.forEach { (k, v) -> cnx.setRequestProperty(k, v) }
-            val octets = cnx.inputStream.use { it.readBytes() }
+            val octets = try { cnx.inputStream.use { it.readBytes() } } finally { cnx.disconnect() }
             val taille = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(octets, 0, octets.size, taille)
             BitmapFactory.decodeByteArray(octets, 0, octets.size, BitmapFactory.Options().apply {

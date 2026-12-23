@@ -318,7 +318,9 @@ class SetVolumeAction : Action {
             val max = audio.getStreamMaxVolume(stream)
             when (change) {
                 null -> {
-                    audio.setStreamVolume(stream, percent!! * max / 100, 0)
+                    // « Au minimum » reste audible : les sorties n'ont que 7 à 15 crans.
+                    val crans = (percent!! * max / 100f).roundToInt().coerceAtLeast(if (percent > 0) 1 else 0)
+                    audio.setStreamVolume(stream, crans, 0)
                     ActionResult.Success("Volume à $percent %")
                 }
                 MUTE -> {
@@ -388,11 +390,11 @@ class RunShellAction : Action {
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val command = params.required(PARAM_COMMAND) ?: return ActionResult.Failure("Commande vide")
-        if (!ctx.shizuku.isReady()) return ActionResult.Failure("Shizuku indisponible")
+        if (!ctx.shizuku.isReady()) return ActionResult.Failure("Shizuku n'est pas lancé.")
 
         return ctx.shizuku.exec(command).fold(
             onSuccess = { ActionResult.Success(it.trim().take(200).ifBlank { "Commande exécutée" }) },
-            onFailure = { ActionResult.Failure(it.message ?: "Commande refusée") }
+            onFailure = { ActionResult.Failure("Le téléphone a refusé la commande.") }
         )
     }
 

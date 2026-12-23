@@ -118,7 +118,7 @@ internal class ConnaissanceViewModel(application: Application) : AndroidViewMode
         val tts = TtsManager.shared(context)
         val entretien = Entretien(disponibles, ReglagesIa(context).appellation, MemoireTalos.de(context).souvenirs.value.map { it.texte })
         AssistantSession.cancel()
-        MicArbiter.borrow()
+        var ticket = MicArbiter.borrow()
         try {
             var question: String? = entretien.question
             var silences = 0
@@ -127,10 +127,10 @@ internal class ConnaissanceViewModel(application: Application) : AndroidViewMode
                 etape = q
                 // Appli quittée : micro rendu, et la même question revient au retour.
                 if (!present.value) {
-                    MicArbiter.giveBack()
+                    MicArbiter.giveBack(ticket)
                     present.first { it }
                     AssistantSession.cancel()
-                    MicArbiter.borrow()
+                    ticket = MicArbiter.borrow()
                 }
                 geste = CompletableDeferred()
                 // Une réponse, un bouton : le premier des deux.
@@ -167,7 +167,7 @@ internal class ConnaissanceViewModel(application: Application) : AndroidViewMode
         } finally {
             entretien.fermer()
             tts.stop()
-            MicArbiter.giveBack()
+            MicArbiter.giveBack(ticket)
         }
     }
 }

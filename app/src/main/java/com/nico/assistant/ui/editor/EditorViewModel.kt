@@ -176,7 +176,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             precedente?.join()
             _dictation.value = Dictation()
             // L'écoute permanente lâche le micro le temps de la dictée.
-            MicArbiter.borrow()
+            val ticket = MicArbiter.borrow()
             try {
                 SpeechManager(getApplication<Application>()).listen().collect { event ->
                     when (event) {
@@ -191,7 +191,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             } finally {
-                MicArbiter.giveBack()
+                MicArbiter.giveBack(ticket)
                 if (_dictation.value?.error == null) _dictation.value = null
             }
         }
