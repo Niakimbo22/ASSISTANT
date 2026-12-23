@@ -30,6 +30,15 @@ class InterrupteursTest {
     }
 
     @Test
+    fun `dans le volet, la tuile Internet n est pas celle du mode avion`() {
+        fun tuile(t: String) = Element(t, cochable = true, cliquable = true)
+        val avion = tuile("Mode Avion, Activé Mode Avion")
+        val volet = Element("", enfants = listOf(tuile("Internet, Mode Avion Internet"), tuile("Bluetooth, Désactivé Bluetooth."), avion))
+        assertSame(avion, Interrupteurs.tuile(volet, Cible.AVION.mots))
+        assertNull(Interrupteurs.tuile(volet, Cible.ECONOMISEUR.mots))
+    }
+
+    @Test
     fun `au moindre doute, rien`() {
         assertNull(choisir(Element("", enfants = listOf(ligne("Données mobiles"), ligne("Itinérance"))), Cible.AVION.mots))
         assertNull("le titre ne suffit pas", choisir(Element("Mode avion", enfants = listOf(ligne("Itinérance"), ligne("Données"))), Cible.AVION.mots))

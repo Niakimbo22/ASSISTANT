@@ -268,7 +268,8 @@ private fun Line(
                 text,
                 style = IosType.title3,
                 color = if (secondary) colors.secondaryLabel else colors.label,
-                maxLines = 4
+                maxLines = 8,
+                overflow = TextOverflow.Ellipsis
             )
             if (caption != null) {
                 Text(caption, style = IosType.footnote, color = colors.secondaryLabel, maxLines = 1, modifier = Modifier.padding(top = 2.dp))

@@ -23,4 +23,13 @@ class FinDePhraseTest {
         // Une seconde et demie à 44,1 kHz.
         assertEquals(1_500_000_000L + 7, VoixNaturelle.finAuPlusTot(7, 66_150, 44_100))
     }
+
+    /** Vu sur un téléphone simulé : la position restait sous la fin, et Talos ignorait son nom pendant des minutes. */
+    @Test
+    fun `une position qui n arrive jamais au bout ne le fait pas parler sans fin`() {
+        assertTrue(VoixNaturelle.finEnAttente(maintenant = 50, joues = 90, ecrits = 100, fin = 40, limite = 200))
+        assertTrue(VoixNaturelle.finEnAttente(maintenant = 30, joues = 100, ecrits = 100, fin = 40, limite = 200))
+        assertFalse(VoixNaturelle.finEnAttente(maintenant = 50, joues = 100, ecrits = 100, fin = 40, limite = 200))
+        assertFalse(VoixNaturelle.finEnAttente(maintenant = 200, joues = 90, ecrits = 100, fin = 40, limite = 200))
+    }
 }

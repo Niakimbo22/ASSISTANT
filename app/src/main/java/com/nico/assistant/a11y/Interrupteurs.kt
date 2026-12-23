@@ -138,7 +138,7 @@ object Interrupteurs {
     private suspend fun parLeVolet(cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
         if (!MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return false
         val touche = insister(voulu, etat) {
-            MusicAccessibilityService.racine()?.takeIf { it.packageName == "com.android.systemui" }?.let { choisir(lire(it, 0), cible.mots) }
+            MusicAccessibilityService.racine()?.takeIf { it.packageName == "com.android.systemui" }?.let { tuile(lire(it, 0), cible.mots) }
         }
         MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         delay(300)
@@ -194,6 +194,16 @@ object Interrupteurs {
             return ligne.firstOrNull { it.cliquable }
         }
         return null
+    }
+
+    /**
+     * Le bouton du volet rapide dont le nom commence par un de ces [mots]. « Contient » ne suffit
+     * pas : en mode avion, la tuile Internet s'appelle « Internet, Mode Avion ».
+     */
+    internal fun tuile(racine: Element, mots: List<String>): Element? {
+        val nom = TextNormalizer.normalize(racine.texte).trim()
+        if (racine.cliquable && mots.any { nom == it || nom.startsWith("$it ") }) return racine
+        return racine.enfants.firstNotNullOfOrNull { tuile(it, mots) }
     }
 
     /** La plus petite ligne à toucher dont un texte est exactement [noms] : « Bluetooth », pas « Bluetooth, NFC ». */

@@ -41,6 +41,12 @@ object VoixNaturelle {
     private const val RETARD_MS = 150
     private const val FIN_MS = 150L
 
+    /** Le retard d'une sortie Bluetooth lente, et un peu plus. */
+    private const val MARGE_FIN_NS = 1_500_000_000L
+
+    /** Rien n'est sorti depuis tout ce temps : la voix d'Android prend le relais. */
+    private const val BLOCAGE_NS = 5_000_000_000L
+
     /**
      * Silence joué après le dernier mot. Certaines sorties (Bluetooth surtout) se disent finies
      * avant que le son soit sorti : ce qui se perd alors est ce silence, pas la fin de la phrase.
@@ -204,7 +210,10 @@ object VoixNaturelle {
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
         // donnée par Android peut être en avance : le son dure au moins sa propre durée.
         val fin = finAuPlusTot(debut, niveaux.ecrits, m.frequence)
-        while (isActive && (joue(p) < niveaux.ecrits || System.nanoTime() < fin)) delay(20)
+        // Certains téléphones n'annoncent jamais la fin : sans limite, Talos se croyait encore en
+        // train de parler, la carte restait ouverte et son nom était ignoré.
+        val limite = maxOf(fin, System.nanoTime() + p.bufferSizeInFrames * 1_000_000_000L / m.frequence) + MARGE_FIN_NS
+        while (isActive && finEnAttente(System.nanoTime(), joue(p), niveaux.ecrits, fin, limite)) delay(20)
         delay(FIN_MS)
     }
 
@@ -212,16 +221,26 @@ object VoixNaturelle {
     internal fun finAuPlusTot(debut: Long, echantillons: Long, frequence: Int): Long =
         debut + echantillons * 1_000_000_000L / frequence
 
-    /** Écrit par petits blocs : une coupure se fait aussitôt, pas à la fin de la phrase. */
+    /** Faut-il encore attendre ? Oui tant que tout n'est pas joué, jamais après [limite]. */
+    internal fun finEnAttente(maintenant: Long, joues: Long, ecrits: Long, fin: Long, limite: Long): Boolean =
+        maintenant < limite && (joues < ecrits || maintenant < fin)
+
+    /** Écrit par petits blocs, sans jamais bloquer : une coupure se fait aussitôt, et une sortie audio figée se remarque. */
     private suspend fun ecrire(p: AudioTrack, onde: FloatArray) {
         val bloc = p.sampleRate / 25
         var i = 0
+        var avance = System.nanoTime()
         while (i < onde.size) {
             currentCoroutineContext().ensureActive()
-            val n = p.write(onde, i, minOf(bloc, onde.size - i), AudioTrack.WRITE_BLOCKING)
+            val n = p.write(onde, i, minOf(bloc, onde.size - i), AudioTrack.WRITE_NON_BLOCKING)
             if (n < 0) throw IllegalStateException("AudioTrack : erreur $n")
-            // Piste mise en pause par une coupure : l'annulation arrive juste après.
-            if (n == 0) delay(5)
+            // Tampon plein : on attend qu'un bout soit joué. Piste en pause : l'annulation arrive juste après.
+            if (n == 0) {
+                check(System.nanoTime() - avance < BLOCAGE_NS) { "La sortie audio ne joue plus" }
+                delay(10)
+                continue
+            }
+            avance = System.nanoTime()
             niveaux.ajouter(onde, i, n)
             i += n
         }
