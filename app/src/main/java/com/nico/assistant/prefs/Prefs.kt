@@ -58,6 +58,11 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_WAKE_ECOUTEURS, value).apply()
 
     /** Derniers réveils et appels refusés (voir `JournalReveils`). */
+    /** Jusqu'où les arrêts inattendus de l'appli ont déjà été racontés, voir `Plantages`. */
+    var arretsVusA: Long
+        get() = sp.getLong("arrets_vus", 0L)
+        set(value) { sp.edit().putLong("arrets_vus", value).apply() }
+
     var journalReveils: String
         get() = sp.getString(KEY_JOURNAL_REVEILS, "").orEmpty()
         set(value) = sp.edit().putString(KEY_JOURNAL_REVEILS, value).apply()

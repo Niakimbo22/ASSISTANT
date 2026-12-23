@@ -24,6 +24,20 @@ class OuiNonTest {
     }
 
     @Test
+    fun `des oui et des non de tous les jours`() {
+        for (t in listOf("ouais carrément", "euh oui", "ah oui", "c'est bon", "c'est ça", "ok", "bien sûr", "pourquoi pas", "pas de souci", "oui oui", "vas-y envoie", "envoie-le", "appelle", "je confirme", "ça marche", "D’accord"))
+            assertEquals(t, true, AssistantPipeline.readYesNo(listOf(t)))
+        for (t in listOf("euh non", "ah non", "mais non", "non non", "oui non", "n'envoie pas", "surtout pas", "laisse tomber", "ok stop", "pas ça"))
+            assertEquals(t, false, AssistantPipeline.readYesNo(listOf(t)))
+    }
+
+    @Test
+    fun `changer d avis n est pas un oui`() {
+        for (t in listOf("envoie plutôt à Luca", "appelle maman", "oui mais à Luca", "ok attends", "envoie à papa"))
+            assertNull(t, AssistantPipeline.readYesNo(listOf(t)))
+    }
+
+    @Test
     fun `une phrase ambigue ne donne rien`() {
         assertNull(AssistantPipeline.readYesNo(listOf("peut-être")))
     }

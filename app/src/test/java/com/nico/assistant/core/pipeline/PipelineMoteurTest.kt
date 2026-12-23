@@ -340,6 +340,44 @@ class PipelineMoteurTest {
     }
 
     @Test
+    fun `un raccourci a confirmer attend un oui`() = runTest {
+        repository.save(Automation(name = "Mode sortie", phrases = listOf("je sors"), confirmBeforeRun = true, actions = listOf(ActionSpec(type = ActionType.VIBRATE))))
+        oui = false
+        pipeline().handle("je sors")
+        assertTrue(fait.isEmpty())
+        assertEquals("Je lance « Mode sortie » ?", dit.first())
+        oui = true
+        pipeline().handle("je sors")
+        assertEquals(ActionType.VIBRATE, fait.single().first)
+    }
+
+    @Test
+    fun `l IA sait ce que Talos vient de demander`() = runTest {
+        val p = pipeline()
+        p.handle("mets un réveil")
+        assertEquals("Pour quelle heure ?", dit.last())
+        p.handle("plutôt tôt, je dirais", followUp = true)
+        assertTrue(demandeIa.last(), "Pour quelle heure ?" in demandeIa.last())
+    }
+
+    @Test
+    fun `la reponse a une question se retrouve dans une autre transcription`() = runTest {
+        val p = pipeline()
+        p.handle("mets un réveil")
+        p.handle("cette heure", listOf("sept heures"), followUp = true)
+        assertEquals("07:00", fait.single().second["time"])
+    }
+
+    @Test
+    fun `une erreur imprevue se dit, sans fermer l appli`() = runTest {
+        val p = pipeline()
+        p.souci(IllegalStateException("boum"), "salut")
+        assertTrue(p.state.value is AssistantState.Failed)
+        assertEquals("J'ai eu un souci. Redemande-moi ?", dit.last())
+        assertTrue(repository.observeLogs().first().single().errorMessage!!.startsWith("Souci interne : IllegalStateException"))
+    }
+
+    @Test
     fun `oui et non`() {
         assertEquals(true, AssistantPipeline.readYesNo(listOf("Oui, envoie")))
         assertEquals(true, AssistantPipeline.readYesNo(listOf("c'est bon")))

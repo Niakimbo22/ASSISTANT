@@ -20,6 +20,7 @@ import com.nico.assistant.MainActivity
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.ui.assist.AssistActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +91,7 @@ object AssistantSession {
         if (!::appContext.isInitialized) {
             appContext = context.applicationContext
             MoteurPartage.verifierApresPlantage(Prefs(appContext))
+            Plantages.surveiller(appContext)
             Vocabulaire.rafraichir(appContext)
             scope.launch { pipeline.state.collect { if (it is AssistantState.Running && !it.surPlace) derniereAction = System.currentTimeMillis() } }
         }
@@ -117,7 +119,7 @@ object AssistantSession {
         tts.warmUp()
         scope.launch { pipeline.prechauffer() }
         job = scope.launch {
-            MicArbiter.borrow()
+            val ticket = MicArbiter.borrow()
             try {
                 var coupe = echange(discret = fromWakeWord, parEcouteurs = ecouteurs, bip = !fromWakeWord)
                 var current = pipeline.state.value
@@ -137,9 +139,15 @@ object AssistantSession {
                 }
                 // Personne n'a rien ajouté : on lui laisse regarder les images.
                 if (current is AssistantState.Idle && !pipeline.arrete && Cartes.flux.value.isNotEmpty()) derniere?.let(pipeline::remontrer)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Une erreur imprévue fermait toute l'appli.
+                pipeline.souci(e)
             } finally {
-                if (ecouteurs) MicroEcouteurs.rendre(appContext)
-                MicArbiter.giveBack()
+                // Rappelé entre-temps, l'échange suivant tient déjà le micro : ce n'est plus à nous de le rendre.
+                if (ecouteurs && MicArbiter.tient(ticket)) MicroEcouteurs.rendre(appContext)
+                MicArbiter.giveBack(ticket)
             }
             // À part : pendant ces quelques secondes, Talos peut déjà être rappelé.
             scope.launch { rangerReponse() }
@@ -263,7 +271,15 @@ object AssistantSession {
 
     fun choose(result: MatchResult, heard: String) {
         job?.cancel()
-        job = scope.launch { pipeline.confirm(result, heard) }
+        job = scope.launch {
+            try {
+                pipeline.confirm(result, heard)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pipeline.souci(e)
+            }
+        }
     }
 
     fun cancel() {
@@ -290,22 +306,34 @@ object AssistantSession {
     suspend fun ecouterOuiNon(context: Context): Boolean? {
         init(context)
         if (isBusy) return null
-        MicArbiter.borrow()
+        val ticket = MicArbiter.borrow()
         return try {
-            listenYesNo()
+            listenYesNo(essais = 1)
         } finally {
-            // Une conversation a pu commencer entre-temps : c'est elle qui rendra le micro.
-            if (!isBusy) MicArbiter.giveBack()
+            // Une conversation a pu commencer entre-temps : c'est alors elle qui rendra le micro.
+            MicArbiter.giveBack(ticket)
         }
     }
 
-    /** Écoute « oui » ou « non » après une question de l'IA ; `null` si rien de clair. */
-    private suspend fun listenYesNo(): Boolean? {
-        TtsManager.shared(appContext).awaitSilence()
-        val answer = SpeechManager(appContext).listen()
-            .first { it is SpeechEvent.Final || it is SpeechEvent.Failed }
-        val heard = (answer as? SpeechEvent.Final)?.let { listOf(it.best) + it.alternatives } ?: return null
-        return AssistantPipeline.readYesNo(heard)
+    /**
+     * Écoute « oui » ou « non » après une question ; `null` si rien de clair. Un mot pas compris ou
+     * un temps de réflexion ne vaut pas un refus : on réécoute, les boutons restent là.
+     */
+    private suspend fun listenYesNo(essais: Int = 3): Boolean? {
+        repeat(essais) { n ->
+            TtsManager.shared(appContext).awaitSilence()
+            val answer = SpeechManager(appContext).listen()
+                .first { it is SpeechEvent.Final || it is SpeechEvent.Failed }
+            when (answer) {
+                is SpeechEvent.Final -> {
+                    AssistantPipeline.readYesNo(listOf(answer.best) + answer.alternatives)?.let { return it }
+                    if (n < essais - 1) speaker.speak("Oui ou non ?")
+                }
+                is SpeechEvent.Failed -> if (!answer.rienEntendu && !answer.pasCompris) return null
+                else -> Unit
+            }
+        }
+        return null
     }
 
     /**
@@ -359,6 +387,9 @@ object MicArbiter {
     private var holder: Holder? = null
     private var borrowed = false
 
+    /** Numéro du dernier emprunt : seul le dernier à avoir pris le micro peut le rendre. */
+    private var tour = 0
+
     fun register(value: Holder) {
         holder = value
         if (borrowed) value.pause()
@@ -368,12 +399,23 @@ object MicArbiter {
         if (holder === value) holder = null
     }
 
-    fun borrow() {
+    /** @return un ticket, à redonner à [giveBack] */
+    fun borrow(): Int {
+        tour++
         borrowed = true
         holder?.pause()
+        return tour
     }
 
-    fun giveBack() {
+    /** Vrai si personne n'a pris le micro depuis [ticket]. */
+    fun tient(ticket: Int): Boolean = borrowed && ticket == tour
+
+    /**
+     * Rend le micro à la détection. Sans effet si un autre l'a pris entre-temps : relancer Talos
+     * pendant qu'il répondait rouvrait la détection par-dessus l'écoute, et il n'entendait rien.
+     */
+    fun giveBack(ticket: Int = tour) {
+        if (!tient(ticket)) return
         borrowed = false
         holder?.resume()
     }

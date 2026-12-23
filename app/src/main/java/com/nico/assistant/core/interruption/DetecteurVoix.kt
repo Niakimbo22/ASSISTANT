@@ -14,10 +14,7 @@ import java.nio.LongBuffer
 class DetecteurVoix(context: Context) : AutoCloseable {
 
     private val env = OrtEnvironment.getEnvironment()
-    private val session: OrtSession = env.createSession(
-        context.assets.open("vad/silero_vad.onnx").use { it.readBytes() },
-        OrtSession.SessionOptions().apply { setIntraOpNumThreads(1) }
-    )
+    private val session: OrtSession = modele(context, env)
     private var etat = FloatArray(2 * 128)
 
     /** Fin de la trame précédente, que le modèle attend en tête de la suivante. */
@@ -39,11 +36,18 @@ class DetecteurVoix(context: Context) : AutoCloseable {
         }
     }
 
-    override fun close() {
-        runCatching { session.close() }
-    }
+    /** Le modèle (2 Mo) reste chargé : il sert à chaque phrase. */
+    override fun close() = Unit
 
     private companion object {
+        private var charge: OrtSession? = null
+
+        @Synchronized
+        fun modele(context: Context, env: OrtEnvironment): OrtSession = charge ?: env.createSession(
+            context.assets.open("vad/silero_vad.onnx").use { it.readBytes() },
+            OrtSession.SessionOptions().apply { setIntraOpNumThreads(1) }
+        ).also { charge = it }
+
         const val CONTEXTE = 64
     }
 }

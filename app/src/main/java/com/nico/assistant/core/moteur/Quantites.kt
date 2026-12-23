@@ -52,8 +52,11 @@ internal object Quantites {
         return total.takeIf { it in 1..86_400 }
     }
 
-    /** « 7h30 », « sept heures et demie », « midi », « 8 heures du soir » → minutes depuis minuit. */
-    fun heure(norme: String): Int? {
+    /**
+     * « 7h30 », « sept heures et demie », « midi », « 8 heures du soir » → minutes depuis minuit.
+     * @param seule on sait déjà qu'il s'agit d'une heure : « 7 » suffit
+     */
+    fun heure(norme: String, seule: Boolean = false): Int? {
         var texte = chiffres(norme).replace(Regex("^1 heures?\\b"), "1 h").replace(Regex("^une? heures?\\b"), "1 h")
         val soir = Regex(" (?:du soir|de l apres midi|cet apres midi|ce soir)$").find(texte)
         val matin = Regex(" (?:du matin|ce matin)$").find(texte)
@@ -66,7 +69,7 @@ internal object Quantites {
         }
         val suite = m.groupValues[2]
         // « 7 30 » vient de « 7:30 », mais « 7 » tout court n'est pas une heure.
-        if (m.groupValues[1].first().isDigit() && !Regex("^\\d+ (?:h|heures?)\\b").containsMatchIn(texte) && !Regex("^\\d+ \\d\\d$").matches(texte)) return null
+        if (!(seule && suite.isEmpty()) && m.groupValues[1].first().isDigit() && !Regex("^\\d+ (?:h|heures?)\\b").containsMatchIn(texte) && !Regex("^\\d+ \\d\\d$").matches(texte)) return null
         if (soir != null && h in 1..11) h += 12
         val minutes = when {
             suite.isEmpty() -> 0

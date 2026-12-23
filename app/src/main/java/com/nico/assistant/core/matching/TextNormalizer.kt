@@ -84,6 +84,8 @@ object TextNormalizer {
                 flush()
                 out.append(token).append(' ')
             } else {
+                // « deux trois minutes », « sept trente » : deux nombres côte à côte, pas une somme.
+                if (inNumber && !continues(total, current, value)) flush()
                 pendingEt = false
                 inNumber = true
                 when {
@@ -92,13 +94,23 @@ object TextNormalizer {
                         current = 0
                     }
                     // « quatre vingt » : multiplicatif, contrairement à « soixante dix ».
-                    value >= 20 && current in 1..9 -> current *= value
+                    value == 20 && current == 4 -> current = 80
                     else -> current += value
                 }
             }
         }
         flush()
         return out.toString().trim()
+    }
+
+    /** Vrai si [value] prolonge le nombre commencé : « soixante » + « dix », « dix » + « sept », « deux » + « cent ». */
+    private fun continues(total: Int, current: Int, value: Int): Boolean = when {
+        value == 100 -> total == 0 && current in 2..9
+        current == 0 -> total > 0 && value > 0
+        value == 20 && current == 4 -> true
+        current == 10 || current == 70 || current == 90 -> value in 7..9
+        current >= 20 && current % 10 == 0 -> value in 1..9 || ((current == 60 || current == 80) && value in 10..16)
+        else -> false
     }
 
     private fun valueOf(token: String, inNumber: Boolean): Int? = when (token) {

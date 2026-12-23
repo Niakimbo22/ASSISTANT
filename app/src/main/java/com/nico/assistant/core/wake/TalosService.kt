@@ -87,7 +87,7 @@ class TalosService : Service(), MicArbiter.Holder {
         engine = WakeEngine(this)
         AssistantSession.init(this)
         createChannels(this)
-        garde = GardeMicro(this) { raison ->
+        garde = GardeMicro(this, enSession = { paused }, surTic = ::veiller) { raison ->
             enPause = raison
             Log.i(TAG, raison?.texte ?: "Micro libre : l'écoute reprend")
             if (raison != null) {
@@ -103,6 +103,21 @@ class TalosService : Service(), MicArbiter.Holder {
         getSystemService(AudioManager::class.java).registerAudioDeviceCallback(appareils, null)
         // Ce service vit en permanence : il sert aussi à remarquer mode avion, casque, chargeur…
         Guetteur.brancher(this, HOTE)
+    }
+
+    private var arretsVus = 0
+
+    /** Filet de sécurité : si plus rien n'écoute alors que ça devrait, on relance au lieu de rester sourd. */
+    private fun veiller() {
+        val enRoute = engine.isRunning || startJob?.isActive == true || relance?.isActive == true || resumeJob?.isActive == true
+        if (enRoute || paused || enPause != null || _status.value is TalosStatus.Off) {
+            arretsVus = 0
+            return
+        }
+        if (++arretsVus < ARRETS_AVANT_RELANCE) return
+        arretsVus = 0
+        Log.w(TAG, "L'écoute s'était arrêtée sans raison : je la relance")
+        startDetection()
     }
 
     private var appareilsVus = false
@@ -224,6 +239,8 @@ class TalosService : Service(), MicArbiter.Holder {
                 engine.stop()
                 return@launch
             }
+            // Arrêtée pendant son démarrage : celui qui l'a arrêtée la relancera.
+            if (problem == null && !engine.isRunning) return@launch
             if (problem != null) fail(problem) else {
                 essais = 0
                 _status.value = TalosStatus.Listening(wordLabel(this@TalosService))
@@ -389,6 +406,9 @@ class TalosService : Service(), MicArbiter.Holder {
         private const val NOTIFICATION_ID = 42
         private const val REACTIVATE_ID = 43
         private const val RESUME_DELAY_MS = 700L
+
+        /** Six secondes. */
+        private const val ARRETS_AVANT_RELANCE = 3
 
         /** L'écho d'une voix dure un peu : la détection qui repart reste sourde un instant. */
         private const val SOURD_AU_DEPART_MS = 1_500L

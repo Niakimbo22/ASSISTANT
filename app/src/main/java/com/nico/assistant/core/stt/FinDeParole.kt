@@ -1,5 +1,7 @@
 package com.nico.assistant.core.stt
 
+import com.nico.assistant.core.matching.TextNormalizer
+
 /** Temps de silence avant de considérer la phrase finie. */
 enum class Reactivite(val titre: String, val silenceMs: Long?) {
     RAPIDE("Rapide", 700),
@@ -55,9 +57,11 @@ class FinDeParole(private val silenceMs: Long) {
 
     fun estFinie(t: Long): Boolean {
         if (texte.isBlank()) return false
+        // « Mets un minuteur de… » : il cherche ses mots. On lui laisse le temps de finir.
+        val attendu = if (enSuspens(texte)) silenceMs * 5 / 2 else silenceMs
         // Dans le bruit, le niveau ne retombe jamais : les mots seuls finissent par trancher.
-        if (t - dernierMot >= silenceMs * 5 / 2) return true
-        return t - finEstimee >= silenceMs
+        if (t - dernierMot >= maxOf(silenceMs * 5 / 2, attendu * 3 / 2)) return true
+        return t - finEstimee >= attendu
     }
 
     /** Du son est monté au-dessus du bruit assez longtemps pour être une phrase. */
@@ -66,9 +70,32 @@ class FinDeParole(private val silenceMs: Long) {
     /** Quelqu'un a parlé puis s'est tu, et le moteur vocal n'a toujours pas donné un seul mot. */
     fun estSansReponse(t: Long): Boolean = texte.isBlank() && aParle && t - derniereVoix >= SANS_REPONSE_MS
 
-    private companion object {
-        const val VOIX_MIN_MS = 300L
-        const val SANS_REPONSE_MS = 1_300L
-        const val MARGE_DB = 4f
+    companion object {
+        /** Aucune phrase ne finit par un de ces mots. Avec leurs accents : « à » attend une suite, « il y en a » non. */
+        private val LIENS = setOf(
+            "de", "d", "du", "des", "le", "la", "les", "l", "un", "une", "à", "au", "aux", "et", "ou", "pour", "dans", "sur", "avec", "par", "chez", "vers",
+            "que", "qu", "en", "mon", "ma", "mes", "ton", "ta", "tes", "sa", "ses", "ce", "cette", "cet", "mais", "puis", "ensuite", "parce",
+            "je", "j", "me", "m", "se", "s", "ne", "n", "euh", "heu", "est", "c", "quel", "quelle", "moins", "disant"
+        )
+
+        /** Des ordres qui attendent leur complément. « Monte », « baisse », « stop » se suffisent. */
+        private val INCOMPLETS = Regex(
+            "(?:r?appel(?:le|er)|telephoner?|(?:re)?met(?:s|tre)?|lancer?|ouvrir|ouvre|envo(?:ie|yer)|ecri(?:s|re)|dis|dire|demander?|previens|prevenir|reveiller?|chercher?|noter?|jouer?|" +
+                "allumer?|etein(?:s|dre)|couper?|(?:des)?activer?|montrer?|expliquer?|ajouter?|supprimer?|annuler?|enlever?|emmener?)" +
+                "(?: moi)?"
+        )
+        private val DEBUT = Regex("^(?:(?:talos|ok|hey|dis|est ce que|tu peux|tu pourrais|vas y|alors|bon|s il te plait) )+")
+
+        /** La phrase s'arrête au milieu : « appelle », « mets un minuteur de », « envoie un message à ». */
+        internal fun enSuspens(texte: String): Boolean {
+            val dernier = texte.lowercase().split(Regex("[^\\p{L}\\d]+")).lastOrNull { it.isNotEmpty() } ?: return false
+            if (dernier in LIENS) return true
+            val n = TextNormalizer.stripAccents(texte.lowercase()).replace(Regex("[^a-z0-9]+"), " ").trim()
+            return INCOMPLETS.matches(n.replace(DEBUT, ""))
+        }
+
+        private const val VOIX_MIN_MS = 300L
+        private const val SANS_REPONSE_MS = 1_300L
+        private const val MARGE_DB = 4f
     }
 }
