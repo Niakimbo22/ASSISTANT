@@ -1,5 +1,11 @@
 package com.nico.assistant.ui.propositions
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.nico.assistant.ui.theme.Bascule
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -19,7 +25,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,7 +50,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.propositions.Carte
@@ -226,7 +230,7 @@ fun LigneGeste(geste: Geste, coche: Boolean, details: Details, onCocher: (Boolea
     val colors = Ios.colors
     val haptics = rememberHaptics()
     Column {
-        IosPressableRow(onClick = { haptics.tick(); onCocher(!coche) }) {
+        IosPressableRow(onClick = null, bascule = Bascule(coche, Role.Checkbox) { haptics.tick(); onCocher(it) }) {
             IosIconTile(geste.icone, geste.couleur, dimmed = !coche)
             Spacer(Modifier.width(14.dp))
             Text(geste.titre, style = IosType.body, color = colors.label, modifier = Modifier.weight(1f))
@@ -265,8 +269,10 @@ private fun Rond(coche: Boolean) {
     else Box(Modifier.size(24.dp).padding(2.dp).background(colors.tertiaryLabel, CircleShape).padding(1.5.dp).background(if (colors.isDark) Color(0xFF2D2340) else Color.White, CircleShape))
 }
 
+private val NOMS_DES_JOURS = listOf("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
 @Composable
-private fun Jours(jours: Set<Int>, onChange: (Set<Int>) -> Unit) {
+internal fun Jours(jours: Set<Int>, legende: String = Phrases.jours(jours), onChange: (Set<Int>) -> Unit) {
     val colors = Ios.colors
     val haptics = rememberHaptics()
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -278,18 +284,20 @@ private fun Jours(jours: Set<Int>, onChange: (Set<Int>) -> Unit) {
                     .size(38.dp)
                     .clip(CircleShape)
                     .background(if (choisi) colors.accent else colors.fill)
-                    .clickable(role = Role.Checkbox, onClickLabel = Phrases.jours(setOf(jour))) {
+                    .toggleable(value = choisi, role = Role.Checkbox) {
                         haptics.tick()
-                        onChange(if (choisi) jours - jour else jours + jour)
-                    },
+                        onChange(if (it) jours + jour else jours - jour)
+                    }
+                    // Une lettre seule ne dit rien à la lecture d'écran.
+                    .semantics { contentDescription = NOMS_DES_JOURS[i] },
                 contentAlignment = Alignment.Center
             ) {
-                Text(lettre, style = IosType.subheadline, color = if (choisi) Color.White else colors.label)
+                Text(lettre, style = IosType.subheadline, color = if (choisi) Color.White else colors.label, modifier = Modifier.clearAndSetSemantics {})
             }
         }
     }
     Text(
-        Phrases.jours(jours),
+        legende,
         style = IosType.footnote, color = colors.secondaryLabel, textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
     )
@@ -326,7 +334,7 @@ private fun Bouton(texte: String, fond: Color, encre: Color, actif: Boolean, mod
     val haptics = rememberHaptics()
     Box(
         modifier
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .alpha(if (actif) 1f else 0.45f)
             .clip(RoundedCornerShape(22.dp))
             .background(fond)
