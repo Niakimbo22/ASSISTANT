@@ -5,7 +5,10 @@ import android.os.SystemClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.apps.AppRepository
+import com.nico.assistant.core.apprentissage.Repere
+import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.matching.FuzzyMatcher
+import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.prefs.Prefs
@@ -29,6 +32,12 @@ interface Repertoire {
 
     /** Applis NC.OS installées. Pas encore raccordée, l'appli est nommée et Talos dit comment faire. */
     fun ncos(): Set<AppNcos> = emptySet()
+
+    /** Ce que Talos a appris : qui est « ma copine », où est « la maison ». */
+    fun reperes(): List<Repere> = emptyList()
+
+    /** Les faits retenus : « Sa copine s'appelle Angelina » aide à trouver le bon contact. */
+    fun souvenirs(): List<String> = emptyList()
 }
 
 class RepertoireAndroid(context: Context) : Repertoire {
@@ -39,6 +48,10 @@ class RepertoireAndroid(context: Context) : Repertoire {
     @Volatile private var luesA = 0L
 
     override fun ncos(): Set<AppNcos> = ClientNcos.installees(app)
+
+    override fun reperes(): List<Repere> = Reperes.de(app).tous.value
+
+    override fun souvenirs(): List<String> = MemoireTalos.de(app).souvenirs.value.map { it.texte }
 
     override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
 

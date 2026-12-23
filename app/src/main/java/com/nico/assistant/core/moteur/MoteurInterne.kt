@@ -18,6 +18,14 @@ import com.nico.assistant.action.impl.SetTimerAction
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.ToggleTorchAction
 import com.nico.assistant.apps.AppEntry
+import com.nico.assistant.core.apprentissage.Chose
+import com.nico.assistant.core.apprentissage.Choses
+import com.nico.assistant.core.apprentissage.Lien
+import com.nico.assistant.core.apprentissage.Liens
+import com.nico.assistant.core.apprentissage.Lieu
+import com.nico.assistant.core.apprentissage.Lieux
+import com.nico.assistant.core.apprentissage.Repere
+import com.nico.assistant.core.apprentissage.Sorte
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.ncos.AppNcos
@@ -36,7 +44,9 @@ data class Commande(
     /** Contient un nom ou un titre libre : la phrase a pu en avaler une autre. */
     val libre: Boolean = false,
     /** Dit avant d'agir : pendant un appel, il serait trop tard. */
-    val direAvant: Boolean = false
+    val direAvant: Boolean = false,
+    /** À la place d'un « oui » : « non, plutôt Luca », « non, dis-lui que j'arrive ». */
+    val corriger: ((String) -> Comprehension?)? = null
 ) {
     val type: ActionType? get() = actions.firstOrNull()?.type
 }
@@ -44,11 +54,24 @@ data class Commande(
 /** @param detail affiché sous la question sans être dit : le numéro, pour vérifier la personne */
 data class Question(val texte: String, val detail: String? = null)
 
-/** Il manque une information : Talos la demande, et [suite] comprend la réponse. */
-data class Precision(val question: String, val suite: (String) -> Comprehension?)
+/**
+ * Il manque une information : Talos la demande, et [suite] comprend la réponse.
+ *
+ * @param prive la question cite des contacts : elle ne se pose pas à n'importe qui
+ * @param sinon quand aucune transcription n'a convenu à [suite]
+ */
+data class Precision(
+    val question: String,
+    val prive: Boolean = false,
+    val sinon: ((String) -> Comprehension?)? = null,
+    val suite: (String) -> Comprehension?
+)
 
-/** @param question ce qu'il reste à demander une fois les [commandes] faites */
-data class Comprehension(val commandes: List<Commande>, val question: Precision? = null) {
+/**
+ * @param question ce qu'il reste à demander une fois les [commandes] faites
+ * @param apprend ce que l'utilisateur vient d'apprendre à Talos, à retenir
+ */
+data class Comprehension(val commandes: List<Commande>, val question: Precision? = null, val apprend: List<Repere> = emptyList()) {
     constructor(commande: Commande) : this(listOf(commande))
     constructor(question: Precision) : this(emptyList(), question)
 }
@@ -80,6 +103,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val lecture = Lecture(instant, repertoire.musique() ?: musique)
         val phrase = Phrase.de(Oreille.nettoyer(entendu))
         lecture.demande(phrase)?.let { return it }
+        lecture.apprise(phrase)?.let { return it }
         val nomInconnu = lecture.nomInconnu
         lecture.autrement(phrase)?.let { return it }
         // Un nom raté peut se cacher dans n'importe quelle autre transcription. Sinon, seulement
@@ -97,6 +121,14 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private val contacts by lazy { repertoire.contacts() }
         private val applis by lazy { repertoire.applis() }
 
+        /** Une phrase à lui, dont il a déjà dit ou montré le sens. */
+        fun apprise(phrase: Phrase): Comprehension? {
+            val n = Politesse.sansFin(Politesse.sansDebut(phrase)).norme
+            val r = repertoire.reperes().firstOrNull { it.sorte == Sorte.PHRASE && it.dit == n } ?: return null
+            if (r.gestes.isEmpty()) return demande(Phrase.de(r.vaut))
+            return Comprehension(Commande(r.vaut, r.gestes.map { it.action() }, "C'est fait."))
+        }
+
         /** Seconde lecture, d'une dictée écorchée. Trop incertaine pour un titre, un message ou une adresse. */
         fun autrement(phrase: Phrase): Comprehension? = Oreille.lectures(phrase).firstNotNullOfOrNull { p ->
             demande(p)?.takeIf { c -> c.commandes.none { it.type in TEXTE_LIBRE } }
@@ -106,6 +138,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val debut = Politesse.sansDebut(phrase)
             if (debut.vide) return null
             // Un message ou une note garde tout ce qui suit, « et » et « merci » compris.
+            presenter(debut)?.let { return it }
             message(debut)?.let { return it }
             note(debut)?.let { return it }
 
@@ -158,8 +191,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
             if (n.isEmpty()) return null
             ncos(p)?.let { return it }
             return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
-                ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)?.let(::Comprehension)
-                ?: reglages(n)?.let(::Comprehension) ?: appli(n)?.let(::Comprehension) ?: titre(p)?.let(::Comprehension)
+                ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)
+                ?: reglages(n)?.let(::Comprehension) ?: appli(n) ?: maMusique(p) ?: titre(p)?.let(::Comprehension)
         }
 
         /** Appels, messages, météo, alarmes : les applis NC.OS raccordées à Talos. */
@@ -507,14 +540,15 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 qui = if (hautParleur.range.first == 0) qui.depuis(hautParleur.range.last + 1) else qui.sous(0 until hautParleur.range.first)
                 if (qui.vide) return null
             }
-            fun appeler(nom: String, numero: String, lisible: String?) = Comprehension(
+            fun appeler(nom: String, numero: String, lisible: String?): Comprehension = Comprehension(
                 Commande(
                     "Appeler $nom",
                     listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur != null }).toMap(), critical = true)),
                     "J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""}.",
                     confirmation = Question("J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""} ?", lisible),
                     // « et mets le haut-parleur » fait partie de l'appel : ce n'est pas une seconde demande.
-                    libre = hautParleur == null, direAvant = true
+                    libre = hautParleur == null, direAvant = true,
+                    corriger = { dit -> autrePersonne(dit, "J'appelle qui") { appeler(it.nom, it.numero, it.lisible) } }
                 )
             )
             numero(qui)?.let { return appeler("le $it", it.filter { c -> c.isDigit() || c == '+' }, null) }
@@ -537,7 +571,11 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 if (nom.split(' ').size > 3 || Regex("^(?:moi|toi|lui|elle|un|une|ca)\\b").containsMatchIn(nom)) return null
                 return Comprehension(Commande("Contacts", reponse = "Il me faut l'accès à tes contacts. Ouvre mes réglages, Autorisations, puis « Contacts, appels et SMS »."))
             }
+            val lien = Liens.lire(nom)
+            if (lien != null) parSonLien(lien, tous, suite)?.let { return it }
             val trouves = Noms.contacts(nom, tous)
+            // « ma copine » sans contact de ce nom : plutôt que de deviner, il demande, une seule fois.
+            if (trouves.isEmpty() && lien != null && lien.nom.isEmpty()) return faireConnaissance(lien, tous, suite)
             return when (trouves.size) {
                 0 -> null.also { nomInconnu = true }
                 1 -> suite(trouves.first())
@@ -552,6 +590,69 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 else -> null
             }
         }
+
+        /** Une personne déjà présentée, ou nommée dans la foulée : « ma copine Angelina ». */
+        private fun parSonLien(lien: Lien, tous: List<ContactTel>, suite: (ContactTel) -> Comprehension?): Comprehension? {
+            if (lien.nom.isNotEmpty()) {
+                val c = Noms.contacts(lien.nom, tous).singleOrNull() ?: return null
+                val connu = connu(lien.cle, tous)
+                return suite(c)?.let { if (Liens.unique(lien.cle) && connu?.cle != c.cle) it.retenir(lien, c) else it }
+            }
+            return connu(lien.cle, tous)?.let(suite)
+        }
+
+        private fun connu(cle: String, tous: List<ContactTel>): ContactTel? =
+            repertoire.reperes().firstOrNull { it.sorte == Sorte.PERSONNE && it.dit == cle }?.let { r ->
+                tous.firstOrNull { it.cle == r.cle } ?: tous.filter { it.nom == r.vaut }.singleOrNull()
+            }
+
+        private fun Comprehension.retenir(lien: Lien, c: ContactTel) = copy(apprend = apprend + Repere(Sorte.PERSONNE, lien.cle, c.nom, c.cle))
+
+        /** « Ta copine, c'est Angelina ? » : un indice dans le carnet, sinon il demande son nom. Il ne redemandera plus. */
+        private fun faireConnaissance(lien: Lien, tous: List<ContactTel>, suite: (ContactTel) -> Comprehension?): Comprehension {
+            val annuler = Comprehension(Commande("Annulé", reponse = "D'accord, j'annule."))
+            fun nomme(dit: String): ContactTel? {
+                val n = Phrase.normer(dit).replace(Regex("^(?:(?:euh|non|nan|oui|ouais|c est|c etait|plutot|elle s appelle|il s appelle|son nom c est|c est le numero de|a|au nom de|enregistree?|sous) )+"), "")
+                return Noms.contacts(n, tous).singleOrNull()
+            }
+            fun demander(question: String, encore: Boolean): Comprehension = Comprehension(Precision(
+                question, prive = true,
+                sinon = { dit ->
+                    val n = Phrase.normer(dit)
+                    if (OuiNon.lire(listOf(dit)) == false) annuler
+                    else if (!encore || n.split(' ').size > 4) null
+                    else demander("Je ne trouve pas « ${dit.trim().trimEnd('.', '?', '!')} » dans tes contacts. C'est sous quel nom ?", encore = false)
+                }
+            ) { dit -> nomme(dit)?.let { c -> suite(c)?.retenir(lien, c) } })
+
+            val dit = lien.dit.replaceFirstChar { it.uppercase() }
+            val pistes = Liens.candidats(lien.cle, tous, repertoire.souvenirs())
+            if (pistes.size !in 1..3) return demander("C'est qui, ${lien.dit} ? Dis-moi son nom dans tes contacts.", encore = true)
+            val noms = pistes.map { it.nom }
+            val question = if (pistes.size == 1) "$dit, c'est ${noms.single()} ?" else "$dit, c'est ${noms.dropLast(1).joinToString(", ")} ou ${noms.last()} ?"
+            return Comprehension(Precision(question, prive = true, sinon = { r ->
+                if (OuiNon.lire(listOf(r)) == false) demander("C'est qui, alors ? Dis-moi son nom dans tes contacts.", encore = true) else null
+            }) { r ->
+                val choisi = nomme(r) ?: pistes.singleOrNull()?.takeIf { OuiNon.lire(listOf(r)) == true }
+                    ?: pistes.firstOrNull().takeIf { Regex("(?:le |la )?(?:premier|premiere)").matches(Phrase.normer(r)) }
+                choisi?.let { c -> suite(c)?.retenir(lien, c) }
+            })
+        }
+
+        /** « ma copine c'est Angelina », « Théo est mon frère » : il se présente ses proches tout seul. */
+        private fun presenter(p: Phrase): Comprehension? {
+            val n = p.norme
+            val (qui, nom) = Regex("^(?:(?:retiens|note|sache|rappelle toi|souviens toi) (?:bien )?que )?((?:mon|ma) .+?) (?:c est|est|s appelle|s appelait) (.+)$").matchEntire(n)?.let { it.groupValues[1] to it.groupValues[2] }
+                ?: Regex("^(?:(?:retiens|note|sache|rappelle toi|souviens toi) (?:bien )?que )?(.+?) (?:c est|est) ((?:mon|ma) .+)$").matchEntire(n)?.let { it.groupValues[2] to it.groupValues[1] }
+                ?: return null
+            val lien = Liens.lire(qui)?.takeIf { it.nom.isEmpty() } ?: return null
+            val c = Noms.contacts(nom, contacts ?: return null).singleOrNull() ?: return null
+            return Comprehension(Commande("Je retiens", reponse = "C'est noté : ${lien.dit}, c'est ${c.nom}.")).retenir(lien, c)
+        }
+
+        /** Il change d'avis pendant la question : quelqu'un d'autre, ou `null` si ce n'est pas un nom. */
+        private fun autrePersonne(dit: String, question: String, suite: (ContactTel) -> Comprehension?): Comprehension? =
+            destinataire(Phrase.normer(dit).replace(Regex("^(?:(?:r?appelle|telephone|envoie(?: le)?|ecris(?: lui)?|c est|plutot|a|au) )+"), ""), question, suite)
 
         /** Plusieurs personnes enregistrées sous le même nom : la fin du numéro les distingue. */
         private fun jumeaux(trouves: List<ContactTel>, suite: (ContactTel) -> Comprehension?): Comprehension {
@@ -577,7 +678,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val mots = suite.norme.split(' ')
             for (taille in minOf(4, mots.size) downTo 1) {
                 val nom = mots.take(taille).joinToString(" ")
-                if (contacts != null && Noms.contacts(nom, contacts!!).isEmpty()) continue
+                if (contacts != null && !quelquun(nom, contacts!!)) continue
                 if (contacts == null && taille > 1) continue
                 var reste = suite.depuis(nom.length)
                 Regex("^(?:sur|par|avec) (whatsapp|sms|message|texto)(?: |$)").find(reste.norme)?.let {
@@ -607,14 +708,25 @@ class MoteurInterne(private val repertoire: Repertoire) {
             return null
         }
 
+        private fun quelquun(nom: String, tous: List<ContactTel>): Boolean = Noms.contacts(nom, tous).isNotEmpty() ||
+            Liens.lire(nom)?.let { it.nom.isEmpty() || Noms.contacts(it.nom, tous).isNotEmpty() } == true
+
         private fun envoyer(contact: ContactTel, texte: String, whatsapp: Boolean): Comprehension? {
             if (texte.isBlank()) return null
             val message = texte.replaceFirstChar { it.uppercase() }
+            // « non, dis-lui que j'arrive » change le message ; « non, à Luca », la personne.
+            val corriger = { dit: String ->
+                val p = Phrase.de(dit)
+                Regex("^(?:(?:dis|ecris|mets|marque)(?: lui)?(?: plutot)?(?: que| qu)?|(?:le )?message(?: c est)?|en disant) (.+)$").matchEntire(p.norme)
+                    ?.let { envoyer(contact, p.sous(it.groups[1]!!.range).brut(ponctuation = true), whatsapp) }
+                    ?: autrePersonne(dit, "À qui") { envoyer(it, texte, whatsapp) }
+            }
             return Comprehension(
                 if (whatsapp) Commande(
                     "WhatsApp à ${contact.nom}",
                     listOf(ActionSpec(type = ActionType.OPEN_WHATSAPP_CHAT, params = mapOf(CallNumberAction.PARAM_NUMBER to contact.numero, OpenWhatsAppChatAction.PARAM_MESSAGE to message), critical = true)),
-                    "Message prêt pour ${contact.nom}, tu n'as plus qu'à l'envoyer.", confirmation = Question("J'écris à ${contact.nom} sur WhatsApp : « $message » ?", contact.lisible)
+                    "Message prêt pour ${contact.nom}, tu n'as plus qu'à l'envoyer.", confirmation = Question("J'écris à ${contact.nom} sur WhatsApp : « $message » ?", contact.lisible),
+                    corriger = corriger
                 ) else Commande(
                     "SMS à ${contact.nom}",
                     listOf(
@@ -624,7 +736,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
                             critical = true
                         )
                     ),
-                    "Envoyé à ${contact.nom}.", confirmation = Question("J'envoie à ${contact.nom} : « $message » ?", contact.lisible)
+                    "Envoyé à ${contact.nom}.", confirmation = Question("J'envoie à ${contact.nom} : « $message » ?", contact.lisible),
+                    corriger = corriger
                 )
             )
         }
@@ -645,16 +758,54 @@ class MoteurInterne(private val repertoire: Repertoire) {
             return noter(texte.brut(ponctuation = true))
         }
 
-        private fun itineraire(p: Phrase): Commande? {
+        private fun itineraire(p: Phrase): Comprehension? {
             val m = ITINERAIRE.matchEntire(p.norme) ?: return null
-            val lieu = p.sous(m.groups[1]!!.range)
-            // « chez moi », « à la maison » : seule l'IA peut savoir où c'est.
-            if (Regex("^(?:la |ma )?(?:maison|boulot|travail|voyage|vacances|reve|bateau)\\b|^(?:chez|mon|ma) ").containsMatchIn(lieu.norme)) return null
-            return Commande(
-                "Itinéraire",
-                listOf(ActionSpec(type = ActionType.NAVIGATE_TO, params = mapOf(NavigateToAction.PARAM_DESTINATION to lieu.brut()), critical = true)),
-                "C'est parti pour ${lieu.brut()}.", libre = true
-            )
+            val ou = p.sous(m.groups[1]!!.range)
+            Lieux.lire(ou.norme)?.let { return versUnLieu(it) }
+            // « chez Géraldine », « en voyage » : seule l'IA peut savoir où c'est.
+            if (Regex("^(?:la |ma )?(?:maison|boulot|travail|voyage|vacances|reve|bateau)\\b|^(?:chez|mon|ma) ").containsMatchIn(ou.norme)) return null
+            return Comprehension(aller(ou.brut(), ou.brut()))
+        }
+
+        private fun aller(adresse: String, dit: String) = Commande(
+            "Itinéraire",
+            listOf(ActionSpec(type = ActionType.NAVIGATE_TO, params = mapOf(NavigateToAction.PARAM_DESTINATION to adresse), critical = true)),
+            "C'est parti pour $dit.", libre = true
+        )
+
+        /** « emmène-moi à la maison » : l'adresse se demande une fois, puis il la connaît. */
+        private fun versUnLieu(lieu: Lieu): Comprehension {
+            repertoire.reperes().firstOrNull { it.sorte == Sorte.LIEU && it.dit == lieu.cle }?.let { return Comprehension(aller(it.vaut, it.vaut)) }
+            fun retenir(adresse: String) = Comprehension(listOf(aller(adresse, adresse)), apprend = listOf(Repere(Sorte.LIEU, lieu.cle, adresse)))
+            val racontee = if (lieu.cle == "maison") Lieux.adresseConnue(repertoire.souvenirs()) else null
+            val demander = Precision(lieu.question, prive = true, sinon = { dit ->
+                Comprehension(Commande("Annulé", reponse = "D'accord, j'annule.")).takeIf { OuiNon.lire(listOf(dit)) == false }
+            }) { dit -> Lieux.adresse(dit, Phrase.normer(dit))?.let(::retenir) }
+            if (racontee == null) return Comprehension(demander)
+            return Comprehension(Precision("Chez toi, c'est $racontee ?", prive = true) { dit ->
+                when (OuiNon.lire(listOf(dit))) {
+                    true -> retenir(racontee)
+                    false -> Comprehension(demander)
+                    null -> demander.suite(dit)
+                }
+            })
+        }
+
+        /** « mets ma playlist du matin » : son nom se demande une fois. */
+        private fun maMusique(p: Phrase): Comprehension? {
+            val app = musique ?: return null
+            val quoi = Regex("(?:$METTRE|$PASSER|jou(?:e|er|es)|lanc(?:e|er|es)|ecouter)(?: (?:moi|nous))? (.+)").matchEntire(p.norme)?.groupValues?.get(1) ?: return null
+            val chose = Choses.musique(quoi) ?: return null
+            return chose(chose) { nom -> Comprehension(musique(app, nom)) }
+        }
+
+        private fun chose(chose: Chose, suite: (String) -> Comprehension?): Comprehension? {
+            repertoire.reperes().firstOrNull { it.sorte == Sorte.CHOSE && it.dit == chose.cle }?.let { return suite(it.vaut) }
+            return Comprehension(Precision(chose.question, prive = true, sinon = { dit ->
+                Comprehension(Commande("Annulé", reponse = "D'accord, j'annule.")).takeIf { OuiNon.lire(listOf(dit)) == false }
+            }) { dit ->
+                Choses.nom(dit)?.let { nom -> suite(nom)?.let { it.copy(apprend = it.apprend + Repere(Sorte.CHOSE, chose.cle, nom)) } }
+            })
         }
 
         private fun reglages(n: String): Commande? {
@@ -672,15 +823,19 @@ class MoteurInterne(private val repertoire: Repertoire) {
             return Commande("Réglages", listOf(ActionSpec(type = ActionType.OPEN_SETTINGS, params = mapOf(OpenSettingsAction.PARAM_SCREEN to ecran), critical = true)), "J'ouvre les réglages.", muette = true)
         }
 
-        private fun appli(n: String): Commande? {
-            if (PHOTO.matches(n)) return Noms.appli("appareil photo", applis, strict = true)?.let(::ouvrir)
+        private fun appli(n: String): Comprehension? {
+            if (PHOTO.matches(n)) return Noms.appli("appareil photo", applis, strict = true)?.let(::ouvrir)?.let(::Comprehension)
             val m = Regex("($OUVRIR|$METTRE|va sur|aller sur|vas sur)(?: moi)? (?:(?:l |une )?(?:appli|application|app) )?(.+)").matchEntire(n) ?: return null
             val app = Noms.appli(m.groupValues[2], applis, strict = !Regex(OUVRIR).matches(m.groupValues[1]))
             if (app == null) {
+                // « ouvre ma banque » : laquelle est la sienne, il est seul à le savoir.
+                if (Regex(OUVRIR).matches(m.groupValues[1])) Choses.appli(m.groupValues[2])?.let { c ->
+                    return chose(c) { nom -> Noms.appli(Phrase.normer(nom), applis, strict = false)?.let(::ouvrir)?.let(::Comprehension) }
+                }
                 nomInconnu = true
                 return null
             }
-            return ouvrir(app)
+            return Comprehension(ouvrir(app))
         }
 
         private fun ouvrir(app: AppEntry) =
