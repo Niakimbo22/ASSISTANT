@@ -22,7 +22,8 @@ object Interrupteurs {
 
     /** Passé ce délai, on demande à voir aussi ce qu'Android cache aux services. */
     private const val CACHE_MS = 1_200L
-    private const val CHANGER_MS = 2_500L
+    /** Un Wi-Fi lent à s'allumer : retoucher trop tôt le couperait. */
+    private const val CHANGER_MS = 4_000L
 
     /**
      * @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing
@@ -82,7 +83,7 @@ object Interrupteurs {
                 touche = toucher(a, voulu, etat)
             }
             // Écran vide, trop lent, ou sans cet interrupteur : Android en a un second ailleurs.
-            if (etat() != voulu) touche = if (cible.panneau != null) parLePanneau(context, cible, voulu, etat) else parLeVolet(cible, voulu, etat)
+            if (!touche && etat() != voulu) touche = if (cible.panneau != null) parLePanneau(context, cible, voulu, etat) else parLeVolet(cible, voulu, etat)
         } finally {
             MusicAccessibilityService.toutVoir(false)
         }
@@ -117,7 +118,7 @@ object Interrupteurs {
 
     /** Pendant que le panneau glisse, Android refuse le toucher : on recommence jusqu'à ce qu'il l'accepte. */
     private suspend fun insister(voulu: Boolean, etat: () -> Boolean?, bouton: () -> Element?): Boolean {
-        repeat(3) {
+        repeat(2) {
             if (attendre(TROUVER_MS) { bouton()?.takeIf { b -> runCatching { b.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true } } == null) return false
             if (attendre(CHANGER_MS) { true.takeIf { etat() == voulu } } != null) return true
         }
