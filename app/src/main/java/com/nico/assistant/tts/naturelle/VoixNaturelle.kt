@@ -7,6 +7,7 @@ import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.util.Log
 import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.tts.FocusVoix
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,11 @@ object VoixNaturelle {
     private val verrou = Mutex()
     private var moteur: MoteurSupertonic? = null
     private var style: Pair<VoixSupertonic, StyleVoix>? = null
+    @Volatile
     private var liberation: Job? = null
+
+    /** Le modèle chargé finira-t-il par être rendu ? Pour les tests. */
+    internal val liberationProgrammee: Boolean get() = liberation?.isActive == true
 
     /** La prise de parole à laquelle on peut encore ajouter des phrases. */
     private var lecture: Lecture? = null
@@ -92,7 +97,9 @@ object VoixNaturelle {
 
     /** Coupe ce qui est en cours et dit [texte]. */
     fun dire(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit) {
-        arreter()
+        // Le focus reste pris d'une phrase à l'autre : la musique ne remonte pas entre les deux.
+        if (texte.isBlank()) return arreter()
+        taire()
         ajouter(context, texte, voix, vitesse, surEchec)
         finir()
     }
@@ -128,6 +135,7 @@ object VoixNaturelle {
         lecture = l
         audible = l
         parle = true
+        FocusVoix.prendre(app, this)
         l.job = scope.launch {
             try {
                 lire(l, app, voix, vitesse)
@@ -150,6 +158,7 @@ object VoixNaturelle {
                     if (audible === l) {
                         audible = null
                         parle = false
+                        FocusVoix.rendre(this@VoixNaturelle)
                     }
                 }
                 garder()
@@ -230,6 +239,11 @@ object VoixNaturelle {
     /** Tait Talos immédiatement. */
     @Synchronized
     fun arreter() {
+        taire()
+        FocusVoix.rendre(this)
+    }
+
+    private fun taire() {
         lecture = null
         audible?.let(::couper)
         audible = null
@@ -268,8 +282,12 @@ object VoixNaturelle {
     /** Charge le modèle à l'avance (ouverture de la carte d'écoute) : la réponse part plus vite. */
     fun prechauffer(context: Context, voix: VoixSupertonic) {
         val app = context.applicationContext
-        if (!estDisponible(app) || (moteur != null && style?.first == voix)) return
-        scope.launch { runCatching { preparer(app, voix) } }
+        if (!estDisponible(app)) return
+        scope.launch {
+            runCatching { preparer(app, voix) }
+            // Sans cela, un modèle chargé sans que Talos parle ensuite restait en mémoire.
+            garder()
+        }
     }
 
     private suspend fun preparer(app: Context, voix: VoixSupertonic): Pair<MoteurSupertonic, StyleVoix> = verrou.withLock {
@@ -306,6 +324,7 @@ object VoixNaturelle {
     }
 
     /** Le modèle occupe ~400 Mo : libéré après quelques minutes sans parler. */
+    @Synchronized
     private fun garder() {
         liberation?.cancel()
         liberation = scope.launch {

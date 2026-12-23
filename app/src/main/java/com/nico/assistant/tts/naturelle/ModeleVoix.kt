@@ -74,6 +74,7 @@ object ModeleVoix {
 
     fun estPret(context: Context): Boolean = FICHIERS.all { File(dossier(context), it).let { f -> f.exists() && f.length() > 0 } }
 
+    @Synchronized
     fun rafraichir(context: Context) {
         val app = context.applicationContext
         when {
@@ -139,6 +140,7 @@ object ModeleVoix {
         _etat.value = Etat.Absent
     }
 
+    @Synchronized
     private fun suivre(app: Context) {
         if (suivi?.isActive == true) return
         suivi = scope.launch {
@@ -159,8 +161,11 @@ object ModeleVoix {
         var finis = 0
         var enPause = false
         var echec = false
-        gestionnaire.query(DownloadManager.Query().setFilterById(*liste.toLongArray()))?.use { c ->
+        var lignes = 0
+        val curseur = gestionnaire.query(DownloadManager.Query().setFilterById(*liste.toLongArray())) ?: return false
+        curseur.use { c ->
             while (c.moveToNext()) {
+                lignes++
                 val statut = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
                 octets += c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)).coerceAtLeast(0)
                 total += c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).coerceAtLeast(0)
@@ -174,6 +179,12 @@ object ModeleVoix {
         if (echec) {
             annuler(app)
             _etat.value = Etat.Erreur("Le téléchargement de la voix a échoué, réessaie")
+            return true
+        }
+        // Annulé depuis la notification : la ligne disparaît, elle ne passe jamais en échec.
+        if (lignes < liste.size) {
+            annuler(app)
+            _etat.value = Etat.Erreur("Le téléchargement de la voix a été interrompu, réessaie")
             return true
         }
         if (finis == liste.size) {

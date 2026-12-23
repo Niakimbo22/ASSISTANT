@@ -2,13 +2,21 @@ package com.nico.assistant.tts
 
 import android.content.Context
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.local.ModeleLocal
+import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.tts.naturelle.VoixSupertonic
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Synthèse vocale (gratuite, moteur Android natif) en français.
@@ -18,9 +26,18 @@ import java.util.Locale
 class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     private val appContext = context.applicationContext
-    private val tts = TextToSpeech(context.applicationContext, this)
+    // Avant [tts] : Android peut appeler onInit depuis le constructeur même.
     private var ready = false
+    private var enEchec = false
     private val pending = mutableListOf<String>()
+
+    /** Phrases confiées à Android et pas encore finies : le focus audio les attend. */
+    private val enVol = mutableSetOf<String>()
+
+    /** Vrai entre la première phrase ajoutée et [finir] : la suivante peut encore arriver. */
+    private var ouvert = false
+
+    private val tts = TextToSpeech(context.applicationContext, this)
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
@@ -32,12 +49,17 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
                 tts.language = Locale.getDefault()
             }
             ready = true
+            enEchec = false
+            tts.setOnUtteranceProgressListener(suivi)
             applyVoice()
             // On vide la file des messages accumulés pendant l'init.
             pending.forEach { speakNow(it, TextToSpeech.QUEUE_ADD) }
             pending.clear()
         } else {
             Log.e(TAG, "Échec d'initialisation de la TTS (status=$status)")
+            // Sans moteur, rien ne sera jamais dit : le micro n'a pas à attendre.
+            enEchec = true
+            pending.clear()
         }
     }
 
@@ -50,7 +72,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         val text = prononcer(texte)
         val naturelle = voixNaturelle()
         if (naturelle != null) {
-            if (ready) tts.stop()
+            taireAndroid()
             VoixNaturelle.dire(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, ::addSystem)
         } else {
             speakSystem(text)
@@ -65,24 +87,31 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         if (naturelle != null) {
             VoixNaturelle.ajouter(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, ::addSystem)
         } else {
+            synchronized(enVol) { ouvert = true }
             addSystem(text)
         }
     }
 
-    fun finir() = VoixNaturelle.finir()
+    fun finir() {
+        VoixNaturelle.finir()
+        synchronized(enVol) {
+            ouvert = false
+            rendreSiFini()
+        }
+    }
 
     private fun prononcer(texte: String): String =
         ReglagesIa(appContext).let { Prononciation.appliquer(texte, it.appellation, it.prononciation) }
 
     private fun addSystem(text: String) {
-        if (ready) speakNow(text, TextToSpeech.QUEUE_ADD) else pending.add(text)
+        if (ready) speakNow(text, TextToSpeech.QUEUE_ADD) else if (!enEchec) pending.add(text)
     }
 
     /** La synthèse d'Android, toujours disponible : voix de secours. */
     fun speakSystem(text: String) {
         if (text.isBlank()) return
         VoixNaturelle.arreter()
-        if (ready) speakNow(text) else pending.add(text)
+        if (ready) speakNow(text) else if (!enEchec) pending.add(text)
     }
 
     /** La voix naturelle à utiliser, ou `null` pour la synthèse d'Android. */
@@ -94,13 +123,42 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     /** Charge la voix naturelle pendant que l'utilisateur parle : la réponse part plus vite. */
     fun warmUp() {
+        // Muet : inutile de charger 400 Mo.
+        if (!Prefs(appContext).speakReplies) return
         voixNaturelle()?.let { VoixNaturelle.prechauffer(appContext, it) }
     }
 
     fun stop() {
         VoixNaturelle.arreter()
         pending.clear()
+        taireAndroid()
+    }
+
+    private fun taireAndroid() {
         if (ready) tts.stop()
+        synchronized(enVol) {
+            enVol.clear()
+            ouvert = false
+            rendreSiFini()
+        }
+    }
+
+    private fun rendreSiFini() {
+        if (enVol.isEmpty() && !ouvert) FocusVoix.rendre(this)
+    }
+
+    private fun terminee(id: String?) {
+        synchronized(enVol) { if (enVol.remove(id)) rendreSiFini() }
+    }
+
+    private val suivi = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) = Unit
+        override fun onDone(utteranceId: String?) = terminee(utteranceId)
+
+        @Deprecated("Ancienne signature, encore appelée par certains moteurs")
+        override fun onError(utteranceId: String?) = terminee(utteranceId)
+        override fun onError(utteranceId: String?, errorCode: Int) = terminee(utteranceId)
+        override fun onStop(utteranceId: String?, interrupted: Boolean) = terminee(utteranceId)
     }
 
     /** Baisse la voix le temps de savoir qui parle. La synthèse d'Android ne sait pas le faire en cours de phrase. */
@@ -115,11 +173,21 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     private fun speakNow(text: String, mode: Int = TextToSpeech.QUEUE_FLUSH) {
         Chrono.premierSon()
-        tts.speak(text, mode, null, "nico_${System.currentTimeMillis()}")
+        val id = "nico_${numero.incrementAndGet()}"
+        synchronized(enVol) {
+            // Une phrase qui remplace tout clôt aussi la réponse en cours.
+            if (mode == TextToSpeech.QUEUE_FLUSH) {
+                enVol.clear()
+                ouvert = false
+            }
+            enVol += id
+        }
+        FocusVoix.prendre(appContext, this)
+        if (tts.speak(text, mode, null, id) == TextToSpeech.ERROR) terminee(id)
     }
 
     fun shutdown() {
-        tts.stop()
+        taireAndroid()
         tts.shutdown()
     }
 
@@ -150,6 +218,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     companion object {
         private const val TAG = "NICO_TTS"
+        private val numero = AtomicLong()
 
         @Volatile
         private var instance: TtsManager? = null
@@ -160,7 +229,21 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
          */
         fun shared(context: Context): TtsManager =
             instance ?: synchronized(this) {
-                instance ?: TtsManager(context.applicationContext).also { instance = it }
+                instance ?: TtsManager(context.applicationContext).also {
+                    instance = it
+                    finirLesTelechargements(context.applicationContext)
+                }
             }
+
+        /**
+         * Un téléchargement fini pendant que l'appli était morte n'est mis en place qu'à la
+         * relecture de son état : on la fait une fois par processus, sans attendre les réglages.
+         */
+        private fun finirLesTelechargements(app: Context) {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { ModeleVoix.rafraichir(app) }.onFailure { Log.w(TAG, "Voix : état illisible", it) }
+                runCatching { ModeleLocal.rafraichir(app) }.onFailure { Log.w(TAG, "IA locale : état illisible", it) }
+            }
+        }
     }
 }

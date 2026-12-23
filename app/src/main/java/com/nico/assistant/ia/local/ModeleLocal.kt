@@ -59,6 +59,7 @@ object ModeleLocal {
     fun estPret(context: Context): Boolean = fichier(context).let { it.exists() && it.length() >= TAILLE_MINIMUM }
 
     /** Relit l'état réel (à l'ouverture d'un écran) et reprend le suivi d'un téléchargement en cours. */
+    @Synchronized
     fun rafraichir(context: Context) {
         val app = context.applicationContext
         val id = idEnCours(app)
@@ -108,6 +109,7 @@ object ModeleLocal {
         _etat.value = Etat.Absent
     }
 
+    @Synchronized
     private fun suivre(app: Context, id: Long) {
         if (suivi?.isActive == true) return
         suivi = scope.launch {
