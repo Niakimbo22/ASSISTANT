@@ -20,6 +20,9 @@ object Interrupteurs {
     private const val TAG = "NICO_A11Y"
     private const val TROUVER_MS = 4_000L
 
+    /** Le petit panneau remplit sa liste après s'être ouvert. */
+    private const val PANNEAU_MS = 6_500L
+
     /** Passé ce délai, on demande à voir aussi ce qu'Android cache aux services. */
     private const val CACHE_MS = 1_200L
     /** Un Wi-Fi lent à s'allumer : retoucher trop tôt le couperait. */
@@ -119,7 +122,7 @@ object Interrupteurs {
     /** Pendant que le panneau glisse, Android refuse le toucher : on recommence jusqu'à ce qu'il l'accepte. */
     private suspend fun insister(voulu: Boolean, etat: () -> Boolean?, bouton: () -> Element?): Boolean {
         repeat(2) {
-            if (attendre(TROUVER_MS) { bouton()?.takeIf { b -> runCatching { b.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true } } == null) return false
+            if (attendre(PANNEAU_MS) { bouton()?.takeIf { b -> runCatching { b.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true } } == null) return false
             if (attendre(CHANGER_MS) { true.takeIf { etat() == voulu } } != null) return true
         }
         return true

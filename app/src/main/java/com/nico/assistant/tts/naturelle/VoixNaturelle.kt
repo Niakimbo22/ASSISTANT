@@ -210,8 +210,8 @@ object VoixNaturelle {
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
         // donnée par Android peut être en avance : le son dure au moins sa propre durée.
         val fin = finAuPlusTot(debut, niveaux.ecrits, m.frequence)
-        // Certains téléphones n'annoncent jamais la fin : sans limite, Talos se croyait encore en
-        // train de parler, la carte restait ouverte et son nom était ignoré.
+        // Sans horodatage d'Android, [joue] reste 150 ms en retard et n'atteint jamais la fin :
+        // sans limite, Talos se croirait toujours en train de parler et ignorerait son nom.
         val limite = maxOf(fin, System.nanoTime() + p.bufferSizeInFrames * 1_000_000_000L / m.frequence) + MARGE_FIN_NS
         while (isActive && finEnAttente(System.nanoTime(), joue(p), niveaux.ecrits, fin, limite)) delay(20)
         delay(FIN_MS)
