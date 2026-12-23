@@ -30,7 +30,7 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
 - **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
 - **Micro** : se rouvre seulement si une conversation était en cours.
-- **Réveils, chrono, dernier appel** (`PhrasesUtiles`) : « annule mon réveil de 7 h » (l'horloge du téléphone décide de ce qu'elle en fait, Talos dit seulement qu'il le lui demande), chronomètre de Talos (`core/chrono`), « rappelle le dernier numéro », « qui m'a appelé » (autorisation « Historique d'appels »).
+- **Réveils, chrono, dernier appel** (`PhrasesUtiles`) : « annule mon réveil de 7 h » (l'horloge du téléphone n'obéit pas toujours : Talos relit le prochain réveil annoncé par Android avant d'en parler), chronomètre de Talos (`core/chrono`), « rappelle le dernier numéro », « qui m'a appelé » (autorisation « Historique d'appels »).
 - **Se corriger** (`OuiNon`, `Accord.Corrige`) : à « J'appelle Papa ? », répondre « non, plutôt maman », « maman » ou « oui, mais en haut-parleur ». La nouvelle demande repose toujours sa propre question. Si le moteur ne comprend pas la correction, l'IA prend la suite en sachant que rien n'est parti.
 - À l'écran : « Sur le téléphone ». L'IA locale s'affiche « Gemma ».
 

@@ -28,6 +28,7 @@ class CommandesTest : Essai() {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val alarmes = ctx.getSystemService(AlarmManager::class.java)
         fun lum() = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+        fun voletOuvert() = "NotificationShade" in sh("dumpsys window").lineSequence().firstOrNull { "mCurrentFocus" in it }.orEmpty()
         fun avion() = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
 
         dire("mets le volume à 50 %") { volume() in (max / 2 - 1)..(max / 2 + 1) }
@@ -51,8 +52,8 @@ class CommandesTest : Essai() {
         Log.i("ESSAI", "économiseur : ${pm.isPowerSaveMode}")
         Interrupteurs.basculer(ctx, Interrupteurs.Cible.ECONOMISEUR, false) { pm.isPowerSaveMode }
         sh("dumpsys battery reset")
-        dire("active le mode avion") { avion() }
-        dire("désactive le mode avion") { !avion() }
+        dire("active le mode avion") { avion() && !voletOuvert() }
+        dire("désactive le mode avion") { !avion() && !voletOuvert() }
         revenir()
         dire("mets un réveil à 7 heures tous les lundis") { alarmes.nextAlarmClock != null }
         dire("rappelle-moi à 23 h 58 de sortir le linge") { sh("dumpsys alarm").contains("23:58") || sh("content query --uri content://settings/system").isNotBlank() }
@@ -94,7 +95,8 @@ class CommandesTest : Essai() {
         dire("arrête le chrono") { dit.any { d -> "Chrono arrêté" in d } }
         dire("annule le réveil de 7 heures") { dit.isNotEmpty() }
         revenir()
-        dire("annule tous mes réveils", reponse = true) { dit.isNotEmpty() }
+        // L'horloge n'obéit pas toujours : ce que Talos en dit doit être vrai.
+        dire("annule tous mes réveils", reponse = true) { ("Tous tes réveils sont annulés." in dit) == (alarmes.nextAlarmClock == null) && dit.last() != "J'annule tous tes réveils ?" }
         revenir()
         dire("il est quelle heure") { dit.isNotEmpty() || it.startsWith("Answered") }
         dire("on est quel jour") { dit.isNotEmpty() || it.startsWith("Answered") }

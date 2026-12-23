@@ -73,6 +73,6 @@ enum class ActionType(
     val repond: Boolean get() = this in REPONDENT
 
     companion object {
-        private val REPONDENT = setOf(NCOS_APPELS, NCOS_MESSAGES, NCOS_METEO, NCOS_HORLOGE, STOPWATCH)
+        private val REPONDENT = setOf(NCOS_APPELS, NCOS_MESSAGES, NCOS_METEO, NCOS_HORLOGE, STOPWATCH, CANCEL_ALARM)
     }
 }

@@ -1,5 +1,6 @@
 package com.nico.assistant.action.impl
 
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -19,9 +20,11 @@ import com.nico.assistant.core.chrono.Chronometre
 import com.nico.assistant.core.chrono.Chronometre.Etat
 import com.nico.assistant.core.chrono.NotificationChrono
 import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.core.moteur.Quantites
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.Calendar
 
 /** Fait parler l'assistant. Les slots sont résolus avant d'arriver ici : « Il est {heure} ». */
 class SpeakAction : Action {
@@ -176,10 +179,11 @@ class WaitAction : Action {
 }
 
 /**
- * Annule un réveil, ou arrête celui qui sonne, en le demandant à l'appli Horloge. Android ne dit
- * pas ce qu'elle en a fait : rien n'est promis au-delà de la demande.
+ * Annule un réveil, ou arrête celui qui sonne, en le demandant à l'appli Horloge. Elle n'obéit pas
+ * toujours (celle de Google refuse un réveil prévu dans plus de 24 h) : son message, dit tel quel,
+ * vient de ce qu'Android annonce comme prochain réveil.
  */
-class CancelAlarmAction : Action {
+class CancelAlarmAction(private val verifierMs: Long = 3_000L) : Action {
 
     override val type = ActionType.CANCEL_ALARM
     override val backend = Backend.INTENT
@@ -202,6 +206,10 @@ class CancelAlarmAction : Action {
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val intent = Intent(AlarmClock.ACTION_DISMISS_ALARM)
         val quoi = params.required(PARAM_QUOI) ?: SONNE
+        val alarmes = ctx.context.getSystemService(AlarmManager::class.java)
+        fun prochain(): Long? = alarmes?.nextAlarmClock?.triggerTime
+        val avant = prochain()
+        var minutes = 0
         when (quoi) {
             SONNE -> Unit
             TOUT -> intent.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_ALL)
@@ -211,6 +219,7 @@ class CancelAlarmAction : Action {
                 val min = heure?.groupValues?.get(2)?.toInt()
                 // Une heure mal comprise ne doit pas annuler un autre réveil.
                 if (h == null || min == null || h !in 0..23 || min !in 0..59) return ActionResult.Failure("Je n'ai pas compris l'heure du réveil.")
+                minutes = h * 60 + min
                 intent.putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_TIME)
                     .putExtra(AlarmClock.EXTRA_HOUR, h)
                     .putExtra(AlarmClock.EXTRA_MINUTES, min)
@@ -218,12 +227,37 @@ class CancelAlarmAction : Action {
             }
             else -> return ActionResult.Failure("Je ne sais pas quel réveil annuler.")
         }
+        if (quoi != SONNE && avant == null) return ActionResult.Success("Tu n'as aucun réveil prévu.")
         val resultat = ctx.lancerHorloge(intent, "Demande envoyée à l'horloge")
-        if (resultat !is ActionResult.Failure || resultat.reason == OUVERTURE_BLOQUEE) return resultat
-        return ActionResult.Failure(
+        if (resultat is ActionResult.Failure) return if (resultat.reason == OUVERTURE_BLOQUEE) resultat else ActionResult.Failure(
             if (quoi == SONNE) "Aucune appli de ton téléphone ne sait arrêter l'alarme à ma demande."
             else "Aucune appli de ton téléphone ne sait annuler un réveil à ma demande."
         )
+
+        suspend fun attendre(fait: () -> Boolean): Boolean {
+            var t = 0L
+            while (!fait() && t < verifierMs) {
+                delay(150)
+                t += 150
+            }
+            return fait()
+        }
+        val heure = Quantites.direHeure(minutes)
+        return ActionResult.Success(
+            when {
+                quoi == SONNE -> "J'ai demandé à ton horloge de l'arrêter."
+                quoi == TOUT -> if (attendre { prochain() == null }) "Tous tes réveils sont annulés." else "Il en reste. Je t'ai ouvert l'horloge, éteins-les d'un geste."
+                // Android n'annonce que le prochain : pour un autre, impossible de vérifier.
+                minutesDuJour(avant!!) != minutes -> "J'ai demandé à ton horloge d'annuler le réveil de $heure. Jette un œil pour être sûr."
+                attendre { prochain() != avant } -> "Le prochain réveil de $heure ne sonnera pas."
+                else -> "Ton horloge ne veut pas l'annuler toute seule. Je te l'ai ouverte."
+            }
+        )
+    }
+
+    private fun minutesDuJour(quand: Long): Int = Calendar.getInstance().run {
+        timeInMillis = quand
+        get(Calendar.HOUR_OF_DAY) * 60 + get(Calendar.MINUTE)
     }
 
     companion object {

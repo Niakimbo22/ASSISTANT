@@ -25,7 +25,7 @@ internal object PhrasesUtiles {
     private val SONNE = Regex("(?:arret(?:e|es|er)|stop(?:pe|per)?|etein(?:s|dre)|coup(?:e|es|er)) (?:le |l |mon |ma |cette |ce )?(?:reveil|alarme)(?: qui sonne)?")
 
     private fun reveils(n: String): Commande? {
-        fun faire(quoi: String, dit: String, heure: String? = null) = Commande(
+        fun faire(quoi: String, heure: String? = null) = Commande(
             "Réveil",
             listOf(
                 ActionSpec(
@@ -34,17 +34,15 @@ internal object PhrasesUtiles {
                     critical = true
                 )
             ),
-            dit
+            // La réponse vient de l'action, qui a vérifié ; celle-ci ne sert que si elle n'a rien dit.
+            "C'est demandé à ton horloge."
         )
         // Un mot mal entendu ne doit pas lui faire rater son réveil.
-        if (TOUS.matches(n)) return faire(CancelAlarmAction.TOUT, "Je demande à ton horloge d'annuler tous tes réveils.").copy(confirmation = Question(TOUT_ANNULER))
-        if (SONNE.matches(n)) return faire(CancelAlarmAction.SONNE, "Je demande à ton horloge d'arrêter l'alarme.")
+        if (TOUS.matches(n)) return faire(CancelAlarmAction.TOUT).copy(confirmation = Question(TOUT_ANNULER))
+        if (SONNE.matches(n)) return faire(CancelAlarmAction.SONNE)
         val m = A_UNE_HEURE.matchEntire(n) ?: return null
         val minutes = Quantites.heure(m.groupValues[1], seule = true) ?: return null
-        return faire(
-            CancelAlarmAction.HEURE, "Je demande à ton horloge d'annuler le réveil de ${Quantites.direHeure(minutes)}.",
-            "%02d:%02d".format(minutes / 60, minutes % 60)
-        )
+        return faire(CancelAlarmAction.HEURE, "%02d:%02d".format(minutes / 60, minutes % 60))
     }
 
     // --- Chronomètre -------------------------------------------------------------

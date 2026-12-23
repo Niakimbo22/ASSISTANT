@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -19,6 +20,7 @@ object Interrupteurs {
 
     private const val TAG = "NICO_A11Y"
     private const val TROUVER_MS = 4_000L
+    private const val SYSTEME = "com.android.systemui"
 
     /** Le petit panneau remplit sa liste après s'être ouvert. */
     private const val PANNEAU_MS = 6_500L
@@ -60,6 +62,8 @@ object Interrupteurs {
         if (etat() == voulu) return true
         // Écran verrouillé, les réglages ne s'ouvrent pas.
         if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return false
+        // Ouvert par-dessus, il cacherait les réglages.
+        refermerLeVolet()
         val ouvert = runCatching {
             context.startActivity(Intent(cible.ecran).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }.isSuccess
@@ -136,6 +140,7 @@ object Interrupteurs {
         val touche = insister(voulu, etat) { trouver(cible) }
         MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         delay(300)
+        refermerLeVolet()
         return touche
     }
 
@@ -143,11 +148,23 @@ object Interrupteurs {
     private suspend fun parLeVolet(cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
         if (!MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return false
         val touche = insister(voulu, etat) {
-            MusicAccessibilityService.racine { it == "com.android.systemui" }?.let { tuile(lire(it, 0), cible.mots) }
+            MusicAccessibilityService.racine { it == SYSTEME }?.let { tuile(lire(it, 0), cible.mots) }
         }
-        MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
-        delay(300)
+        refermerLeVolet()
         return touche
+    }
+
+    /**
+     * Le mode avion fait bouger la barre d'état, et Android avale alors le « retour » : le volet
+     * restait ouvert par-dessus tout, et les réglages suivants devenaient introuvables. On vérifie.
+     */
+    private suspend fun refermerLeVolet() {
+        repeat(5) { essai ->
+            if (MusicAccessibilityService.racine()?.packageName?.toString() != SYSTEME) return
+            val action = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && essai % 2 == 0) AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE else AccessibilityService.GLOBAL_ACTION_BACK
+            MusicAccessibilityService.performGlobal(action)
+            delay(350)
+        }
     }
 
     private suspend fun chercher(cible: Cible): Element? {

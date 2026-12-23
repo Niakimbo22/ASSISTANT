@@ -1,6 +1,8 @@
 package com.nico.assistant.action.impl
 
+import android.app.AlarmManager
 import android.app.Application
+import android.app.PendingIntent
 import android.app.SearchManager
 import android.content.Intent
 import android.provider.AlarmClock
@@ -12,7 +14,12 @@ import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.core.executor.Speaker
+import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -56,25 +63,50 @@ class ActionsTest {
 
     // --- Annuler un réveil ---------------------------------------------------
 
-    @Test
-    fun `annuler tous les reveils`() = runTest {
-        val result = CancelAlarmAction().execute(ctx, mapOf("quoi" to "tout"))
+    /** Un réveil posé à cette heure, demain. */
+    private fun poser(heure: Int, minute: Int): PendingIntent {
+        val quand = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, heure); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0) }.timeInMillis
+        val pi = PendingIntent.getBroadcast(application, heure * 60 + minute, Intent("reveil"), PendingIntent.FLAG_IMMUTABLE)
+        application.getSystemService(AlarmManager::class.java).setAlarmClock(AlarmManager.AlarmClockInfo(quand, null), pi)
+        return pi
+    }
 
-        assertTrue(result is ActionResult.Success)
+    private suspend fun annuler(vararg params: Pair<String, String>, horloge: () -> Unit = {}): String {
+        // Ce que fait l'horloge en recevant la demande.
+        val demande = CancelAlarmAction(verifierMs = 600)
+        return coroutineScope {
+            val r = async { demande.execute(ctx, params.toMap()) }
+            launch { delay(200); horloge() }
+            (r.await() as ActionResult.Success).message.orEmpty()
+        }
+    }
+
+    @Test
+    fun `annuler tous les reveils, et le dire seulement si c est vrai`() = runTest {
+        assertEquals("Tu n'as aucun réveil prévu.", annuler("quoi" to "tout"))
+        assertNull(shadowOf(application).nextStartedActivity)
+
+        val reveil = poser(7, 0)
+        val alarmes = application.getSystemService(AlarmManager::class.java)
+        assertEquals("Il en reste. Je t'ai ouvert l'horloge, éteins-les d'un geste.", annuler("quoi" to "tout"))
         val intent = lastActivity()
         assertEquals(AlarmClock.ACTION_DISMISS_ALARM, intent.action)
         assertEquals(AlarmClock.ALARM_SEARCH_MODE_ALL, intent.getStringExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE))
+        assertEquals("Tous tes réveils sont annulés.", annuler("quoi" to "tout") { alarmes.cancel(reveil) })
     }
 
     @Test
     fun `annuler le reveil d une heure`() = runTest {
-        CancelAlarmAction().execute(ctx, mapOf("quoi" to "heure", "time" to "19:30"))
-
+        val reveil = poser(19, 30)
+        val alarmes = application.getSystemService(AlarmManager::class.java)
+        assertEquals("Ton horloge ne veut pas l'annuler toute seule. Je te l'ai ouverte.", annuler("quoi" to "heure", "time" to "19:30"))
         val intent = lastActivity()
         assertEquals(AlarmClock.ALARM_SEARCH_MODE_TIME, intent.getStringExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE))
         assertEquals(19, intent.getIntExtra(AlarmClock.EXTRA_HOUR, -1))
         assertEquals(30, intent.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
         assertTrue(intent.getBooleanExtra(AlarmClock.EXTRA_IS_PM, false))
+        assertTrue(annuler("quoi" to "heure", "time" to "08:00").startsWith("J'ai demandé à ton horloge d'annuler le réveil de 8 h."))
+        assertEquals("Le prochain réveil de 19 h 30 ne sonnera pas.", annuler("quoi" to "heure", "time" to "19:30") { alarmes.cancel(reveil) })
     }
 
     @Test
@@ -97,6 +129,7 @@ class ActionsTest {
 
     @Test
     fun `sans appli horloge, l echec est une phrase complete`() = runTest {
+        poser(7, 0)
         shadowOf(application).checkActivities(true)
         val result = CancelAlarmAction().execute(ctx, mapOf("quoi" to "tout")) as ActionResult.Failure
         assertEquals("Aucune appli de ton téléphone ne sait annuler un réveil à ma demande.", result.reason)
