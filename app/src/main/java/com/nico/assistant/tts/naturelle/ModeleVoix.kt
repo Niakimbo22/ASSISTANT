@@ -85,6 +85,7 @@ object ModeleVoix {
     }
 
     /** Sans effet si c'est déjà prêt ou en cours. */
+    @Synchronized
     fun telecharger(context: Context, wifiSeulement: Boolean) {
         val app = context.applicationContext
         if (estPret(app) || ids(app).isNotEmpty()) return rafraichir(app)
@@ -126,8 +127,8 @@ object ModeleVoix {
     fun annuler(context: Context) {
         val app = context.applicationContext
         val liste = ids(app)
-        if (liste.isNotEmpty()) app.getSystemService(DownloadManager::class.java).remove(*liste.toLongArray())
         prefs(app).edit().remove(K_IDS).apply()
+        if (liste.isNotEmpty()) app.getSystemService(DownloadManager::class.java).remove(*liste.toLongArray())
         suivi?.cancel()
         temporaire(app).deleteRecursively()
         _etat.value = Etat.Absent
@@ -183,6 +184,8 @@ object ModeleVoix {
         }
         // Annulé depuis la notification : la ligne disparaît, elle ne passe jamais en échec.
         if (lignes < liste.size) {
+            // Annulé depuis les réglages pendant la lecture : rien à signaler.
+            if (ids(app).isEmpty()) return true
             annuler(app)
             _etat.value = Etat.Erreur("Le téléchargement de la voix a été interrompu, réessaie")
             return true

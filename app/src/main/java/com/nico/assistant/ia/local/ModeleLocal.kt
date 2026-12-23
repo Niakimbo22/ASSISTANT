@@ -70,6 +70,7 @@ object ModeleLocal {
         }
     }
 
+    @Synchronized
     fun telecharger(context: Context, wifiSeulement: Boolean) {
         val app = context.applicationContext
         if (estPret(app) || idEnCours(app) != null) return rafraichir(app)
@@ -95,8 +96,9 @@ object ModeleLocal {
 
     fun annuler(context: Context) {
         val app = context.applicationContext
-        idEnCours(app)?.let { gestionnaire(app).remove(it) }
+        val id = idEnCours(app)
         oublierId(app)
+        id?.let { gestionnaire(app).remove(it) }
         suivi?.cancel()
         partiel(app).delete()
         _etat.value = Etat.Absent
@@ -126,6 +128,7 @@ object ModeleLocal {
         val curseur = gestionnaire(app).query(DownloadManager.Query().setFilterById(id))
         curseur.use { c ->
             if (c == null || !c.moveToFirst()) {
+                if (idEnCours(app) != id) return true
                 oublierId(app)
                 _etat.value = if (estPret(app)) Etat.Pret(fichier(app).length()) else Etat.Erreur("Téléchargement interrompu")
                 return true
