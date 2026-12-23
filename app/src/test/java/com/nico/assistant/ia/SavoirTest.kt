@@ -9,12 +9,14 @@ import com.nico.assistant.ia.savoir.Dessinateur
 import com.nico.assistant.ia.savoir.DonneesMeteo
 import com.nico.assistant.ia.savoir.Recherche
 import com.nico.assistant.ui.reponse.MiseEnForme
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class SavoirTest {
 
@@ -50,6 +52,36 @@ class SavoirTest {
         val t = Recherche("cle", r, horloge = { 0L }).chercher("PS Portal", false, "x")!!
         assertTrue("Wikipédia" in t.texte)
         assertEquals("PlayStation Portal · Wikipédia", t.sources.first().titre)
+    }
+
+    @Test
+    fun `au premier echec reseau, plus d autre modele, wikipedia tout de suite`() = runTest {
+        val r = Reseau { if ("wikipedia" in it) ReponseHttp(200, wiki) else throw IOException("coupé") }
+        var essais = 0
+        val compteur = object : TransportHttp by r {
+            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp {
+                essais++
+                throw IOException("coupé")
+            }
+        }
+        assertTrue("Wikipédia" in Recherche("cle", compteur, horloge = { 0L }).chercher("PS Portal", false, "x")!!.texte)
+        assertEquals(1, essais)
+    }
+
+    @Test
+    fun `google muet est abandonne a temps`() = runTest {
+        var annule = false
+        val muet = object : TransportHttp by Reseau({ ReponseHttp(200, wiki) }) {
+            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp =
+                try {
+                    awaitCancellation()
+                } finally {
+                    annule = true
+                }
+        }
+        val t = Recherche("cle", muet, horloge = { 0L }, delaiMs = 900).chercher("PS Portal", false, "x")!!
+        assertTrue("Wikipédia" in t.texte)
+        assertTrue(annule)
     }
 
     @Test
