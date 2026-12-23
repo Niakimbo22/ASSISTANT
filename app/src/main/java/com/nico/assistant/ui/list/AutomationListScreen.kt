@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.data.model.Automation
@@ -300,14 +301,16 @@ private fun AutomationRow(
                 automation.name.ifBlank { "Sans nom" },
                 style = IosType.body,
                 color = if (automation.enabled) colors.label else colors.secondaryLabel,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             val phrase = automation.phrases.firstOrNull()
             Text(
                 if (phrase != null) "« $wakeWord, ${humanize(phrase)} »" else "Aucune phrase",
                 style = IosType.subheadline,
                 color = colors.secondaryLabel,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (!automation.enabled) {

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,13 +44,16 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
@@ -105,6 +109,8 @@ fun IosScreen(
     val titleAlpha by animateFloatAsState(if (!largeTitle || collapsed) 1f else 0f, label = "titre")
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Le plus large des deux côtés : le titre centré ne passe jamais par-dessus.
+    var cotes by remember { mutableIntStateOf(with(density) { 88.dp.roundToPx() }) }
 
     IosBackground(modifier) {
         LazyColumn(
@@ -153,7 +159,7 @@ fun IosScreen(
                 .height(IosNavBarHeight)
                 .padding(horizontal = 8.dp)
         ) {
-            Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically, content = leading)
+            Row(Modifier.align(Alignment.CenterStart).onSizeChanged { cotes = maxOf(cotes, it.width) }, verticalAlignment = Alignment.CenterVertically, content = leading)
             Text(
                 title,
                 style = IosType.headline,
@@ -163,10 +169,10 @@ fun IosScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = 96.dp)
+                    .padding(horizontal = with(density) { cotes.toDp() } + 8.dp)
                     .graphicsLayer { alpha = titleAlpha }
             )
-            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, content = trailing)
+            Row(Modifier.align(Alignment.CenterEnd).onSizeChanged { cotes = maxOf(cotes, it.width) }, verticalAlignment = Alignment.CenterVertically, content = trailing)
         }
         overlay()
     }
@@ -248,7 +254,8 @@ fun IosSheet(
                     .background(colors.tertiaryLabel)
             )
         },
-        modifier = modifier
+        // Sous l'heure et la batterie : sans ça, « Annuler » et « OK » se dessinent dessus.
+        modifier = modifier.statusBarsPadding()
     ) {
         Column(if (fullHeight) Modifier.fillMaxSize() else Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().height(IosNavBarHeight).padding(horizontal = 8.dp)) {
@@ -263,7 +270,7 @@ fun IosSheet(
                     color = colors.label,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(horizontal = 90.dp)
+                    modifier = Modifier.align(Alignment.Center).padding(horizontal = if (onBack != null) 112.dp else 90.dp)
                 )
                 if (onConfirm != null) {
                     IosBarButton(

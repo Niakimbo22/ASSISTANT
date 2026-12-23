@@ -201,6 +201,17 @@ class ActionExecutorTest {
     }
 
     @Test
+    fun `un mot variable sans valeur n est jamais envoye tel quel`() = runTest {
+        var appele = false
+        val executor = executor { type -> fake(type) { _, _ -> appele = true; ActionResult.Success() } }
+
+        val report = executor.run(automation(ActionSpec(type = ActionType.SEND_SMS, params = mapOf("message" to "Je suis à {lieu}"))))
+
+        assertFalse(appele)
+        assertEquals("Il me manque « lieu » : ce raccourci s'essaie à la voix.", report.errorMessage)
+    }
+
+    @Test
     fun `les slots sont resolus dans les parametres avant l execution`() = runTest {
         var recu: Map<String, String> = emptyMap()
         val executor = executor { type -> fake(type) { _, params -> recu = params; ActionResult.Success() } }
@@ -223,7 +234,7 @@ class ActionExecutorTest {
         )
 
         assertTrue(recu["text"].orEmpty().startsWith("Il est "))
-        assertFalse(SlotResolver.hasUnresolved(recu["text"].orEmpty()))
+        assertEquals(null, SlotResolver.manquant(recu["text"].orEmpty()))
     }
 
     @Test

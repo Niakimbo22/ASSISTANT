@@ -173,6 +173,13 @@ class ActionExecutor(
 
         val resolved = SlotResolver.resolveAll(params, slots)
 
+        // « {contact} » resté tel quel partirait dans un message ou une recherche. Une commande peut en contenir.
+        if (action.type != ActionType.RUN_SHELL && action.type != ActionType.SEND_INTENT) {
+            resolved.values.firstNotNullOfOrNull(SlotResolver::manquant)?.let {
+                return ActionResult.Failure("Il me manque « $it » : ce raccourci s'essaie à la voix.")
+            }
+        }
+
         val budget = action.timeoutMs(resolved)
 
         return try {

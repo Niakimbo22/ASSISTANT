@@ -178,6 +178,7 @@ fun EditorScreen(
             IosSection(
                 header = "Quand je dis",
                 footer = when {
+                    dictation?.error != null -> dictation?.error
                     showErrors && draft.phrases.none { it.isNotBlank() } -> "Ajoute au moins une phrase."
                     else -> "Dis « $wakeWord », attends le petit son, puis l'une de ces phrases. Plusieurs façons de dire la même chose aident Talos à comprendre."
                 }
@@ -212,7 +213,7 @@ fun EditorScreen(
                             IosTextField(
                                 value = viewModel.saisie,
                                 onValueChange = { viewModel.saisie = it },
-                                placeholder = listening?.error ?: "Ajouter une phrase",
+                                placeholder = "Ajouter une phrase",
                                 imeAction = ImeAction.Done,
                                 onSubmit = {
                                     viewModel.addPhrase(viewModel.saisie)
