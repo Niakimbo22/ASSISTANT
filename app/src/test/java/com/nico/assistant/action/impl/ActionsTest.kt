@@ -105,7 +105,7 @@ class ActionsTest {
         val result = LaunchAppAction().execute(ctx, mapOf("package" to "zzz application fantome"))
 
         assertTrue(result is ActionResult.Failure)
-        assertTrue((result as ActionResult.Failure).reason.contains("introuvable"))
+        assertTrue((result as ActionResult.Failure).reason.contains("Je ne trouve pas"))
     }
 
     // --- Communication -------------------------------------------------------

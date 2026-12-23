@@ -18,6 +18,16 @@ class MatchEngineTest {
 
     private val engine = MatchEngine(EmptySource)
 
+    @Test
+    fun `une phrase niee ne lance jamais le raccourci contraire`() {
+        for (heard in listOf("n'appelle pas maman", "appelle pas maman", "ne mets pas Daft Punk", "surtout n'allume pas la lampe", "allume jamais la lampe")) {
+            assertEquals(heard, MatchOutcome.NoMatch, engine.matchAgainst(heard, emptyList(), seeds()))
+        }
+        // « pas » dans ce qu'on dicte n'est pas un refus.
+        val outcome = engine.matchAgainst("mets je ne regrette pas", emptyList(), seeds())
+        assertTrue("$outcome", outcome is MatchOutcome.Confident)
+    }
+
     // --- Le jeu de paires phrase entendue / automatisation attendue ----------
 
     @Test

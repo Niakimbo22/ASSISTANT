@@ -3,6 +3,7 @@ package com.nico.assistant.core.moteur
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.CallNumberAction
 import com.nico.assistant.action.impl.CreateNoteAction
+import com.nico.assistant.action.impl.GlobalAction
 import com.nico.assistant.action.impl.LaunchAppAction
 import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.NavigateToAction
@@ -156,7 +157,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val n = p.norme
             if (n.isEmpty()) return null
             ncos(p)?.let { return it }
-            return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n))?.let(::Comprehension)
+            return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)?.let(::Comprehension)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n)?.let(::Comprehension) ?: titre(p)?.let(::Comprehension)
         }
@@ -353,6 +354,13 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         private fun capture(n: String): Commande? = if (!CAPTURE.matches(n)) null else
             Commande("Capture d'écran", listOf(ActionSpec(type = ActionType.TAKE_SCREENSHOT, critical = true, delayMsBefore = 700)), "Capture faite.", muette = true)
+
+        /** « retourne à l'accueil », « verrouille le téléphone » : un geste, par le pilotage de l'écran. */
+        private fun geste(n: String): Commande? {
+            val (_, geste, dit) = GESTES.firstOrNull { it.first.matches(n) } ?: return null
+            // Le temps que la carte de Talos se retire : sinon « retour » ne fermerait qu'elle.
+            return Commande("Geste", listOf(ActionSpec(type = ActionType.GLOBAL_ACTION, params = mapOf(GlobalAction.PARAM_ACTION to geste), critical = true, delayMsBefore = 700)), dit, muette = true)
+        }
 
         // --- Minuteur et réveil ------------------------------------------------------
 
@@ -729,6 +737,15 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|er)|continu(?:e|er)|remets?|remettre) (?:la )?(?:musique|chanson|lecture|video)|$METTRE (?:moi )?(?:(?:de )?la musique|un peu de musique|du son)|lanc(?:e|er) (?:de )?la musique|jou(?:e|er) de la musique|mets? play)")
 
         val CAPTURE = Regex("(?:(?:fai(?:s|re)|prend(?:s|re))(?: moi)? (?:une? )?)?(?:capture(?: d ecran| de l ecran| l ecran)?|screen ?shot|screen)")
+
+        private const val ALLER = "(?:va|vas|aller|retourne|retourner|reviens|revenir|rentre|remets?(?: moi)?|ramene(?: moi)?)"
+        val GESTES = listOf(
+            Triple(Regex("$ALLER (?:a |sur )?(?:l |la )?(?:ecran d )?(?:accueil|page d accueil)"), GlobalAction.HOME, "Accueil."),
+            Triple(Regex("(?:$ALLER |fais )?(?:en arriere|retour(?: en arriere)?|a la page (?:d avant|precedente))"), GlobalAction.BACK, "Retour."),
+            Triple(Regex("(?:$OUVRIR|montre(?:r)?|affiche(?:r)?)(?: moi)? (?:les |mes )?(?:applis?|applications?) (?:recentes?|ouvertes?)"), GlobalAction.RECENTS, "Applis récentes."),
+            Triple(Regex("(?:$OUVRIR|montre(?:r)?|affiche(?:r)?|deroule(?:r)?|baisse(?:r)?)(?: moi)? (?:les |mes |le volet (?:de |des )?)notifications?"), GlobalAction.NOTIFICATIONS, "Tes notifications."),
+            Triple(Regex("(?:verrouille(?:r)?(?: (?:le |mon )?(?:telephone|portable|ecran)| l ecran)?|(?:eteins|eteindre|coupe(?:r)?) (?:l |mon )ecran)"), GlobalAction.LOCK, "Verrouillé.")
+        )
 
         val PHOTO = Regex("(?:prend(?:s|re)|fai(?:s|re))(?: moi| nous)? (?:une |des |la |un )?(?:photos?|selfies?)")
 

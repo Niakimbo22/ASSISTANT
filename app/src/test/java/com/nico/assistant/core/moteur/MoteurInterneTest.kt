@@ -356,6 +356,21 @@ class MoteurInterneTest {
     }
 
     @Test
+    fun `gestes du telephone`() {
+        verifier(
+            "retourne à l'accueil" to "GLOBAL_ACTION home",
+            "va sur l'écran d'accueil" to "GLOBAL_ACTION home",
+            "retour" to "GLOBAL_ACTION back",
+            "reviens en arrière" to "GLOBAL_ACTION back",
+            "montre-moi mes notifications" to "GLOBAL_ACTION notifications",
+            "affiche les applis récentes" to "GLOBAL_ACTION recents",
+            "verrouille le téléphone" to "GLOBAL_ACTION lock",
+            "éteins l'écran" to "GLOBAL_ACTION lock"
+        )
+        laisser("rentre à la maison", "retourne au travail", "verrouille la porte", "lis-moi mes notifications", "éteins l'écran du salon")
+    }
+
+    @Test
     fun `deux demandes a la suite`() {
         verifier(
             "mets un minuteur de dix minutes et coupe le son" to "SET_TIMER 600 | SET_VOLUME music mute",

@@ -163,7 +163,11 @@ class ActionExecutor(
         }
         // Une action qui sait se rabattre a le droit d'essayer même sans son backend.
         if (!availability.isAvailable(action.backend) && !action.hasFallback) {
-            val moyen = if (action.backend == Backend.ACCESSIBILITY) "Service d'accessibilité désactivé" else "${action.backend} indisponible"
+            val moyen = when (action.backend) {
+                Backend.ACCESSIBILITY -> "Service d'accessibilité désactivé"
+                Backend.SHIZUKU -> "Shizuku n'est pas lancé."
+                else -> "${action.label} n'est pas possible sur ce téléphone."
+            }
             return ActionResult.Failure(moyen)
         }
 

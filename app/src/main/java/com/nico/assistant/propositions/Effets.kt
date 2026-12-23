@@ -21,10 +21,8 @@ import com.nico.assistant.action.impl.SetAlarmAction
 import com.nico.assistant.action.impl.SetBrightnessAction
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.peutOuvrirDepuisLeFond
-import com.nico.assistant.apps.AppRepository
 import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.core.executor.Speaker
-import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -214,24 +212,12 @@ class Effets(context: Context) {
 
     /** « Lecture » réveille la dernière appli musique ; si rien ne part, on ouvre la sienne d'abord. */
     private suspend fun musique(): Issue {
-        val lecture = MediaControlAction.PARAM_COMMAND to MediaControlAction.COMMAND_PLAY
-        action(ActionType.MEDIA_CONTROL, lecture)
-        if (attendreMusique()) return Issue.FAIT
-        val appli = Prefs(context).musicPackage ?: return Issue.RATE
-        val intent = AppRepository(context).launchIntentFor(appli) ?: return Issue.RATE
-        if (!ouvrir(intent)) return Issue.RATE
-        delay(2_500)
-        if (audio.isMusicActive) return Issue.FAIT
-        action(ActionType.MEDIA_CONTROL, lecture)
-        return if (attendreMusique()) Issue.FAIT else Issue.ECRAN
-    }
-
-    private suspend fun attendreMusique(): Boolean {
-        repeat(8) {
-            delay(250)
-            if (audio.isMusicActive) return true
+        val resultat = action(ActionType.MEDIA_CONTROL, MediaControlAction.PARAM_COMMAND to MediaControlAction.COMMAND_PLAY)
+        return when {
+            resultat is ActionResult.Success -> Issue.FAIT
+            (resultat as? ActionResult.Failure)?.reason == MediaControlAction.APPLI_OUVERTE -> Issue.ECRAN
+            else -> Issue.RATE
         }
-        return false
     }
 
     private fun ouvrir(intent: Intent): Boolean = peutOuvrirDepuisLeFond(context) &&

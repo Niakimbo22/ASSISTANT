@@ -24,6 +24,8 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **Haut-parleur** : « appelle papa en haut-parleur ».
 - **Rappels et réveils** : « rappelle-moi à 18 h de sortir le linge », « réveille-moi à 7 h tous les lundis », minuteurs nommés ou nus (« 10 minutes », « un chrono de 5 minutes »). « Baisse à fond » coupe le son.
 - **`Oreille`** : si la phrase telle quelle ne donne rien, le moteur relit avec les confusions courantes du moteur vocal (« mais un réveil » → « mets », « étaient la lampe » → « éteins »), puis essaie les autres transcriptions si elles *sonnent* pareil. Jamais sur un texte libre (message, note, recherche) : ce que l'utilisateur dicte n'est pas corrigé.
+- **Gestes** : « retourne à l'accueil », « retour », « montre mes notifications », « verrouille le téléphone » (accessibilité).
+- **Négation** : « n'appelle pas papa » ne lance jamais le raccourci « appelle {contact} » (`MatchEngine`).
 - **S'il manque quelque chose** (durée, heure, homonyme, message), Talos le demande et comprend la réponse sans l'IA.
 - **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
 - **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
@@ -123,6 +125,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 
 ## Fichiers et confidentialité
 
+- **Statistiques de Microsoft retirées** : depuis la 1.32, ONNX Runtime ajoute au manifeste un `TelemetryInitializer` (envoi de statistiques, 36 Mo chargés à chaque ouverture sur le fil d'affichage). `AndroidManifest.xml` le retire, `BibliothequesTest` vérifie qu'aucune bibliothèque n'en remet un.
 - La clé Gemini est dans `talos_ia.xml`, un fichier exclu de la sauvegarde Google. La mémoire est dans `talos_memoire.xml`.
 - En gratuit, Google peut utiliser les échanges faits avec Gemini : l'accueil le dit.
 

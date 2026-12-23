@@ -56,6 +56,8 @@ data class ExecutionReport(
         if (dit.isNotBlank()) return dit
         return when {
             success -> "OK, ${automation.name}"
+            // Une raison qui est déjà une phrase se dit telle quelle.
+            succeeded == 0 && errorMessage?.endsWith('.') == true -> errorMessage!!
             succeeded == 0 -> "${automation.name} a échoué" + errorMessage?.let { " : $it" }.orEmpty()
             else -> "${automation.name}, $succeeded action${plural(succeeded)} sur $total"
         }

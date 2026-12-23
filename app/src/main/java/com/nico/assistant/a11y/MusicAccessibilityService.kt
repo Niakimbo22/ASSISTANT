@@ -1,6 +1,7 @@
 package com.nico.assistant.a11y
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -439,6 +440,20 @@ class MusicAccessibilityService : AccessibilityService() {
 
         /** Le contenu de la fenêtre active, pour les autres pilotes de l'écran. */
         fun racine(): AccessibilityNodeInfo? = runCatching { instance?.rootInActiveWindow }.getOrNull()
+
+        /**
+         * Certains Android ne signalent pas l'interrupteur d'une ligne de réglages : il est classé
+         * « sans importance », c'est toute la ligne qui se touche. À n'activer que le temps de chercher.
+         */
+        fun toutVoir(oui: Boolean) {
+            val service = instance ?: return
+            runCatching {
+                service.serviceInfo = service.serviceInfo?.apply {
+                    flags = if (oui) flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                    else flags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
+                }
+            }
+        }
 
         /** Le service est-il actuellement actif (connecté) ? */
         fun isRunning(): Boolean = instance != null

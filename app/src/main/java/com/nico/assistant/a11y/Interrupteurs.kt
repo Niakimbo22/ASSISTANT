@@ -19,6 +19,9 @@ object Interrupteurs {
 
     private const val TAG = "NICO_A11Y"
     private const val TROUVER_MS = 4_000L
+
+    /** Passé ce délai, on demande à voir aussi ce qu'Android cache aux services. */
+    private const val CACHE_MS = 1_200L
     private const val CHANGER_MS = 2_500L
 
     /** @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing */
@@ -68,12 +71,16 @@ object Interrupteurs {
         }
 
         var touche = false
-        // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
-        repeat(2) {
-            if (etat() == voulu) return@repeat
-            val a = attendre(TROUVER_MS) { trouver(cible) } ?: return@repeat
-            touche = runCatching { a.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true
-            if (touche) attendre(CHANGER_MS) { true.takeIf { etat() == voulu } }
+        try {
+            // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
+            for (essai in 1..2) {
+                if (etat() == voulu) break
+                val a = chercher(cible) ?: break
+                touche = runCatching { a.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true
+                if (touche) attendre(CHANGER_MS) { true.takeIf { etat() == voulu } }
+            }
+        } finally {
+            MusicAccessibilityService.toutVoir(false)
         }
         val fait = etat() == voulu
         Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
@@ -95,6 +102,12 @@ object Interrupteurs {
         } ?: return false
         bouton.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         return attendre(4_000L) { true.takeIf { etat() == voulu } } ?: false
+    }
+
+    private suspend fun chercher(cible: Cible): Element? {
+        attendre(CACHE_MS) { trouver(cible) }?.let { return it }
+        MusicAccessibilityService.toutVoir(true)
+        return attendre(TROUVER_MS) { trouver(cible) }
     }
 
     private suspend inline fun <T : Any> attendre(ms: Long, essai: () -> T?): T? {

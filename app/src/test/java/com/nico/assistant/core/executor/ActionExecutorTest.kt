@@ -197,7 +197,7 @@ class ActionExecutorTest {
         val report = executor.run(automation(ActionSpec(type = ActionType.TOGGLE_WIFI)))
 
         assertFalse(appele)
-        assertTrue(report.errorMessage.orEmpty().contains("SHIZUKU"))
+        assertTrue(report.errorMessage.orEmpty().contains("Shizuku n'est pas lancé"))
     }
 
     @Test
