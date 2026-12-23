@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -178,7 +179,7 @@ fun IosBackButton(label: String = "Retour", onClick: () -> Unit) {
     Row(
         Modifier
             .heightIn(min = 44.dp)
-            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onClick)
             .padding(end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -200,7 +201,7 @@ fun IosSectionTitle(text: String, modifier: Modifier = Modifier, action: String?
                 action,
                 style = IosType.body,
                 color = Ios.colors.accent,
-                modifier = Modifier.clickable(interactionSource = null, indication = null, onClick = onAction)
+                modifier = Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClick = onAction)
             )
         }
     }
@@ -336,7 +337,7 @@ private fun AlertButtonCell(button: IosAlertButton, modifier: Modifier) {
     Box(
         modifier
             .height(44.dp)
-            .clickable(onClick = button.onClick),
+            .clickable(role = Role.Button, onClick = button.onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -388,7 +389,7 @@ fun BoxScope.IosToast(
                     color = DarkIosColors.accent,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .clickable(onClick = onAction)
+                        .clickable(role = Role.Button, onClick = onAction)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }

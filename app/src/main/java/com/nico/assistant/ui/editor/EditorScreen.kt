@@ -1,6 +1,9 @@
 package com.nico.assistant.ui.editor
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.nico.assistant.ui.SuivrePresence
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -31,6 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -80,6 +86,8 @@ fun EditorScreen(
     viewModel: EditorViewModel,
     wakeWord: String,
     isBackendAvailable: (Backend) -> Boolean = { it == Backend.INTENT || it == Backend.INTERNAL },
+    /** La carte d'écoute est par-dessus : le retour est pour elle. */
+    carteOuverte: Boolean = false,
     onBack: () -> Unit
 ) {
     val draft by viewModel.draft.collectAsState()
@@ -97,10 +105,10 @@ fun EditorScreen(
     var conditionPickerOpen by remember { mutableStateOf(false) }
     var actionMenu by remember { mutableStateOf<Int?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var showErrors by remember { mutableStateOf(false) }
-    var newPhrase by remember { mutableStateOf("") }
+    var confirmerAbandon by remember { mutableStateOf(false) }
     val automation = draft.automation
-    var advanced by remember(automation.id) {
+    var showErrors by rememberSaveable(automation.id) { mutableStateOf(false) }
+    var advanced by rememberSaveable(automation.id) {
         mutableStateOf(
             automation.conditions.isNotEmpty() || automation.feedbackText != null ||
                 automation.confirmBeforeRun || automation.matchMode != MatchMode.FUZZY
@@ -115,9 +123,9 @@ fun EditorScreen(
     }
 
     fun trySave() {
-        if (newPhrase.isNotBlank()) {
-            viewModel.addPhrase(newPhrase)
-            newPhrase = ""
+        if (viewModel.saisie.isNotBlank()) {
+            viewModel.addPhrase(viewModel.saisie)
+            viewModel.saisie = ""
         }
         if (viewModel.draft.value.isValid) {
             haptics.confirm()
@@ -131,10 +139,17 @@ fun EditorScreen(
         }
     }
 
+    fun quitter() {
+        if (viewModel.modifie) confirmerAbandon = true else onBack()
+    }
+    BackHandler(enabled = viewModel.modifie && !carteOuverte) { confirmerAbandon = true }
+    // Appli quittée ou éditeur fermé : la dictée rend le micro.
+    SuivrePresence(surArrierePlan = viewModel::stopDictation)
+
     IosScreen(
         title = draft.name.ifBlank { if (draft.isNew) "Nouveau raccourci" else "Raccourci" },
         largeTitle = false,
-        leading = { IosBackButton("Raccourcis", onBack) },
+        leading = { IosBackButton("Raccourcis", ::quitter) },
         trailing = { IosBarButton(text = "OK", bold = true, onClick = ::trySave) }
     ) {
         // En-tête : l'icône du raccourci et son nom, au centre, comme dans Raccourcis.
@@ -195,20 +210,24 @@ fun EditorScreen(
                             )
                         } else {
                             IosTextField(
-                                value = newPhrase,
-                                onValueChange = { newPhrase = it },
+                                value = viewModel.saisie,
+                                onValueChange = { viewModel.saisie = it },
                                 placeholder = listening?.error ?: "Ajouter une phrase",
                                 imeAction = ImeAction.Done,
                                 onSubmit = {
-                                    viewModel.addPhrase(newPhrase)
-                                    newPhrase = ""
+                                    viewModel.addPhrase(viewModel.saisie)
+                                    viewModel.saisie = ""
                                 },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                         Spacer(Modifier.width(8.dp))
                         if (listening != null && listening.error == null) {
-                            Box(Modifier.clickable(onClick = viewModel::toggleDictation)) {
+                            Box(
+                                Modifier
+                                    .clickable(role = Role.Button, onClick = viewModel::toggleDictation)
+                                    .semantics { contentDescription = "Arrêter la dictée" }
+                            ) {
                                 TalosOrb(size = 30.dp, active = true, level = listening.level)
                             }
                         } else {
@@ -218,7 +237,7 @@ fun EditorScreen(
                                 tint = Ios.colors.accent,
                                 modifier = Modifier
                                     .size(26.dp)
-                                    .clickable(interactionSource = null, indication = null, onClick = viewModel::toggleDictation)
+                                    .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = viewModel::toggleDictation)
                             )
                         }
                     }
@@ -412,6 +431,21 @@ fun EditorScreen(
         )
     }
 
+    if (confirmerAbandon) {
+        IosAlert(
+            title = "Quitter sans enregistrer ?",
+            message = "Tes modifications seront perdues.",
+            buttons = listOf(
+                IosAlertButton("Continuer", bold = true) { confirmerAbandon = false },
+                IosAlertButton("Quitter", destructive = true) {
+                    confirmerAbandon = false
+                    onBack()
+                }
+            ),
+            onDismiss = { confirmerAbandon = false }
+        )
+    }
+
     report?.let { TestReportSheet(it, viewModel::dismissTestReport) }
 }
 
@@ -425,7 +459,10 @@ private fun ActionRow(
 ) {
     val action = ActionRegistry.find(spec.type)
     val summary = action?.let { ParamSummary.of(it.paramsSchema, spec.params, appLabel) }.orEmpty()
-    IosPressableRow(onClick = onClick, onLongClick = onLongClick) {
+    IosPressableRow(
+        onClick = onClick, onLongClick = onLongClick,
+        onClickLabel = "Modifier", onLongClickLabel = "Déplacer, dupliquer ou supprimer"
+    ) {
         ActionIconTile(spec.type)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -454,7 +491,8 @@ private fun RemoveDot(onClick: () -> Unit) {
             .size(22.dp)
             .clip(CircleShape)
             .background(Ios.colors.red)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Retirer la phrase" },
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.size(width = 10.dp, height = 2.dp).background(Color.White))

@@ -129,14 +129,25 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
         mutableStateOf<EtatCle>(if (reglages.modeleGemini.isNotBlank()) EtatCle.Ok(reglages.modeleGemini) else EtatCle.Inconnu)
     }
 
+    // Gardée dès la saisie : quitter l'écran ne la perd plus. Champ vidé : clé effacée.
+    fun garder(saisie: String) {
+        cle = saisie.trim()
+        if (cle == reglages.cleGemini) return
+        reglages.cleGemini = cle
+        etat = EtatCle.Inconnu
+        onValide(false)
+    }
+
     fun verifier() {
         val saisie = cle.trim()
         if (saisie.isBlank()) return
         reglages.cleGemini = saisie
         etat = EtatCle.Verification
         scope.launch {
-            etat = try {
+            val resultat = try {
                 val modele = CerveauGemini.essayer(saisie, mode)
+                // Une clé changée entre-temps ne prend pas le modèle de l'ancienne.
+                if (reglages.cleGemini != saisie) return@launch
                 reglages.modeleGemini = modele
                 EtatCle.Ok(modele)
             } catch (e: ErreurCerveau) {
@@ -144,6 +155,8 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
                 val bonne = e.type == ErreurCerveau.Type.QUOTA || (e.type == ErreurCerveau.Type.RESEAU && e.cause !is java.io.IOException)
                 EtatCle.Refusee(if (bonne) "Clé valide, mais : ${e.message}" else e.message ?: "Clé refusée")
             }
+            if (reglages.cleGemini != saisie) return@launch
+            etat = resultat
             onValide(etat is EtatCle.Ok)
         }
     }
@@ -165,10 +178,7 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
         row {
             IosTextFieldRow(
                 value = cle,
-                onValueChange = {
-                    cle = it.trim()
-                    etat = EtatCle.Inconnu
-                },
+                onValueChange = ::garder,
                 placeholder = "Colle ta clé ici (AIza…)",
                 keyboardType = KeyboardType.Password,
                 trailing = {
@@ -178,7 +188,7 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
                         onClick = {
                             if (cle.isBlank()) {
                                 presseCitron(context)?.let {
-                                    cle = it
+                                    garder(it)
                                     verifier()
                                 }
                             } else {

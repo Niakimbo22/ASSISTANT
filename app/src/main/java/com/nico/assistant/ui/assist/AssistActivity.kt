@@ -10,10 +10,8 @@ import android.speech.RecognizerIntent
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -34,6 +32,7 @@ import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.delay
 import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.NicoAssistantTheme
+import com.nico.assistant.ui.theme.barresSelon
 import com.nico.assistant.ui.voice.ListeningIsland
 
 /**
@@ -48,17 +47,14 @@ class AssistActivity : ComponentActivity() {
     private var ouverture = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-        )
+        val appearance = runCatching { Appearance.valueOf(Prefs(this).appearance) }.getOrDefault(Appearance.AUTO)
+        barresSelon(appearance)
         super.onCreate(savedInstanceState)
         ouverture = SystemClock.elapsedRealtime()
         AssistantSession.init(this)
         afficherSurVerrouillage(intent)
         if (savedInstanceState == null) ecouterSiBesoin(intent)
 
-        val appearance = runCatching { Appearance.valueOf(Prefs(this).appearance) }.getOrDefault(Appearance.AUTO)
         setContent {
             NicoAssistantTheme(appearance) {
                 val state by AssistantSession.state.collectAsState()
@@ -110,6 +106,7 @@ class AssistActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        afficherSurVerrouillage(intent)
         ecouterSiBesoin(intent)
     }
 
@@ -125,11 +122,15 @@ class AssistActivity : ComponentActivity() {
     private fun afficherSurVerrouillage(intent: Intent?) {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return
-        if (duCasque(intent) || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true) {
+        if (surVerrouillage(intent)) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         }
     }
+
+    /** Pas le bouton power : n'importe qui tenant le téléphone verrouillé pourrait appeler ou écrire. */
+    internal fun surVerrouillage(intent: Intent?): Boolean =
+        duCasque(intent) || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true
 
     override fun onStop() {
         super.onStop()

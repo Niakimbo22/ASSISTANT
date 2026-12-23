@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -366,7 +367,7 @@ private fun ChoiceButton(choice: MatchResult, onClick: () -> Unit) {
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(colors.fill)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -382,10 +383,10 @@ private fun Pill(text: String, primary: Boolean, onClick: () -> Unit, modifier: 
     val colors = Ios.colors
     Box(
         modifier
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(50))
             .background(if (primary) colors.accent else colors.fill)
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(text, style = IosType.headline, color = if (primary) Color.White else colors.label, maxLines = 1)

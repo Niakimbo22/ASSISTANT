@@ -1,5 +1,6 @@
 package com.nico.assistant.ui.theme
 
+import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,9 @@ import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Les dernières icônes chargées (64 Ko chacune). */
+private val icones = LruCache<String, ImageBitmap>(96)
+
 /**
  * Icône réelle d'une app installée, chargée hors du fil principal. Pendant le chargement (ou
  * si l'app a disparu), un carré de verre garde la place : la liste ne saute pas.
@@ -26,11 +30,11 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AppIcon(packageName: String, modifier: Modifier = Modifier, size: Dp = 36.dp) {
     val context = LocalContext.current
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, packageName) {
-        value = withContext(Dispatchers.IO) {
+    val bitmap by produceState(initialValue = icones.get(packageName), packageName) {
+        value = icones.get(packageName) ?: withContext(Dispatchers.IO) {
             runCatching {
                 context.packageManager.getApplicationIcon(packageName).toBitmap(128, 128).asImageBitmap()
-            }.getOrNull()
+            }.getOrNull()?.also { icones.put(packageName, it) }
         }
     }
     val shape = RoundedCornerShape(size * 0.28f)

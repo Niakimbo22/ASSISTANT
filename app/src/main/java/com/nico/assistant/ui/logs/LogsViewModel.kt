@@ -20,9 +20,18 @@ data class LogRow(
     val automationName: String?,
     val time: String
 ) {
-    val title: String get() = automationName ?: "Non reconnu"
+    val title: String get() = automationName ?: when {
+        log.success -> "Sur le téléphone"
+        log.errorMessage == PAS_COMPRIS -> "Pas compris"
+        else -> "Raté"
+    }
+    /** La raison d'un échec, sans le code interne. */
+    val raison: String? get() = log.errorMessage?.takeIf { it != PAS_COMPRIS }
     val score: String get() = "%.2f".format(Locale.FRANCE, log.matchScore)
 }
+
+/** Ce que le pipeline écrit dans le journal quand rien ne correspond. */
+private const val PAS_COMPRIS = "NoMatch"
 
 class LogsViewModel(application: Application) : AndroidViewModel(application) {
 

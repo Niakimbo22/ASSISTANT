@@ -21,11 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -34,17 +29,10 @@ import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.noms.NomsConnus
 import com.nico.assistant.core.pipeline.AssistantState
-import com.nico.assistant.core.session.AssistantSession
-import com.nico.assistant.core.session.MicArbiter
-import com.nico.assistant.core.stt.SpeechEvent
-import com.nico.assistant.core.stt.SpeechManager
-import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.ia.Entretien
-import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.MemoireTalos
-import com.nico.assistant.ia.ReglagesIa
-import com.nico.assistant.prefs.Prefs
-import com.nico.assistant.tts.TtsManager
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.nico.assistant.ui.SuivrePresence
 import com.nico.assistant.ui.voice.LisereLumineux
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackButton
@@ -57,11 +45,6 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.selects.select
 
 /** Où en est la discussion. */
 internal sealed interface EtapeConnaissance {
@@ -74,99 +57,27 @@ internal sealed interface EtapeConnaissance {
     data class Fin(val titre: String, val message: String, val rejouable: Boolean = false) : EtapeConnaissance
 }
 
-private enum class Geste { PASSER, FINIR }
-
 /** « Parle-moi un peu de toi » : une discussion à la voix, puis la liste de ce qu'il va retenir. */
 @Composable
 fun ConnaissanceScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val haptics = rememberHaptics()
-    var etape by remember { mutableStateOf<EtapeConnaissance>(EtapeConnaissance.Presentation) }
-    var niveau by remember { mutableFloatStateOf(-2f) }
-    var seance by remember { mutableIntStateOf(0) }
-    var geste by remember { mutableStateOf(CompletableDeferred<Geste>()) }
-
-    LaunchedEffect(seance) {
-        if (seance == 0) return@LaunchedEffect
-        val reglages = ReglagesIa(context)
-        val cerveaux = EnvironnementAndroid.cerveaux(context.applicationContext, reglages)
-        if (cerveaux.isEmpty()) {
-            etape = EtapeConnaissance.Fin("Pas encore", "J'ai besoin de mon cerveau pour discuter : branche Gemini ou l'IA du téléphone, puis reviens.")
-            return@LaunchedEffect
-        }
-        val tts = TtsManager.shared(context)
-        val entretien = Entretien(cerveaux, reglages.appellation, MemoireTalos.de(context).souvenirs.value.map { it.texte })
-        AssistantSession.cancel()
-        MicArbiter.borrow()
-        try {
-            var question: String? = entretien.question
-            var silences = 0
-            while (question != null) {
-                val q = EtapeConnaissance.Discussion(entretien.numero, question)
-                etape = q
-                geste = CompletableDeferred()
-                // Une réponse, un bouton : le premier des deux.
-                val reponse: Any? = coroutineScope {
-                    val voix = async {
-                        if (Prefs(context).speakReplies) {
-                            tts.speak(q.question)
-                            tts.awaitSilence()
-                            delay(200)
-                        } else delay(400L + q.question.length * 45L)
-                        etape = q.copy(ecoute = true)
-                        var texte = ""
-                        SpeechManager(context).listen(silenceMs = SILENCE_MS).collect { e ->
-                            when (e) {
-                                is SpeechEvent.Level -> niveau = e.rms
-                                is SpeechEvent.Partial -> etape = q.copy(entendu = e.text, ecoute = true)
-                                is SpeechEvent.Final -> texte = Vocabulaire.noms(context).corriger(e.best)
-                                else -> Unit
-                            }
-                        }
-                        texte
-                    }
-                    val bouton = geste
-                    select {
-                        voix.onAwait { it }
-                        bouton.onAwait {
-                            voix.cancel()
-                            it
-                        }
-                    }
-                }
-                tts.stop()
-                niveau = -2f
-                if (reponse == Geste.FINIR) break
-                val texte = reponse as? String ?: ""
-                silences = if (reponse is String && texte.isBlank()) silences + 1 else 0
-                // Deux silences de suite : il est parti, ou n'a plus rien à dire.
-                if (silences >= 2) break
-                if (reponse is String && texte.isBlank()) continue
-                haptics.tick()
-                etape = q.copy(entendu = texte, reflechit = true)
-                question = entretien.repondre(texte)
-            }
-            etape = EtapeConnaissance.Resume
-            val faits = entretien.bilan()
-            etape = when {
-                faits == null -> EtapeConnaissance.Fin("Ça a coupé", "Je n'ai pas réussi à résumer notre discussion, je n'ai rien noté. On réessaie ?", rejouable = true)
-                faits.isEmpty() -> EtapeConnaissance.Fin("Une autre fois", "Je n'ai rien noté. Tu pourras me parler de toi quand tu veux, même en passant.", rejouable = true)
-                else -> EtapeConnaissance.Bilan(faits.map { it to it })
-            }
-        } finally {
-            entretien.fermer()
-            tts.stop()
-            MicArbiter.giveBack()
-        }
+    val modele: ConnaissanceViewModel = viewModel()
+    val etape = modele.etape
+    val niveau = modele.niveau
+    SuivrePresence(surArrierePlan = modele::pause, surRetour = modele::reprendre, surSortie = modele::quitter)
+    // Un petit retour sous le doigt quand une réponse est prise.
+    LaunchedEffect((etape as? EtapeConnaissance.Discussion)?.reflechit) {
+        if ((etape as? EtapeConnaissance.Discussion)?.reflechit == true) haptics.tick()
     }
 
     ContenuConnaissance(
         etape = etape,
         niveau = niveau,
-        onCommencer = { seance++ },
-        onPasser = { geste.complete(Geste.PASSER) },
-        onFinir = { geste.complete(Geste.FINIR) },
-        onFaits = { etape = EtapeConnaissance.Bilan(it) },
+        onCommencer = modele::commencer,
+        onPasser = modele::passer,
+        onFinir = modele::finir,
+        onFaits = { modele.etape = EtapeConnaissance.Bilan(it) },
         onRetenir = { faits ->
             val memoire = MemoireTalos.de(context)
             val gardes = faits.filter { it.second.isNotBlank() }
@@ -174,7 +85,7 @@ fun ConnaissanceScreen(onBack: () -> Unit) {
             val mots = gardes.filter { it.first != it.second }.mapNotNull { NomsConnus.apprendreDe(it.first, it.second) }
             mots.forEach { MesMots.de(context).apprendre(it) }
             haptics.confirm()
-            etape = EtapeConnaissance.Fin(
+            modele.etape = EtapeConnaissance.Fin(
                 if (gardes.isEmpty()) "Rien de noté" else "C'est retenu",
                 if (gardes.isEmpty()) "Comme tu veux." else "Tu retrouves tout dans Réglages › Intelligence, et tu effaces ce que tu veux." +
                     if (mots.isEmpty()) "" else "\n\nJ'écrirai aussi mieux : ${mots.joinToString(", ") { it.ecrit }}."
@@ -183,9 +94,6 @@ fun ConnaissanceScreen(onBack: () -> Unit) {
         onBack = onBack
     )
 }
-
-/** On cherche ses mots quand on parle de soi : plus de patience que pour une commande. */
-private const val SILENCE_MS = 1_900L
 
 @Composable
 internal fun ContenuConnaissance(

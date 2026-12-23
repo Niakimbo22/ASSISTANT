@@ -29,6 +29,7 @@ import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuState
 import com.nico.assistant.ui.actionpicker.AppPickerSheet
 import com.nico.assistant.ui.actionpicker.appLabelOf
+import com.nico.assistant.ui.maj.reprendreInstallation
 import com.nico.assistant.ui.theme.AppIcon
 import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.Ios
@@ -267,6 +268,8 @@ fun SystemSettingsScreen(
                 is EtatMiseAJour.Proposee -> "Build ${e.miseAJour.numeroBuild} disponible"
                 is EtatMiseAJour.Telechargement -> "Téléchargement… ${e.pourcentage?.let { "$it %" } ?: ""}"
                 is EtatMiseAJour.Installation -> "Installation…"
+                is EtatMiseAJour.ConfirmationRequise -> "Prête : confirme l'installation dans la fenêtre d'Android."
+                is EtatMiseAJour.AutorisationRequise -> "Autorise Talos à installer des applis, puis reviens : l'installation reprendra."
                 is EtatMiseAJour.Echec -> e.raison
                 else -> when {
                     majEnCours -> "Vérification…"
@@ -298,14 +301,23 @@ fun SystemSettingsScreen(
                     )
                 }
                 row {
+                    val attente = majEtat is EtatMiseAJour.ConfirmationRequise || majEtat is EtatMiseAJour.AutorisationRequise
                     IosRow(
-                        title = if (majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec) "Mettre à jour" else "Rechercher une mise à jour",
+                        title = when {
+                            attente -> "Terminer l'installation"
+                            majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec -> "Mettre à jour"
+                            else -> "Rechercher une mise à jour"
+                        },
                         subtitle = etatLigne,
+                        subtitleMaxLines = 3,
                         titleColor = colors.accent,
                         icon = { IosIconTile(Symbols.Sync, colors.blue) },
                         onClick = {
-                            if (majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec) PiloteMiseAJour.accepter()
-                            else PiloteMiseAJour.verifierMaintenant(context)
+                            when {
+                                attente -> reprendreInstallation(context, majEtat)
+                                majEtat is EtatMiseAJour.Proposee || majEtat is EtatMiseAJour.Echec -> PiloteMiseAJour.accepter()
+                                else -> PiloteMiseAJour.verifierMaintenant(context)
+                            }
                         }
                     )
                 }

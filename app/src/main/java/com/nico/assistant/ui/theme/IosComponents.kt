@@ -3,7 +3,21 @@ package com.nico.assistant.ui.theme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -23,6 +37,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -137,6 +153,43 @@ fun IosSeparator(inset: Dp = IosMetrics.CellPaddingH) {
 @Composable
 fun IosSectionGap(height: Dp = IosMetrics.SectionGap) = Spacer(Modifier.height(height))
 
+/**
+ * La même carte qu'une [IosSection], mais paresseuse : chaque ligne est un élément de la liste,
+ * dessiné seulement quand il est à l'écran. Les coins arrondis vont à la première et à la dernière.
+ */
+fun <T> LazyListScope.lignesIos(
+    lignes: List<T>,
+    cle: (T) -> Any,
+    separatorInset: Dp = IosMetrics.CellPaddingH,
+    ligne: @Composable (T) -> Unit
+) {
+    itemsIndexed(lignes, key = { _, element -> cle(element) }, contentType = { _, _ -> "ligne" }) { index, element ->
+        val haut = if (index == 0) IosMetrics.CellRadius else 0.dp
+        val bas = if (index == lignes.lastIndex) IosMetrics.CellRadius else 0.dp
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = IosMetrics.ScreenPadding)
+                .clip(RoundedCornerShape(topStart = haut, topEnd = haut, bottomStart = bas, bottomEnd = bas))
+                .background(Ios.colors.cell)
+        ) {
+            if (index > 0) IosSeparator(separatorInset)
+            ligne(element)
+        }
+    }
+}
+
+/** En-tête ou pied d'une carte paresseuse, au même endroit que ceux d'une [IosSection]. */
+@Composable
+fun IosSectionNote(texte: String, modifier: Modifier = Modifier) {
+    Text(
+        texte,
+        style = IosType.footnote,
+        color = Ios.colors.secondaryLabel,
+        modifier = modifier.padding(horizontal = IosMetrics.ScreenPadding + IosMetrics.CellPaddingH, vertical = 7.dp)
+    )
+}
+
 /** Ce qui s'affiche à droite d'une ligne. */
 sealed interface IosAccessory {
     data object None : IosAccessory
@@ -167,15 +220,16 @@ fun IosRow(
     val colors = Ios.colors
     val haptics = rememberHaptics()
     val switch = accessory as? IosAccessory.Switch
-    val click: (() -> Unit)? = when {
-        !enabled -> null
-        onClick != null -> onClick
-        switch != null -> {
-            { haptics.toggle(!switch.checked); switch.onChange(!switch.checked) }
-        }
-        else -> null
+    // Sans autre geste, c'est toute la ligne qui est l'interrupteur : une seule annonce, avec son nom et son état.
+    val bascule = switch?.takeIf { onClick == null }?.let { s ->
+        Bascule(s.checked, Role.Switch, enabled) { haptics.toggle(it); s.onChange(it) }
     }
-    IosPressableRow(onClick = click, modifier = modifier) {
+    val choisi = accessory == IosAccessory.Check
+    IosPressableRow(
+        onClick = if (enabled) onClick else null,
+        modifier = if (choisi) modifier.semantics { selected = true } else modifier,
+        bascule = bascule
+    ) {
         if (icon != null) {
             icon()
             Spacer(Modifier.width(14.dp))
@@ -221,49 +275,55 @@ fun IosRow(
             }
             is IosAccessory.Switch -> {
                 Spacer(Modifier.width(10.dp))
-                IosSwitch(
+                // La ligne porte déjà le geste et l'annonce : ici, seulement le dessin.
+                if (bascule != null) DessinInterrupteur(accessory.checked, enabled, Modifier)
+                else IosSwitch(
                     checked = accessory.checked,
                     onCheckedChange = accessory.onChange,
-                    enabled = enabled
+                    enabled = enabled,
+                    modifier = Modifier.semantics { contentDescription = title }
                 )
             }
         }
     }
 }
 
+/** Une ligne qui est elle-même un interrupteur ou une case : son état est annoncé. */
+data class Bascule(val coche: Boolean, val role: Role, val active: Boolean = true, val surChangement: (Boolean) -> Unit)
+
 /** Base de toute cellule : hauteur minimale, marges, surbrillance à l'appui. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IosPressableRow(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    bascule: Bascule? = null,
+    onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = Ios.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val touchable = onClick != null || onLongClick != null || bascule?.active == true
     val background by animateColorAsState(
-        if (pressed && onClick != null) colors.cellPressed.copy(alpha = if (colors.isDark) 0.18f else 1f) else Color.Transparent,
+        if (pressed && touchable) colors.cellPressed.copy(alpha = if (colors.isDark) 0.18f else 1f) else Color.Transparent,
         label = "cellule"
     )
     val clickModifier = when {
+        bascule != null -> Modifier.toggleable(
+            value = bascule.coche, interactionSource = interaction, indication = null,
+            enabled = bascule.active, role = bascule.role, onValueChange = bascule.surChangement
+        )
         onClick == null && onLongClick == null -> Modifier
-        onLongClick != null -> Modifier.pointerInput(onClick, onLongClick) {
-            detectTapGestures(
-                onPress = { offset ->
-                    val press = androidx.compose.foundation.interaction.PressInteraction.Press(offset)
-                    interaction.emit(press)
-                    val released = tryAwaitRelease()
-                    interaction.emit(
-                        if (released) androidx.compose.foundation.interaction.PressInteraction.Release(press)
-                        else androidx.compose.foundation.interaction.PressInteraction.Cancel(press)
-                    )
-                },
-                onTap = { onClick?.invoke() },
-                onLongPress = { onLongClick() }
-            )
-        }
-        else -> Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button) { onClick?.invoke() }
+        // combinedClickable lit toujours les derniers gestes et annonce l'appui long.
+        onLongClick != null -> Modifier.combinedClickable(
+            interactionSource = interaction, indication = null, role = Role.Button,
+            onClickLabel = onClickLabel, onLongClickLabel = onLongClickLabel,
+            onLongClick = onLongClick, onClick = { onClick?.invoke() }
+        )
+        else -> Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClickLabel = onClickLabel) { onClick?.invoke() }
     }
     Row(
         modifier = modifier
@@ -275,6 +335,17 @@ fun IosPressableRow(
         verticalAlignment = Alignment.CenterVertically,
         content = content
     )
+}
+
+/**
+ * Porte la zone touchable à 44 dp de haut sans rien changer au dessin : la place prise reste
+ * [hauteur]. Utile quand la ligne autour est elle-même touchable et prendrait l'appui.
+ */
+fun Modifier.cibleHaute(hauteur: Dp): Modifier = layout { mesurable, contraintes ->
+    val prevue = hauteur.roundToPx()
+    val cible = maxOf(prevue, 44.dp.roundToPx())
+    val place = mesurable.measure(contraintes.copy(minHeight = cible, maxHeight = cible))
+    layout(place.width, prevue) { place.place(0, (prevue - cible) / 2) }
 }
 
 /** Ligne-bouton : « Ajouter un raccourci », « Supprimer ». */
@@ -335,8 +406,22 @@ fun IosSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
-    val colors = Ios.colors
     val haptics = rememberHaptics()
+    DessinInterrupteur(
+        checked, enabled,
+        modifier
+            .cibleHaute(31.dp)
+            .toggleable(value = checked, enabled = enabled, interactionSource = null, indication = null, role = Role.Switch) {
+                haptics.toggle(it)
+                onCheckedChange(it)
+            }
+            .wrapContentHeight()
+    )
+}
+
+@Composable
+private fun DessinInterrupteur(checked: Boolean, enabled: Boolean, modifier: Modifier) {
+    val colors = Ios.colors
     val track by animateColorAsState(
         if (checked) colors.green else colors.fill.copy(alpha = if (colors.isDark) 0.32f else 0.16f).compositeOver(colors.gray.copy(alpha = 0.35f)),
         label = "piste"
@@ -348,10 +433,6 @@ fun IosSwitch(
             .alpha(if (enabled) 1f else 0.4f)
             .clip(CircleShape)
             .background(track)
-            .clickable(enabled = enabled, interactionSource = null, indication = null, role = Role.Switch) {
-                haptics.toggle(!checked)
-                onCheckedChange(!checked)
-            }
     ) {
         Box(
             Modifier
@@ -385,31 +466,34 @@ fun <T> IosSegmented(
     val colors = Ios.colors
     val haptics = rememberHaptics()
     val index = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
-    BoxWithConstraints(
+    // Hauteurs minimales : avec un texte agrandi, le contrôle grandit au lieu de rogner.
+    Box(
         modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(colors.fill)
             .padding(2.dp)
     ) {
-        val segment = maxWidth / options.size
-        val offset by animateDpAsState(segment * index, IosMotion.snappy(), label = "segment")
-        Box(
-            Modifier
-                .offset(x = offset)
-                .width(segment)
-                .height(30.dp)
-                .shadow(2.dp, RoundedCornerShape(7.dp))
-                .background(if (colors.isDark) Color(0xFF636366) else Color.White, RoundedCornerShape(7.dp))
-        )
+        BoxWithConstraints(Modifier.matchParentSize()) {
+            val segment = maxWidth / options.size
+            val offset by animateDpAsState(segment * index, IosMotion.snappy(), label = "segment")
+            Box(
+                Modifier
+                    .offset(x = offset)
+                    .width(segment)
+                    .fillMaxHeight()
+                    .shadow(2.dp, RoundedCornerShape(7.dp))
+                    .background(if (colors.isDark) Color(0xFF636366) else Color.White, RoundedCornerShape(7.dp))
+            )
+        }
         Row(Modifier.fillMaxWidth()) {
             options.forEach { (value, label) ->
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(30.dp)
-                        .clickable(interactionSource = null, indication = null, role = Role.Tab) {
+                        .heightIn(min = 30.dp)
+                        .selectable(selected = value == selected, interactionSource = null, indication = null, role = Role.Tab) {
                             if (value != selected) {
                                 haptics.tick()
                                 onSelect(value)
@@ -444,6 +528,9 @@ fun IosSlider(
     val fraction = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
     val thumbSize = 28.dp
     val thumbPx = with(density) { thumbSize.toPx() }
+    // Les gestes durent plus qu'une composition : ils doivent toujours appeler les dernières actions.
+    val changer by rememberUpdatedState(onValueChange)
+    val terminer by rememberUpdatedState(onValueChangeFinished)
     fun valueAt(x: Float): Float {
         val f = ((x - thumbPx / 2) / (widthPx - thumbPx)).coerceIn(0f, 1f)
         return range.start + f * (range.endInclusive - range.start)
@@ -453,13 +540,23 @@ fun IosSlider(
             .fillMaxWidth()
             .height(thumbSize)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(value, range)
+                setProgress { visee ->
+                    changer(visee.coerceIn(range.start, range.endInclusive))
+                    terminer()
+                    true
+                }
+            }
             .pointerInput(range) {
-                detectTapGestures { onValueChange(valueAt(it.x)); onValueChangeFinished() }
+                detectTapGestures { changer(valueAt(it.x)); terminer() }
             }
             .pointerInput(range) {
                 detectHorizontalDragGestures(
-                    onDragEnd = onValueChangeFinished,
-                    onHorizontalDrag = { change, _ -> onValueChange(valueAt(change.position.x)) }
+                    onDragEnd = { terminer() },
+                    // Geste repris par le défilement : la valeur affichée est quand même gardée.
+                    onDragCancel = { terminer() },
+                    onHorizontalDrag = { change, _ -> changer(valueAt(change.position.x)) }
                 )
             },
         contentAlignment = Alignment.CenterStart
@@ -586,7 +683,7 @@ fun IosSearchField(
                 tint = colors.tertiaryLabel,
                 modifier = Modifier
                     .size(20.dp)
-                    .clickable(interactionSource = null, indication = null) { onQueryChange("") }
+                    .clickable(interactionSource = null, indication = null, role = Role.Button) { onQueryChange("") }
             )
         }
     }

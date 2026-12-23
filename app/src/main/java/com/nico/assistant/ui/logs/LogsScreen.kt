@@ -25,7 +25,8 @@ import com.nico.assistant.ui.theme.IosBackButton
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosPressableRow
 import com.nico.assistant.ui.theme.IosScreen
-import com.nico.assistant.ui.theme.IosSection
+import com.nico.assistant.ui.theme.IosSectionNote
+import com.nico.assistant.ui.theme.lignesIos
 import com.nico.assistant.ui.theme.IosSectionGap
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
@@ -38,6 +39,7 @@ import com.nico.assistant.ui.theme.Symbols
 fun LogsScreen(viewModel: LogsViewModel, onBack: () -> Unit) {
     val rows by viewModel.rows.collectAsState()
     var confirmClear by remember { mutableStateOf(false) }
+    val failures = remember(rows) { rows.count { !it.log.success } }
     val colors = Ios.colors
 
     IosScreen(
@@ -58,36 +60,30 @@ fun LogsScreen(viewModel: LogsViewModel, onBack: () -> Unit) {
                 )
             }
         } else {
-            val failures = rows.count { !it.log.success }
-            item {
-                IosSection(
-                    footer = "$failures sur ${rows.size} n'ont pas abouti. Une phrase mal comprise ? Ajoute-la telle quelle au raccourci."
-                ) {
-                    rows.forEach { entry ->
-                        row {
-                            IosPressableRow(onClick = null) {
-                                Icon(
-                                    if (entry.log.success) Symbols.CheckCircleFilled else Symbols.ErrorFilled,
-                                    contentDescription = if (entry.log.success) "Réussi" else "Échoué",
-                                    tint = if (entry.log.success) colors.green else colors.red,
-                                    modifier = Modifier.size(22.dp).align(Alignment.Top)
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(entry.title, style = IosType.body, color = colors.label)
-                                    if (entry.log.heardText.isNotBlank()) {
-                                        Text("« ${entry.log.heardText} »", style = IosType.subheadline, color = colors.secondaryLabel)
-                                    }
-                                    entry.log.errorMessage?.let {
-                                        Text(it, style = IosType.footnote, color = colors.red)
-                                    }
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(entry.time, style = IosType.footnote, color = colors.tertiaryLabel, modifier = Modifier.align(Alignment.Top))
-                            }
+            lignesIos(rows, cle = { it.log.id }) { entry ->
+                IosPressableRow(onClick = null) {
+                    Icon(
+                        if (entry.log.success) Symbols.CheckCircleFilled else Symbols.ErrorFilled,
+                        contentDescription = if (entry.log.success) "Réussi" else "Échoué",
+                        tint = if (entry.log.success) colors.green else colors.red,
+                        modifier = Modifier.size(22.dp).align(Alignment.Top)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.title, style = IosType.body, color = colors.label)
+                        if (entry.log.heardText.isNotBlank()) {
+                            Text("« ${entry.log.heardText} »", style = IosType.subheadline, color = colors.secondaryLabel)
+                        }
+                        entry.raison?.let {
+                            Text(it, style = IosType.footnote, color = colors.red)
                         }
                     }
+                    Spacer(Modifier.width(8.dp))
+                    Text(entry.time, style = IosType.footnote, color = colors.tertiaryLabel, modifier = Modifier.align(Alignment.Top))
                 }
+            }
+            item(key = "pied") {
+                IosSectionNote("$failures sur ${rows.size} n'ont pas abouti. Une phrase mal comprise ? Ajoute-la telle quelle au raccourci.")
                 IosSectionGap()
             }
         }
