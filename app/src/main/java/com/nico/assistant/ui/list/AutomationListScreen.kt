@@ -34,6 +34,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.wake.TalosStatus
@@ -93,6 +95,7 @@ fun AutomationListScreen(
     val query by viewModel.query.collectAsState()
     val deleted by viewModel.recentlyDeleted.collectAsState()
     val totals by viewModel.totals.collectAsState()
+    val ajoutees by viewModel.ajoutees.collectAsState()
     var menuFor by remember { mutableStateOf<Automation?>(null) }
     val haptics = rememberHaptics()
 
@@ -135,7 +138,9 @@ fun AutomationListScreen(
             IosSectionGap(28.dp)
         }
 
-        if (totals.first > SEARCH_THRESHOLD) {
+        val nombre = totals?.first
+        val enAjout = ajoutees.isNotEmpty()
+        if (nombre != null && nombre > SEARCH_THRESHOLD && !enAjout) {
             item(key = "recherche") {
                 IosSearchField(
                     query = query,
@@ -146,11 +151,14 @@ fun AutomationListScreen(
             }
         }
 
-        if (totals.first == 0) {
+        if (nombre == 0 || enAjout) {
             item(key = "suggestions") {
-                Suggestions(wakeWord = wakeWord, onAdd = viewModel::createFromTemplate, onCreate = onCreate)
+                Suggestions(
+                    wakeWord = wakeWord, ajoutees = ajoutees, onAdd = viewModel::createFromTemplate,
+                    onFini = viewModel::finirAjout, onCreate = onCreate
+                )
             }
-        } else {
+        } else if (nombre != null) {
             item(key = "liste") {
                 IosSection(
                     header = if (query.isBlank()) "Mes raccourcis" else "Résultats",
@@ -190,7 +198,7 @@ fun AutomationListScreen(
     menuFor?.let { automation ->
         IosAlert(
             title = automation.name,
-            message = automation.phrases.firstOrNull()?.let { "« ${wakeWord}, $it »" },
+            message = automation.phrases.firstOrNull()?.let { "« ${wakeWord}, ${humanize(it)} »" },
             buttons = listOf(
                 IosAlertButton(if (automation.enabled) "Désactiver" else "Activer") {
                     viewModel.setEnabled(automation, !automation.enabled)
@@ -277,7 +285,10 @@ private fun AutomationRow(
 ) {
     val colors = Ios.colors
     val first = automation.actions.firstOrNull()
-    IosPressableRow(onClick = onClick, onLongClick = onLongClick) {
+    IosPressableRow(
+        onClick = onClick, onLongClick = onLongClick,
+        onClickLabel = "Modifier", onLongClickLabel = "Désactiver ou supprimer"
+    ) {
         if (first != null) {
             ActionIconTile(first.type, dimmed = !automation.enabled)
         } else {
@@ -316,9 +327,8 @@ internal fun humanize(phrase: String): String =
 
 /** Écran vide : des raccourcis prêts à l'emploi, ajoutés d'un geste. */
 @Composable
-private fun Suggestions(wakeWord: String, onAdd: (Automation) -> Unit, onCreate: () -> Unit) {
+private fun Suggestions(wakeWord: String, ajoutees: Set<String>, onAdd: (Automation) -> Unit, onFini: () -> Unit, onCreate: () -> Unit) {
     val templates = remember { AutomationTemplates.all() }
-    val added = remember { mutableStateOf(setOf<String>()) }
     IosSection(
         header = "Suggestions",
         footer = "Touche une suggestion pour l'ajouter. Tu pourras la modifier ensuite.",
@@ -326,7 +336,7 @@ private fun Suggestions(wakeWord: String, onAdd: (Automation) -> Unit, onCreate:
     ) {
         templates.forEach { template ->
             row {
-                val done = template.name in added.value
+                val done = template.name in ajoutees
                 IosRow(
                     title = template.name,
                     subtitle = "« $wakeWord, ${template.phrases.first()} »",
@@ -335,18 +345,14 @@ private fun Suggestions(wakeWord: String, onAdd: (Automation) -> Unit, onCreate:
                     trailing = if (done) null else {
                         { Icon(Symbols.Add, null, tint = Ios.colors.accent, modifier = Modifier.size(24.dp)) }
                     },
-                    onClick = if (done) null else {
-                        {
-                            onAdd(template)
-                            added.value = added.value + template.name
-                        }
-                    }
+                    onClick = if (done) null else ({ onAdd(template) })
                 )
             }
         }
     }
     IosSectionGap(24.dp)
     IosSection {
+        if (ajoutees.isNotEmpty()) row { IosButtonRow("Voir mes raccourcis", onClick = onFini, icon = Symbols.Check) }
         row { IosButtonRow("Créer mon propre raccourci", onClick = onCreate, icon = Symbols.Add) }
     }
 }
@@ -367,7 +373,8 @@ private fun androidx.compose.foundation.layout.BoxScope.MicButton(listening: Boo
             .shadow(16.dp, CircleShape, ambientColor = OrbColors.Violet, spotColor = OrbColors.Violet)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
-            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { if (listening) contentDescription = "Arrêter d'écouter" },
         contentAlignment = Alignment.Center
     ) {
         if (listening) {

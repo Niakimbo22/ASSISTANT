@@ -1,0 +1,256 @@
+package com.nico.assistant.ui
+
+import android.app.Application
+import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.test.core.app.ApplicationProvider
+import com.nico.assistant.core.condition.ConditionSpecs
+import com.nico.assistant.core.session.MicArbiter
+import com.nico.assistant.core.wake.WakeEngine
+import com.nico.assistant.data.db.ExecutionLogEntity
+import com.nico.assistant.ia.Cerveau
+import com.nico.assistant.ia.OutilIa
+import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.Reponse
+import com.nico.assistant.ia.ResultatOutil
+import com.nico.assistant.ia.SessionCerveau
+import com.nico.assistant.ui.assist.AssistActivity
+import com.nico.assistant.ui.connaissance.ConnaissanceViewModel
+import com.nico.assistant.ui.connaissance.EtapeConnaissance
+import com.nico.assistant.ui.editor.EditorViewModel
+import com.nico.assistant.ui.ia.SectionGemini
+import com.nico.assistant.ui.list.AutomationListViewModel
+import com.nico.assistant.ui.list.AutomationTemplates
+import com.nico.assistant.ui.logs.LogRow
+import com.nico.assistant.ui.settings.SectionConfiance
+import com.nico.assistant.ui.theme.IosAccessory
+import com.nico.assistant.ui.theme.IosRow
+import com.nico.assistant.ui.theme.IosSlider
+import com.nico.assistant.ui.theme.NicoAssistantTheme
+import kotlinx.coroutines.channels.Channel
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w393dp-h852dp")
+class InterfaceTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private val app: Application get() = ApplicationProvider.getApplicationContext()
+
+    private val curseur = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+
+    @Test
+    fun `glisser puis relacher enregistre la nouvelle confiance`() {
+        var enregistree: Float? = null
+        compose.setContent {
+            var confiance by remember { mutableStateOf(WakeEngine.CONFIANCE_MIN) }
+            NicoAssistantTheme {
+                Column { SectionConfiance(confiance, emptyList(), { confiance = it }) { enregistree = it } }
+            }
+        }
+        compose.onNode(curseur).performTouchInput { swipeRight(startX = 0f, endX = right) }
+        compose.runOnIdle { assertEquals(WakeEngine.CONFIANCE_MAX, enregistree!!, 0.001f) }
+    }
+
+    @Test
+    fun `un simple toucher enregistre la valeur touchee`() {
+        var enregistree: Float? = null
+        compose.setContent {
+            var confiance by remember { mutableStateOf(WakeEngine.CONFIANCE_MIN) }
+            NicoAssistantTheme {
+                Column { SectionConfiance(confiance, emptyList(), { confiance = it }) { enregistree = it } }
+            }
+        }
+        compose.onNode(curseur).performTouchInput { click(centerRight) }
+        compose.runOnIdle { assertEquals(WakeEngine.CONFIANCE_MAX, enregistree!!, 0.001f) }
+    }
+
+    @Test
+    fun `le curseur appelle les dernieres actions et se regle par la lecture d ecran`() {
+        var version by mutableStateOf("ancienne")
+        var recue = ""
+        compose.setContent {
+            val v = version
+            NicoAssistantTheme { IosSlider(0.5f, {}, onValueChangeFinished = { recue = v }) }
+        }
+        version = "nouvelle"
+        compose.waitForIdle()
+        compose.onNode(curseur).performTouchInput { swipeRight() }
+        compose.runOnIdle { assertEquals("nouvelle", recue) }
+        recue = ""
+        compose.onNode(curseur).performSemanticsAction(SemanticsActions.SetProgress) { it(0.8f) }
+        compose.runOnIdle { assertEquals("nouvelle", recue) }
+    }
+
+    @Test
+    fun `une ligne a interrupteur est annoncee avec son nom et son etat`() {
+        compose.setContent {
+            var coche by remember { mutableStateOf(false) }
+            NicoAssistantTheme { IosRow("Son au réveil", accessory = IosAccessory.Switch(coche) { coche = it }) }
+        }
+        val ligne = compose.onNodeWithText("Son au réveil")
+        ligne.assertIsOff()
+        assertEquals(Role.Switch, ligne.fetchSemanticsNode().config[SemanticsProperties.Role])
+        ligne.performClick()
+        ligne.assertIsOn()
+    }
+
+    @Test
+    fun `l historique ne montre jamais de code interne`() {
+        fun ligne(reussi: Boolean, raison: String?) =
+            LogRow(ExecutionLogEntity(heardText = "x", matchScore = 0f, success = reussi, errorMessage = raison), null, "")
+
+        assertEquals("Sur le téléphone", ligne(true, null).title)
+        assertEquals("Pas compris", ligne(false, "NoMatch").title)
+        assertNull(ligne(false, "NoMatch").raison)
+        assertEquals("Raté", ligne(false, "Micro indisponible").title)
+        assertEquals("Micro indisponible", ligne(false, "Micro indisponible").raison)
+    }
+
+    @Test
+    fun `les jours se lisent en francais et se stockent comme avant`() {
+        assertEquals(setOf(1, 2, 3), ConditionSpecs.joursDe("MON, tue,WED"))
+        assertEquals("MON,TUE,SUN", ConditionSpecs.codesDe(setOf(7, 2, 1)))
+        assertEquals("Lun, mar, mer", ConditionSpecs.resumeJours("MON,TUE,WED"))
+        assertEquals("Tous les jours", ConditionSpecs.resumeJours(""))
+    }
+
+    @Test
+    fun `l editeur sait qu un brouillon a ete modifie`() {
+        val editeur = EditorViewModel(app)
+        editeur.load(null, initialPhrase = "bonne nuit")
+        assertFalse(editeur.modifie)
+        editeur.saisie = "dors"
+        assertTrue(editeur.modifie)
+        editeur.load(null)
+        assertFalse(editeur.modifie)
+        editeur.setName("Nuit")
+        assertTrue(editeur.modifie)
+    }
+
+    @Test
+    fun `la dictee emprunte le micro puis le rend`() {
+        var pauses = 0
+        var reprises = 0
+        val ecoute = object : MicArbiter.Holder {
+            override fun pause() { pauses++ }
+            override fun resume() { reprises++ }
+        }
+        MicArbiter.register(ecoute)
+        try {
+            val editeur = EditorViewModel(app)
+            editeur.toggleDictation()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            editeur.stopDictation()
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals(1, pauses)
+            assertEquals(1, reprises)
+        } finally {
+            MicArbiter.unregister(ecoute)
+        }
+    }
+
+    /** Pose toujours la même sorte de question, numérotée. */
+    private class Questionneur : Cerveau {
+        override val nom = "Essai"
+        private var n = 1
+        override suspend fun ouvrir(systeme: String, outils: List<OutilIa>) = object : SessionCerveau {
+            override suspend fun envoyer(texte: String) = Reponse(texte = "Question ${++n}")
+            override suspend fun rendre(resultats: List<ResultatOutil>) = Reponse(texte = "")
+            override fun close() = Unit
+        }
+    }
+
+    @Test
+    fun `parle-moi de toi reprend a la meme question apres une pause`() {
+        val modele = ConnaissanceViewModel(app)
+        val reponses = Channel<String>()
+        var ecoutes = 0
+        modele.cerveaux = { listOf(Questionneur()) }
+        modele.ecouter = { ecoutes++; reponses.receive() }
+        fun avancer() = shadowOf(android.os.Looper.getMainLooper()).idle()
+        fun discussion() = modele.etape as EtapeConnaissance.Discussion
+
+        modele.commencer()
+        avancer()
+        reponses.trySend("Je suis étudiant")
+        avancer()
+        assertEquals(2, discussion().numero)
+
+        modele.pause()
+        avancer()
+        val avant = ecoutes
+        assertEquals("Question 2", discussion().question)
+        assertFalse(discussion().ecoute)
+
+        modele.reprendre()
+        avancer()
+        assertEquals(avant + 1, ecoutes)
+        assertEquals("Question 2", discussion().question)
+        assertEquals(2, discussion().numero)
+        modele.quitter()
+        avancer()
+    }
+
+    @Test
+    fun `le bouton power s affiche aussi sur l ecran verrouille`() {
+        val carte = Robolectric.buildActivity(AssistActivity::class.java).get()
+        assertTrue(carte.surVerrouillage(Intent(Intent.ACTION_ASSIST)))
+        assertFalse(carte.surVerrouillage(Intent(Intent.ACTION_MAIN)))
+    }
+
+    @Test
+    fun `la cle Gemini est gardee sans verifier, et vider le champ l efface`() {
+        val reglages = ReglagesIa(app)
+        compose.setContent { NicoAssistantTheme { Column { SectionGemini(reglages) } } }
+        val champ = compose.onNode(hasSetTextAction())
+        champ.performTextInput("AIzaUneCleDEssai")
+        compose.runOnIdle { assertEquals("AIzaUneCleDEssai", reglages.cleGemini) }
+        champ.performTextClearance()
+        compose.runOnIdle { assertEquals("", reglages.cleGemini) }
+        compose.onNodeWithText("Pas encore de clé").assertExists()
+    }
+
+    @Test
+    fun `le bloc des suggestions reste apres un ajout, jusqu a ce qu on ait fini`() {
+        val liste = AutomationListViewModel(app)
+        assertNull(liste.totals.value)
+        liste.createFromTemplate(AutomationTemplates.all().first())
+        assertEquals(setOf(AutomationTemplates.all().first().name), liste.ajoutees.value)
+        liste.finirAjout()
+        assertTrue(liste.ajoutees.value.isEmpty())
+    }
+}
