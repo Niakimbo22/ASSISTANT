@@ -190,9 +190,11 @@ object Propositions {
                 reglages.garderAvant(s, null)
                 return
             }
-            if (reglages.toutSeul(cle)) {
-                defaire(s, avant)
-                rendreCompte(Carte.Fait(s, "J'ai tout remis", gestes.joinToString(" · ") { it.titre }))
+            // Tout seul, jamais d'écran : sinon Talos redemande.
+            if (reglages.toutSeul(cle) && gestes.all(effets::faisableSeul)) {
+                val bilan = defaire(s, avant)
+                val (titre, texte) = Phrases.bilanRetour(bilan.faits, bilan.ecran, bilan.rates)
+                rendreCompte(Carte.Fait(s, if (bilan.complet) "J'ai tout remis" else titre, texte))
                 return
             }
             Carte.Retour(s, avant, gestes)
@@ -202,10 +204,9 @@ object Propositions {
             val seuls = demande.gestes.filter { it in demande.coches && effets.faisableSeul(it) }
             if (reglages.toutSeul(cle) && seuls.isNotEmpty()) {
                 reglages.noterVue(s, maintenant())
-                val faits = appliquer(s, seuls, demande.details).first
-                if (faits.isNotEmpty()) {
-                    rendreCompte(Carte.Fait(s, "C'est fait", faits.joinToString(" · ") { it.titre }, annulable = faits.any { it.reversible }))
-                }
+                val bilan = appliquer(s, seuls, demande.details)
+                val (titre, texte) = Phrases.bilan(bilan.faits, bilan.ecran, bilan.rates)
+                rendreCompte(Carte.Fait(s, titre, texte, annulable = bilan.faits.any { it.reversible }))
                 return
             }
             demande
@@ -265,8 +266,13 @@ object Propositions {
      * @return faux si elle n'a plus lieu d'être
      */
     fun ouvrir(s: Situation, retour: Boolean): Boolean {
-        if (!vrai(s, retour) || !peutMontrer()) return false
-        val carte = reprendre(s, retour) ?: return false
+        // Impossible de l'afficher maintenant : la notification reste, on pourra y répondre.
+        if (vrai(s, retour) && !peutMontrer()) return false
+        val carte = if (vrai(s, retour)) reprendre(s, retour) else null
+        if (carte == null) {
+            NotificationProposition.retirer(app, s, retour)
+            return false
+        }
         NotificationProposition.retirer(app, s, retour)
         noterMontree(carte)
         montrer(carte)
@@ -402,81 +408,118 @@ object Propositions {
                 val choisis = carte.gestes.filter { it in (gestes ?: carte.coches) }
                 if (!oui || choisis.isEmpty()) {
                     if (!carte.essai) reglages.repondre(carte.situation, retour = false, oui = false)
-                    fermer()
+                    clore(carte.situation)
                     return
                 }
                 val reglage = details ?: carte.details
                 reglages.regler(carte.situation, reglage)
-                val (faits, rates) = appliquer(carte.situation, choisis, reglage)
+                val bilan = appliquer(carte.situation, choisis, reglage)
                 // Ce qui était déjà fait n'était pas sur la carte : ce n'est pas un choix de l'enlever.
                 val retenus = choisis.toSet() + reglages.gestes(carte.situation).filter { it !in carte.gestes }
                 val proposerAuto = !carte.essai && reglages.repondre(carte.situation, retour = false, oui = true, acceptes = retenus)
+                val (titre, texte) = Phrases.bilan(bilan.faits, bilan.ecran, bilan.rates)
                 conclure(
-                    when {
-                        rates.isNotEmpty() -> Carte.Fait(carte.situation, if (faits.isEmpty()) "Je n'ai pas pu" else "Fait, sauf", rates.joinToString(" · ") { it.titre })
-                        proposerAuto -> Carte.ToutSeul(carte.situation, retour = false)
-                        else -> Carte.Fait(carte.situation, "C'est fait", faits.joinToString(" · ") { it.titre })
-                    }
+                    if (proposerAuto && bilan.complet) Carte.ToutSeul(carte.situation, retour = false)
+                    else Carte.Fait(carte.situation, titre, texte),
+                    aDire = !bilan.complet
                 )
             }
             is Carte.Retour -> {
                 val auto = reglages.repondre(carte.situation, retour = true, oui = oui)
                 if (!oui) {
                     reglages.garderAvant(carte.situation, null)
-                    fermer()
+                    clore(carte.situation)
                     return
                 }
-                val complet = defaire(carte.situation, carte.avant)
+                val bilan = defaire(carte.situation, carte.avant)
+                val (titre, texte) = Phrases.bilanRetour(bilan.faits, bilan.ecran, bilan.rates)
                 conclure(
-                    if (auto) Carte.ToutSeul(carte.situation, retour = true)
-                    else Carte.Fait(carte.situation, if (complet) "C'est remis" else "Je n'ai pas tout remis", carte.gestes.joinToString(" · ") { it.titre })
+                    if (auto && bilan.complet) Carte.ToutSeul(carte.situation, retour = true)
+                    else Carte.Fait(carte.situation, titre, texte),
+                    aDire = !bilan.complet
                 )
             }
             is Carte.ToutSeul -> {
                 val cle = reglages.cle(carte.situation, carte.retour)
                 if (oui) reglages.faireToutSeul(cle, true) else reglages.refuserToutSeul(cle)
-                if (oui) conclure(Carte.Fait(carte.situation, "Entendu", "Tu peux annuler dans Réglages, Propositions.")) else fermer()
+                if (oui) conclure(Carte.Fait(carte.situation, "Entendu", "Tu peux annuler dans Réglages, Propositions.")) else clore(carte.situation)
             }
             is Carte.Fait -> {
                 // Le seul bouton est « Annuler ».
-                reglages.avant(carte.situation)?.let { defaire(carte.situation, it) }
-                fermer()
+                val bilan = reglages.avant(carte.situation)?.let { defaire(carte.situation, it) }
+                if (bilan == null || bilan.complet) clore(carte.situation)
+                else Phrases.bilanRetour(bilan.faits, bilan.ecran, bilan.rates).let { (titre, texte) ->
+                    conclure(Carte.Fait(carte.situation, titre, texte), aDire = true)
+                }
             }
         }
     }
 
-    /** Remplace la carte par son résultat, si on peut encore la montrer. */
-    private fun conclure(carte: Carte) = if (peutMontrer()) montrer(carte) else fermer()
+    /** La carte d'une autre situation est à l'écran : une réponse par notification n'y touche pas. */
+    private fun autreCarte(s: Situation) = _carte.value.let { it != null && it.situation != s }
+
+    private fun clore(s: Situation) {
+        if (!autreCarte(s)) fermer()
+    }
+
+    /** Remplace la carte par son résultat, si on peut encore la montrer. [aDire] : pas tout réussi. */
+    private fun conclure(carte: Carte, aDire: Boolean = false) {
+        if (!autreCarte(carte.situation) && peutMontrer()) return montrer(carte)
+        clore(carte.situation)
+        if (aDire && carte is Carte.Fait) NotificationProposition.compteRendu(app, carte)
+    }
 
     private fun rendreCompte(carte: Carte.Fait) {
         if (_carte.value == null && peutMontrer()) montrer(carte) else NotificationProposition.compteRendu(app, carte)
     }
 
-    /** @return ce qui est fait, et ce qui n'a pas pu l'être */
-    private suspend fun appliquer(s: Situation, gestes: List<Geste>, details: Details): Pair<List<Geste>, List<Geste>> = verrou.withLock {
-        val ancien = reglages.avant(s)?.valeurs.orEmpty().filterKeys { effets.tientEncore(it, details) }
-        val photos = gestes.filter { it.reversible && !effets.tientEncore(it, details) }.associateWith { effets.photo(it) }
-        // Un seul écran de réglages à la fois, et après tout le reste.
-        val (seuls, avecEcran) = gestes.sorted().partition { effets.faisableSeul(it) }
-        if (Geste.MODE_AVION in gestes) ignorerAvionJusqua = maintenant() + 15_000
-        val faits = (seuls + avecEcran.take(1)).filter { geste ->
-            runCatching { effets.faire(geste, details) }.onFailure { Log.w(TAG, "$geste a échoué", it) }.getOrDefault(false)
-        }
-        // Un écran ouvert n'est pas un geste fait : rien à remettre pour lui.
-        val valeurs = ancien + photos.filterKeys { it in faits && it in seuls && it !in ancien }
-        if (valeurs.isNotEmpty() && s != Situation.CASQUE) reglages.garderAvant(s, Avant(maintenant(), valeurs))
-        faits to gestes.filter { it !in faits }
+    private class Bilan(issues: Map<Geste, Issue>) {
+        val faits = issues.filterValues { it == Issue.FAIT }.keys.toList()
+        val ecran = issues.filterValues { it == Issue.ECRAN }.keys.toList()
+        val rates = issues.filterValues { it == Issue.RATE }.keys.toList()
+        val complet = faits.size == issues.size
     }
 
-    private suspend fun defaire(s: Situation, avant: Avant): Boolean = verrou.withLock {
+    private suspend fun appliquer(s: Situation, gestes: List<Geste>, details: Details): Bilan = verrou.withLock {
+        val ancien = reglages.avant(s)?.valeurs.orEmpty().filterKeys { effets.tientEncore(it, details) }
+        val photos = gestes.filter { it.reversible && !effets.tientEncore(it, details) }.associateWith { effets.photo(it) }
+        // D'abord ce qui se fait sans écran, puis les interrupteurs que Talos touche lui-même.
+        val (seuls, avecEcran) = gestes.sorted().partition { effets.faisableSeul(it) }
+        val bilan = Bilan(executer(seuls + avecEcran.sortedBy { !effets.enchaine(it) }, avecEcran) { geste ->
+            if (geste == Geste.MODE_AVION) ignorerAvionJusqua = maintenant() + 15_000
+            effets.faire(geste, details)
+        })
+        // On ne propose de remettre que ce qui a vraiment changé.
+        val valeurs = ancien + photos.filterKeys { it in bilan.faits && it !in ancien }
+        if (valeurs.isNotEmpty() && s != Situation.CASQUE) reglages.garderAvant(s, Avant(maintenant(), valeurs))
+        bilan
+    }
+
+    private suspend fun defaire(s: Situation, avant: Avant): Bilan = verrou.withLock {
         val details = reglages.details(s)
-        ignorerAvionJusqua = if (Geste.MODE_AVION in avant.valeurs) maintenant() + 15_000 else ignorerAvionJusqua
         // À l'envers : Ne pas déranger d'abord, sinon Android refuse de remettre la sonnerie.
-        val complet = avant.valeurs.keys.sortedDescending().map { geste ->
-            runCatching { effets.defaire(geste, avant.valeurs.getValue(geste), details) }.getOrDefault(false)
-        }.all { it }
+        val ordre = avant.valeurs.keys.sortedDescending()
+        val bilan = Bilan(executer(ordre, ordre.filterNot { effets.faisableSeul(it) }) { geste ->
+            if (geste == Geste.MODE_AVION) ignorerAvionJusqua = maintenant() + 15_000
+            effets.defaire(geste, avant.valeurs.getValue(geste), details)
+        })
         reglages.garderAvant(s, null)
-        complet
+        bilan
+    }
+
+    /** Un seul écran laissé à l'utilisateur à la fois : le suivant le recouvrirait. */
+    private suspend fun executer(
+        ordre: List<Geste>,
+        avecEcran: List<Geste>,
+        faire: suspend (Geste) -> Issue
+    ): Map<Geste, Issue> {
+        var ecranPris = false
+        return ordre.associateWith { geste ->
+            if (geste in avecEcran && ecranPris) return@associateWith Issue.RATE
+            val issue = runCatching { faire(geste) }.onFailure { Log.w(TAG, "$geste a échoué", it) }.getOrDefault(Issue.RATE)
+            if (issue == Issue.ECRAN || geste in avecEcran && !effets.enchaine(geste)) ecranPris = true
+            issue
+        }
     }
 
     private fun vibrer() {
