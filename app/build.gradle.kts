@@ -27,8 +27,10 @@ android {
         // ONNX Runtime embarque une bibliothèque native par architecture : seul l'ARM 64 bits
         // (tous les téléphones récents) est gardé, l'APK reste léger.
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            // « -Pabi=x86_64 » : pour l'essai sur téléphone simulé, jamais dans l'APK publié.
+            abiFilters += (project.findProperty("abi") as String?) ?: "arm64-v8a"
         }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Keystore versionné (comme NCOS) : chaque build est signé par la même clé, condition pour
@@ -135,6 +137,8 @@ dependencies {
     // Cerveau local de Talos : Gemma 4 exécuté sur le téléphone (LiteRT-LM)
     implementation(libs.litertlm.android)
 
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core.ktx)

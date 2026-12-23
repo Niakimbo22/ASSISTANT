@@ -1,0 +1,64 @@
+name: Essai sur téléphone simulé
+
+# À la demande : onglet Actions, puis « Run workflow ». Ne publie rien.
+on:
+  workflow_dispatch:
+    inputs:
+      partie:
+        description: "Quoi essayer"
+        type: choice
+        options: [commandes et verrou, tout, commandes, verrou, ecrans, voix, maj]
+  push:
+    branches: ["essai-telephone"]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      parties: ${{ steps.choix.outputs.parties }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: choix
+        env:
+          PARTIE: ${{ inputs.partie || 'tout' }}
+        run: |
+          case "$PARTIE" in
+            tout) P='["commandes","verrou","ecrans","voix","maj"]' ;;
+            commandes\ et\ verrou) P='["commandes","verrou"]' ;;
+            *) P="[\"$PARTIE\"]" ;;
+          esac
+          echo "parties=$P" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with: { java-version: '17', distribution: 'temurin' }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew assembleDebug assembleDebugAndroidTest -Pabi=x86_64
+      - run: |
+          mkdir apk
+          cp app/build/outputs/apk/debug/*.apk apk/talos.apk
+          cp app/build/outputs/apk/androidTest/debug/*.apk apk/essai.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: apk, path: apk, retention-days: 3 }
+  essai:
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: ${{ fromJSON(needs.apk.outputs.parties) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: apk, path: apk }
+      - name: Accélération matérielle
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: bash essai/essai.sh ${{ matrix.partie }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'resultats-${{ matrix.partie }}', path: resultats, retention-days: 7 }
