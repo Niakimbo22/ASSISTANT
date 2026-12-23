@@ -17,8 +17,27 @@ internal fun HttpURLConnection.preparer(accept: String) {
     connectTimeout = DELAI_RESEAU_MS
     readTimeout = DELAI_RESEAU_MS
     useCaches = false
-    setRequestProperty("User-Agent", "NicoAssistant")
+    setRequestProperty("User-Agent", "Talos")
     setRequestProperty("Accept", accept)
+}
+
+/**
+ * `version.json` tel que publié en ce moment, ou `null` s'il est illisible ou incohérent.
+ * Appel bloquant, à faire hors du thread principal.
+ *
+ * @throws EchecMiseAJour pas de réseau, ou fichier pas (encore) disponible.
+ */
+internal fun lireVersionDistante(url: String = "$URL_RELEASE/$NOM_VERSION"): VersionPublique? {
+    val texte = try {
+        lireTexte(url)
+    } catch (erreur: EchecMiseAJour) {
+        throw erreur
+    } catch (erreur: IOException) {
+        throw EchecMiseAJour(MotifEchec.PAS_DE_RESEAU, erreur)
+    } catch (erreur: SecurityException) {
+        throw EchecMiseAJour(MotifEchec.PAS_DE_RESEAU, erreur)
+    }
+    return texte?.let(::lireVersionPublique)
 }
 
 /**
@@ -26,16 +45,12 @@ internal fun HttpURLConnection.preparer(accept: String) {
  * du thread principal. Ne lève rien.
  */
 internal fun chercherMiseAJour(numeroInstalle: Long): ResultatVerification {
-    val texte = try {
-        lireTexte("$URL_RELEASE/$NOM_VERSION")
-    } catch (erreur: IOException) {
-        Log.i(ETIQUETTE, "Release injoignable : ${erreur.message}")
+    val version = try {
+        lireVersionDistante()
+    } catch (erreur: EchecMiseAJour) {
+        Log.i(ETIQUETTE, "Release injoignable : ${erreur.cause?.message ?: erreur.motif}")
         return ResultatVerification.HorsLigne
-    } catch (erreur: SecurityException) {
-        Log.w(ETIQUETTE, "Accès réseau refusé", erreur)
-        return ResultatVerification.HorsLigne
-    } ?: return ResultatVerification.HorsLigne
-    val version = lireVersionPublique(texte)
+    }
     if (version == null) {
         Log.w(ETIQUETTE, "$NOM_VERSION illisible ou incohérent, ignoré")
         return ResultatVerification.Rien
@@ -45,16 +60,13 @@ internal fun chercherMiseAJour(numeroInstalle: Long): ResultatVerification {
     return resultat
 }
 
-/** Corps d'une réponse 200 (redirections suivies), `null` pour tout autre code. */
+/** Corps d'une réponse 200 (redirections suivies), `null` s'il est démesuré. */
 private fun lireTexte(url: String): String? {
     val connexion = URL(url).openConnection() as HttpURLConnection
     try {
         connexion.preparer("application/octet-stream")
         val code = connexion.responseCode
-        if (code != HttpURLConnection.HTTP_OK) {
-            Log.i(ETIQUETTE, "Release : code $code")
-            return null
-        }
+        if (code != HttpURLConnection.HTTP_OK) throw EchecMiseAJour.deCode(code)
         // Lecture bornée (`readNBytes` n'existe qu'à partir d'Android 13).
         val tampon = ByteArray(TAILLE_MAX_VERSION + 1)
         var lus = 0
