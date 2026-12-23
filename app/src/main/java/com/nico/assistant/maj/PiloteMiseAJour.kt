@@ -6,6 +6,7 @@ import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,9 +27,9 @@ private const val ETIQUETTE = "NICO_MAJ"
 private const val INTERVALLE_VERIFICATION_MS = 60_000L
 
 /**
- * Retour dans NicoAssistant alors que la confirmation système était ouverte : si
+ * Retour dans Talos alors que la confirmation système était ouverte : si
  * Android n'a toujours rien répondu après ce délai, c'est qu'elle a été
- * fermée sans valider (une installation réussie aurait arrêté NicoAssistant).
+ * fermée sans valider (une installation réussie aurait arrêté Talos).
  */
 private const val DELAI_CONFIRMATION_SANS_REPONSE_MS = 3_000L
 
@@ -38,7 +39,7 @@ private const val CHEMIN_APK = "maj/nicoassistant-maj.apk"
 private const val PREFERENCES = "mise_a_jour"
 /**
  * Build dont l'installation attend l'autorisation « Installer des applis
- * inconnues ». Persisté : si Android relance NicoAssistant pendant l'aller-retour
+ * inconnues ». Persisté : si Android relance Talos pendant l'aller-retour
  * dans les réglages, l'installation reprend quand même toute seule.
  */
 private const val CLE_REPRISE = "build_a_reprendre"
@@ -55,7 +56,7 @@ sealed interface EtatMiseAJour {
     data class Telechargement(val miseAJour: MiseAJourDisponible, val pourcentage: Int?) : EtatMiseAJour
 
     /**
-     * APK prêt, mais NicoAssistant n'a pas encore le droit d'installer des applis.
+     * APK prêt, mais Talos n'a pas encore le droit d'installer des applis.
      * [reglagesOuverts] : l'écran système pour l'accorder a déjà été ouvert
      * une fois d'office ; ensuite, seulement à la demande.
      */
@@ -87,7 +88,7 @@ enum class IssueVerification { A_JOUR, DISPONIBLE, HORS_LIGNE }
 data class DerniereVerification(val issue: IssueVerification, val instantMs: Long)
 
 /**
- * Mise à jour de NicoAssistant depuis les GitHub Releases (même pilote que les apps
+ * Mise à jour de Talos depuis les GitHub Releases (même pilote que les apps
  * NCOS — Clock, Brume), sans jamais réinstaller
  * d'APK à la main : vérifier, proposer, télécharger, vérifier l'APK, puis
  * confier l'installation à Android (session [PackageInstaller]) — seule la
@@ -116,7 +117,7 @@ object PiloteMiseAJour {
     private var travail: Job? = null
     private var derniereVerificationMs = 0L
 
-    /** Build écarté par « Plus tard » : plus proposé avant le prochain lancement de NicoAssistant. */
+    /** Build écarté par « Plus tard » : plus proposé avant le prochain lancement de Talos. */
     private var buildEcarte = 0L
 
     private lateinit var contexte: Context
@@ -173,7 +174,7 @@ object PiloteMiseAJour {
 
             Log.i(ETIQUETTE, "Build ${trouvee.numeroBuild} disponible (installé : $installe)")
             if (buildAReprendre() == trouvee.numeroBuild && peutInstaller(contexte)) {
-                // Retour des réglages après un redémarrage de NicoAssistant : on reprend.
+                // Retour des réglages après un redémarrage de Talos : on reprend.
                 lancer(trouvee)
             } else {
                 _etat.value = EtatMiseAJour.Proposee(trouvee)
@@ -224,7 +225,7 @@ object PiloteMiseAJour {
     }
 
     /**
-     * Au retour dans NicoAssistant (depuis les réglages, notamment) : si
+     * Au retour dans Talos (depuis les réglages, notamment) : si
      * l'autorisation d'installer vient d'être accordée, l'installation
      * repart toute seule.
      */
@@ -280,7 +281,7 @@ object PiloteMiseAJour {
     }
 
     internal fun installationReussie() {
-        // En pratique NicoAssistant est arrêté par Android avant d'arriver ici.
+        // En pratique Talos est arrêté par Android avant d'arriver ici.
         oublierReprise()
         _etat.value = EtatMiseAJour.Silencieux
     }
@@ -302,45 +303,67 @@ object PiloteMiseAJour {
     private fun lancer(miseAJour: MiseAJourDisponible) {
         travail?.cancel()
         travail = portee.launch {
+            var cible = miseAJour
             try {
                 val apk = fichierApk()
-                if (!apkDejaPret(apk, miseAJour)) {
-                    _etat.value = EtatMiseAJour.Telechargement(miseAJour, null)
-                    val empreinte = telechargerApk(miseAJour.urlApk, apk) { pourcentage ->
-                        _etat.value = EtatMiseAJour.Telechargement(miseAJour, pourcentage)
-                    }
-                    if (miseAJour.sha256 != null && empreinte != miseAJour.sha256) {
-                        apk.delete()
-                        _etat.value = EtatMiseAJour.Echec(miseAJour, "Le téléchargement est corrompu.")
+                if (!apkDejaPret(apk, cible)) {
+                    _etat.value = EtatMiseAJour.Telechargement(cible, null)
+                    // L'APK de la release a pu être remplacé depuis la proposition.
+                    cible = relire(cible) ?: run {
+                        _etat.value = EtatMiseAJour.Silencieux
                         return@launch
+                    }
+                    if (!apkDejaPret(apk, cible)) {
+                        _etat.value = EtatMiseAJour.Telechargement(cible, null)
+                        val empreinte = telechargerApk(cible.urlApk, apk, cible.sha256) { pourcentage ->
+                            _etat.value = EtatMiseAJour.Telechargement(cible, pourcentage)
+                        }
+                        if (cible.sha256 != null && empreinte != cible.sha256) {
+                            apk.delete()
+                            _etat.value = EtatMiseAJour.Echec(cible, MotifEchec.EN_PUBLICATION.message)
+                            return@launch
+                        }
                     }
                 }
 
-                val probleme = withContext(Dispatchers.IO) { verifierApk(contexte, apk, miseAJour.numeroBuild) }
+                val probleme = withContext(Dispatchers.IO) { verifierApk(contexte, apk, cible.numeroBuild) }
                 if (probleme != null) {
-                    _etat.value = EtatMiseAJour.Echec(miseAJour, probleme)
+                    _etat.value = EtatMiseAJour.Echec(cible, probleme)
                     return@launch
                 }
 
                 if (!peutInstaller(contexte)) {
-                    memoriserReprise(miseAJour.numeroBuild)
-                    _etat.value = EtatMiseAJour.AutorisationRequise(miseAJour)
+                    memoriserReprise(cible.numeroBuild)
+                    _etat.value = EtatMiseAJour.AutorisationRequise(cible)
                     return@launch
                 }
 
                 oublierReprise()
-                _etat.value = EtatMiseAJour.Installation(miseAJour)
+                _etat.value = EtatMiseAJour.Installation(cible)
                 withContext(Dispatchers.IO) { confierAInstallateur(contexte, apk) }
             } catch (erreur: CancellationException) {
                 throw erreur
+            } catch (erreur: EchecMiseAJour) {
+                Log.i(ETIQUETTE, "Téléchargement impossible : ${erreur.motif}", erreur.cause)
+                _etat.value = EtatMiseAJour.Echec(cible, erreur.motif.message)
             } catch (erreur: IOException) {
-                Log.i(ETIQUETTE, "Téléchargement impossible : ${erreur.message}")
-                _etat.value = EtatMiseAJour.Echec(miseAJour, "Pas de réseau. Réessaie une fois connecté.")
+                Log.w(ETIQUETTE, "Mise à jour interrompue", erreur)
+                val raison = if (disquePlein(erreur, contexte.cacheDir)) MotifEchec.STOCKAGE.message
+                else "L'installation n'a pas pu démarrer."
+                _etat.value = EtatMiseAJour.Echec(cible, raison)
             } catch (erreur: Exception) {
                 Log.w(ETIQUETTE, "Mise à jour interrompue", erreur)
-                _etat.value = EtatMiseAJour.Echec(miseAJour, "L'installation n'a pas pu démarrer.")
+                _etat.value = EtatMiseAJour.Echec(cible, "L'installation n'a pas pu démarrer.")
             }
         }
+    }
+
+    /** Ce que la release propose maintenant ; `null` s'il n'y a plus rien de plus récent. */
+    private suspend fun relire(proposee: MiseAJourDisponible): MiseAJourDisponible? {
+        val installe = numeroBuildInstalle() ?: return proposee
+        val version = withContext(Dispatchers.IO) { lireVersionDistante() }
+            ?: throw EchecMiseAJour(MotifEchec.EN_PUBLICATION)
+        return (resultatPublic(version, installe) as? ResultatVerification.Disponible)?.miseAJour
     }
 
     /** Un APK complet d'un essai précédent (autorisation, confirmation refusée) évite de retélécharger. */
@@ -358,7 +381,7 @@ object PiloteMiseAJour {
         val apk = fichierApk()
         if (apk.exists()) {
             @Suppress("DEPRECATION") // Variante à `Int` : la seule disponible avant l'API 33.
-            val version = contexte.packageManager.getPackageArchiveInfo(apk.path, 0)?.longVersionCode
+            val version = contexte.packageManager.getPackageArchiveInfo(apk.path, 0)?.let(PackageInfoCompat::getLongVersionCode)
             if (version == null || version <= installe) apk.delete()
         }
     }
@@ -382,7 +405,7 @@ object PiloteMiseAJour {
     @Suppress("DEPRECATION") // Variante à `Int` : la seule disponible avant l'API 33.
     private fun numeroBuildInstalle(): Long? =
         try {
-            contexte.packageManager.getPackageInfo(contexte.packageName, 0).longVersionCode
+            PackageInfoCompat.getLongVersionCode(contexte.packageManager.getPackageInfo(contexte.packageName, 0))
         } catch (erreur: PackageManager.NameNotFoundException) {
             Log.w(ETIQUETTE, "Version installée illisible", erreur)
             null
