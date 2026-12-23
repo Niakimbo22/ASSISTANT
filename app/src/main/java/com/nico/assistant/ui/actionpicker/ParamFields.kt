@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,6 +63,7 @@ import com.nico.assistant.ui.theme.IosSection
 import com.nico.assistant.ui.theme.IosSegmented
 import com.nico.assistant.ui.theme.IosSheet
 import com.nico.assistant.ui.theme.IosType
+import com.nico.assistant.ui.theme.lignesIos
 import com.nico.assistant.ui.theme.Symbols
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -359,9 +359,11 @@ fun AppPickerSheet(
     val apps by produceState<List<AppEntry>?>(initialValue = null) {
         value = withContext(Dispatchers.IO) { AppRepository(context).listLaunchableApps() }
     }
-    val filtered = remember(apps, search) {
+    // Les noms sont mis à plat une fois, pas à chaque lettre tapée.
+    val indexees = remember(apps) { apps.orEmpty().map { it to TextNormalizer.normalize(it.label) } }
+    val filtered = remember(indexees, search) {
         val needle = TextNormalizer.normalize(search)
-        apps.orEmpty().filter { needle.isEmpty() || TextNormalizer.normalize(it.label).contains(needle) }
+        indexees.filter { needle.isEmpty() || it.second.contains(needle) }.map { it.first }
     }
     val colors = Ios.colors
 
@@ -393,21 +395,15 @@ fun AppPickerSheet(
                     Text("Chargement…", style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(20.dp))
                 }
             }
-            item {
-                IosSection(separatorInset = 60.dp) {
-                    filtered.forEach { app ->
-                        row {
-                            IosRow(
-                                title = app.label,
-                                icon = { AppIcon(app.packageName, size = 30.dp) },
-                                accessory = if (app.packageName == selected) IosAccessory.Check else IosAccessory.None,
-                                onClick = { onPick(app.packageName) }
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(24.dp))
+            lignesIos(filtered, cle = { it.packageName }, separatorInset = 60.dp) { app ->
+                IosRow(
+                    title = app.label,
+                    icon = { AppIcon(app.packageName, size = 30.dp) },
+                    accessory = if (app.packageName == selected) IosAccessory.Check else IosAccessory.None,
+                    onClick = { onPick(app.packageName) }
+                )
             }
+            item { Spacer(Modifier.height(24.dp)) }
         }
     }
 }
