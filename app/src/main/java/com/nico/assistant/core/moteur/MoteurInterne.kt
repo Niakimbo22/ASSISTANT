@@ -587,7 +587,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 return Comprehension(Commande("Contacts", reponse = "Il me faut l'accès à tes contacts. Ouvre mes réglages, Autorisations, puis « Contacts, appels et SMS »."))
             }
             val lien = Liens.lire(nom)
-            if (lien != null) parSonLien(lien, tous, suite)?.let { return it }
+            if (lien != null) parSonLien(lien, tous, question, suite)?.let { return it }
             val trouves = Noms.contacts(nom, tous)
             // « ma copine » sans contact de ce nom : plutôt que de deviner, il demande, une seule fois.
             if (trouves.isEmpty() && lien != null && lien.nom.isEmpty()) return faireConnaissance(lien, tous, suite)
@@ -607,9 +607,12 @@ class MoteurInterne(private val repertoire: Repertoire) {
         }
 
         /** Une personne déjà présentée, ou nommée dans la foulée : « ma copine Angelina ». */
-        private fun parSonLien(lien: Lien, tous: List<ContactTel>, suite: (ContactTel) -> Comprehension?): Comprehension? {
+        private fun parSonLien(lien: Lien, tous: List<ContactTel>, question: String, suite: (ContactTel) -> Comprehension?): Comprehension? {
             if (lien.nom.isNotEmpty()) {
-                val c = Noms.contacts(lien.nom, tous).singleOrNull() ?: return null
+                val trouves = Noms.contacts(lien.nom, tous)
+                // « mon pote Lucas », et il y en a deux.
+                if (trouves.size > 1) return destinataire(lien.nom, question, suite)
+                val c = trouves.singleOrNull() ?: return null
                 val connu = connu(lien.cle, tous)
                 return suite(c)?.let { if (Liens.unique(lien.cle) && connu?.cle != c.cle) it.retenir(lien, c) else it }
             }
@@ -808,13 +811,13 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private fun aller(adresse: String, dit: String) = Commande(
             "Itinéraire",
             listOf(ActionSpec(type = ActionType.NAVIGATE_TO, params = mapOf(NavigateToAction.PARAM_DESTINATION to adresse), critical = true)),
-            "C'est parti pour $dit.", libre = true
+            "C'est parti${if (dit.isEmpty()) "" else " pour $dit"}.", libre = true
         )
 
         /** « emmène-moi à la maison » : l'adresse se demande une fois, puis il la connaît. */
         private fun versUnLieu(lieu: Lieu): Comprehension {
-            repertoire.reperes().firstOrNull { it.sorte == Sorte.LIEU && it.dit == lieu.cle }?.let { return Comprehension(aller(it.vaut, it.vaut)) }
-            fun retenir(adresse: String) = Comprehension(listOf(aller(adresse, adresse)), apprend = listOf(Repere(Sorte.LIEU, lieu.cle, adresse)))
+            repertoire.reperes().firstOrNull { it.sorte == Sorte.LIEU && it.dit == lieu.cle }?.let { return Comprehension(aller(it.vaut, lieu.dit)) }
+            fun retenir(adresse: String) = Comprehension(listOf(aller(adresse, lieu.dit)), apprend = listOf(Repere(Sorte.LIEU, lieu.cle, adresse)))
             val racontee = if (lieu.cle == "maison") Lieux.adresseConnue(repertoire.souvenirs()) else null
             val demander = Precision(lieu.question, prive = true, sinon = { dit ->
                 Comprehension(Commande("Annulé", reponse = "D'accord, j'annule.")).takeIf { OuiNon.lire(listOf(dit)) == false }

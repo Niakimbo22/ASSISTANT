@@ -117,7 +117,8 @@ class ApprendreTest {
         assertEquals("CALL_NUMBER 0655555555", resume(dire("appelle mon frère")))
         assertEquals("C'est noté : ta copine, c'est Angelina ❤️.", resume(dire("retiens que ma copine s'appelle Angelina")))
         assertEquals("CALL_NUMBER 0633333333", resume(dire("appelle ma copine")))
-        dire("appelle mon cousin Lucas")
+        tel.contacts = tel.contacts!! + ContactTel("Lucas Petit", "0699999999")
+        assertEquals("J'appelle qui : Lucas Martin ou Lucas Petit ?", resume(dire("appelle mon cousin Lucas")))
         dire("appelle ma femme Angelina")
         assertEquals("CALL_NUMBER 0633333333", resume(dire("appelle ma femme")))
         // On a plusieurs cousins : en nommer un ne dit pas que c'est « mon cousin ».
@@ -212,7 +213,9 @@ class ApprendreTest {
         for (oui in listOf("oui", "ouais vas-y", "c'est bon", "ok", "oui c'est ça", "oui oui", "carrément", "envoie", "pourquoi pas", "oui appelle", "oui merci")) {
             assertEquals(oui, Accord.Oui, OuiNon.accord(listOf(oui)))
         }
-        assertNull(OuiNon.accord(listOf("quelle heure est-il")))
+        for (rien in listOf("quelle heure est-il", "c'est qui", "c'est quoi son numéro", "attends deux secondes", "attends", "euh")) {
+            assertNull(rien, OuiNon.accord(listOf(rien)))
+        }
         // La meilleure transcription décide : une variante écorchée ne change pas la personne.
         assertEquals(Accord.Oui, OuiNon.accord(listOf("oui", "oui Louis plutôt")))
         assertEquals(Accord.Oui, OuiNon.accord(listOf("oui c'est papa")))

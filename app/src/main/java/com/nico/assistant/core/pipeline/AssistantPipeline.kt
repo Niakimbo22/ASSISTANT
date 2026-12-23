@@ -317,14 +317,16 @@ class AssistantPipeline(
         var dejaDit = false
         var toutVaBien = true
         var ecranQuitte = false
+        /** Une commande annulée par lui ; une commande que Talos n'a pas le droit de faire. */
+        var annule = false
         var refuse = false
         /** « non, dis-lui plutôt que… » quand seule l'IA peut comprendre la suite. */
         var pourIa: String? = null
 
         var prive = false
         var question = compris.question
-        val apprend = compris.apprend.toMutableList()
-        if (reponse) retenir(apprend, qui)
+        // Dit en réponse à sa question, c'est sûr, même s'il annule ensuite l'appel.
+        if (reponse) retenir(compris.apprend, qui)
 
         val file = ArrayDeque(compris.commandes)
         while (file.isNotEmpty()) {
@@ -364,7 +366,7 @@ class AssistantPipeline(
                     reponses += ANNULE
                     aDire += ANNULE
                     toutVaBien = false
-                    refuse = true
+                    annule = true
                     continue
                 }
             }
@@ -409,7 +411,7 @@ class AssistantPipeline(
         }
 
         pourIa?.let { return askAi(ia!!, it, qui, suite = true) }
-        if (!reponse && !refuse) retenir(apprend, qui)
+        if (!reponse && !refuse && !annule) retenir(compris.apprend, qui)
         if (toutVaBien && quiParle(qui) != Locuteur.AUTRE) compris.oublie.forEach { reperes?.oublier(it) }
         if (question == null && toutVaBien && !ecranQuitte && etapes.isNotEmpty()) question = redite(heard)
         val aDemander = question
@@ -438,6 +440,8 @@ class AssistantPipeline(
         )
         // Le contenu des messages reste sur le téléphone : l'IA sait seulement qu'ils ont été lus.
         // Elle apprend aussi ce que Talos vient de demander, sinon « vers sept heures » ne lui dit rien.
+        // Ses proches et ses adresses non plus : ce qu'il vient d'en dire ne part pas chez Google.
+        if (compris.apprend.isNotEmpty() || compris.oublie.isNotEmpty() || question?.prive == true || compris.commandes.any { it.personnel }) return
         val su = listOfNotNull((if (prive) MESSAGES_LUS else faits).takeIf { faits.isNotEmpty() }, question?.question).joinToString(" ")
         if (su.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, su, quiParle(qui))
     }

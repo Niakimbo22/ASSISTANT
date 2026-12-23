@@ -224,6 +224,28 @@ class ApprendreEnParlantTest {
         assertTrue(reperes.tous.value.isEmpty())
     }
 
+    @Test
+    fun `ce qu il apprend sur lui n est pas raconte a l IA`() = runTest {
+        val p = pipeline()
+        p.dire("emmène-moi à la maison")
+        p.dire("12 rue des Lilas à Meylan", suite = true)
+        assertEquals("NAVIGATE_TO 12 rue des Lilas à Meylan", fait.single())
+        p.dire("appelle ma copine")
+        p.dire("oui", "non", suite = true)
+        p.dire("raconte-moi une blague")
+        val recu = demandeIa.single()
+        assertTrue(recu, listOf("Lilas", "Angelina", "maison").none { it in recu })
+    }
+
+    @Test
+    fun `annuler un appel n empeche pas la question d apres`() = runTest {
+        val p = pipeline(avecIa = false)
+        p.dire("appelle papa et mets un minuteur", "non")
+        assertEquals("D'accord, j'annule. De combien de temps ?", dit.last())
+        p.dire("5 minutes", suite = true)
+        assertEquals(listOf("SET_TIMER 300"), fait)
+    }
+
     // --- Se corriger -----------------------------------------------------------------
 
     @Test
@@ -441,7 +463,7 @@ class ApprendreEnParlantTest {
         override val category = ActionCategory.UTILITAIRES
         override val paramsSchema = emptyList<ParamSpec>()
         override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
-            fait += (listOf(t.name) + params.filterKeys { it !in setOf("app") }.values).joinToString(" ")
+            fait += (listOf(t.name) + params.filterKeys { it !in setOf("app") }.values).filter { it.isNotEmpty() }.joinToString(" ")
             return ActionResult.Success()
         }
     }

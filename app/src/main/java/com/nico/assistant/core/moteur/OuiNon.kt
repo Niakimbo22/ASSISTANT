@@ -61,10 +61,12 @@ internal object OuiNon {
         // « à Luca plutôt », « Luca plutôt »
         Regex("^(.+) (?:plutot|a la place)$")
     )
+    /** « C'est qui ? », « c'est quoi son numéro ? » : il demande, il ne corrige pas. */
+    private val QUESTION = Regex("^(?:qui|quoi|quel|quelle|lequel|laquelle|ou|pourquoi|comment|combien|est ce)\\b")
     /** Ce qui suit « non » sans rien proposer d'autre. */
     private val RIEN_A_LA_PLACE = Regex(
         "(?:non|nan|merci|c est bon|laisse(?: tomber| beton)?|annule(?:r| tout)?|rien|stop|arrete|tant pis|surtout pas|pas|pas ca|ca|jamais|oui|ouais|ok|d accord|" +
-            "plus tard|pas maintenant|(?:c est )?pas (?:la peine|grave)|(?:finalement )?(?:j ai change d avis|on verra|oublie)|j ai rien dit|n (?:appelle|envoie|ecris) (?:pas|rien|personne)|je (?:veux|voulais) pas|c est pas ca|personne|lui|elle)(?: (?:merci|talos|du tout|laisse|finalement|oublie|plus tard))*"
+            "plus tard|pas maintenant|(?:c est )?pas (?:la peine|grave)|(?:finalement )?(?:j ai change d avis|on verra|oublie)|j ai rien dit|(?:une?|deux|1|2) (?:secondes?|minutes?|instant)|je (?:reflechis|verifie|sais pas)|n (?:appelle|envoie|ecris) (?:pas|rien|personne)|je (?:veux|voulais) pas|c est pas ca|personne|lui|elle)(?: (?:merci|talos|du tout|laisse|finalement|oublie|plus tard))*"
     )
 
     /** « non, plutôt Luca » → « Luca », dans son écriture d'origine ; `null` si rien n'est proposé à la place. */
@@ -75,7 +77,7 @@ internal object OuiNon {
             val m = motif.matchEntire(p.norme) ?: continue
             var quoi = Politesse.sansFin(p.sous(m.groups[1]!!.range))
             Regex("^(.+) (?:plutot|a la place)$").matchEntire(quoi.norme)?.let { quoi = quoi.sous(it.groups[1]!!.range) }
-            if (quoi.vide || RIEN_A_LA_PLACE.matches(sansNon) || RIEN_A_LA_PLACE.matches(quoi.norme) || Regex("^(?:pas|n) ").containsMatchIn(quoi.norme)) return null
+            if (quoi.vide || QUESTION.containsMatchIn(quoi.norme) || RIEN_A_LA_PLACE.matches(sansNon) || RIEN_A_LA_PLACE.matches(quoi.norme) || Regex("^(?:pas|n) ").containsMatchIn(quoi.norme)) return null
             return quoi.brut(ponctuation = true)
         }
         return null

@@ -71,7 +71,7 @@ Demande de Nico : qu'il devine quand il a un indice, qu'il demande sinon, et qu'
 - **Lieux** (`Lieux`) : la maison, le travail, le lycée, « chez ma copine ». L'adresse se demande une fois.
 - **Choses** (`Choses`) : « ma playlist du matin », « ma banque », « mon jeu préféré ».
 - **Tournures** : une phrase pas comprise puis redite (`Reformulation`) : « Quand tu dis « balance la loupiote », je fais ça aussi ? ». Ou deux fois la même phrase et les mêmes actions de l'IA (`Habitudes`) : ensuite, Talos s'en passe. Rien qui parte vers quelqu'un, rien qui dépende du moment (« encore », « demain »). « Non, pas ça » juste après fait oublier.
-- **Où** : `Reperes`, dans le fichier de la mémoire, visible et effaçable dans Réglages › Intelligence. L'IA sait seulement *qu'il* connaît « ma copine », jamais le nom ni l'adresse : le téléphone fait la correspondance (`EnvironnementAndroid`).
+- **Où** : `Reperes`, dans le fichier de la mémoire, visible et effaçable dans Réglages › Intelligence. L'IA reçoit seulement la liste des mots connus (« ma copine », « la maison ») ; le nom et l'adresse n'y sont pas, le téléphone fait la correspondance (`EnvironnementAndroid`). Ce que tu réponds à ces questions ne lui est pas raconté non plus.
 - La voix de quelqu'un d'autre n'apprend rien à Talos, et n'apprend rien de lui.
 
 ## Téléphone verrouillé (`core/verrou/`)

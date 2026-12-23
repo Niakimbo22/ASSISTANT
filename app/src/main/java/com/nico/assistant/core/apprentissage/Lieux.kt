@@ -1,7 +1,12 @@
 package com.nico.assistant.core.apprentissage
 
-/** Un endroit désigné autrement que par son adresse. [question] : « C'est à quelle adresse, chez toi ? » */
-data class Lieu(val cle: String, val question: String)
+/**
+ * Un endroit désigné autrement que par son adresse.
+ *
+ * @param question « C'est à quelle adresse, chez toi ? »
+ * @param dit pour en parler sans dire l'adresse tout haut : « ton travail » ; vide si ça sonne mal
+ */
+data class Lieu(val cle: String, val question: String, val dit: String = "")
 
 /** « à la maison », « au boulot », « chez ma copine ». */
 internal object Lieux {
@@ -20,7 +25,7 @@ internal object Lieux {
 
     /** @param n l'endroit, normalisé, sans « à » ni « au » */
     fun lire(n: String): Lieu? {
-        SENS.firstOrNull { it.motif.matches(n) }?.let { return Lieu(it.cle, "C'est à quelle adresse, ${it.dit} ?") }
+        SENS.firstOrNull { it.motif.matches(n) }?.let { return Lieu(it.cle, "C'est à quelle adresse, ${it.dit} ?", it.dit.takeUnless { d -> d.startsWith("chez") }.orEmpty()) }
         val qui = Regex("chez (.+)").matchEntire(n)?.groupValues?.get(1) ?: return null
         val lien = Liens.lire(qui) ?: return null
         // « chez mon pote Lucas » : son nom suffit à le distinguer.
