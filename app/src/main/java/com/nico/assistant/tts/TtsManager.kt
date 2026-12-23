@@ -101,7 +101,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     private fun prononcer(texte: String): String =
-        ReglagesIa(appContext).let { Prononciation.appliquer(texte, it.appellation, it.prononciation) }
+        ReglagesIa(appContext).let { Prononciation.appliquer(Prononciation.sansEmojis(texte), it.appellation, it.prononciation) }
 
     private fun addSystem(text: String) {
         if (ready) speakNow(text, TextToSpeech.QUEUE_ADD) else if (!enEchec) pending.add(text)

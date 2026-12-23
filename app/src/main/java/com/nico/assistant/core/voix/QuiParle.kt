@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.Log
 import com.nico.assistant.core.interruption.DetecteurInterruption
 import com.nico.assistant.core.interruption.DetecteurVoix
+import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,9 +33,13 @@ enum class Locuteur {
          * Seuils mesurés sur 36 vrais lecteurs français : à 2 s de parole, 0,45 reconnaît la bonne
          * personne 98 % du temps et en accepte une autre 1,5 % du temps ; sous 0,30, c'est
          * quelqu'un d'autre 99 fois sur 100. Avant 1,5 s, on ne conclut jamais « quelqu'un d'autre ».
+         *
+         * @param strict téléphone verrouillé : il faut une ressemblance plus nette et une vraie phrase
          */
-        fun decider(ressemblance: Float, secondes: Float): Locuteur = when {
+        fun decider(ressemblance: Float, secondes: Float, strict: Boolean = false): Locuteur = when {
             secondes < 0.4f -> INCERTAIN
+            // Verrouillé, une erreur ouvrirait le téléphone à un autre : mieux vaut redemander.
+            strict && (secondes < 0.8f || ressemblance < 0.50f) && ressemblance >= 0.30f -> INCERTAIN
             ressemblance >= (if (secondes < 1.5f) 0.40f else 0.45f) -> TOI
             secondes >= 1.5f && ressemblance < 0.30f -> AUTRE
             else -> INCERTAIN
@@ -89,7 +94,7 @@ object QuiParle {
             val (utile, secondes) = garderVoix(context, audio)
             val e = empreinte(context, utile) ?: return@runCatching Locuteur.INCERTAIN
             val r = ressemblance(e, moi)
-            Locuteur.decider(r, secondes).also { Log.i(TAG, "Voix : $it (ressemblance ${"%.2f".format(r)}, ${"%.1f".format(secondes)} s)") }
+            Locuteur.decider(r, secondes, strict = Verrou.estFerme(context)).also { Log.i(TAG, "Voix : $it (ressemblance ${"%.2f".format(r)}, ${"%.1f".format(secondes)} s)") }
         }.onFailure { Log.w(TAG, "Reconnaissance de la personne impossible", it) }.getOrNull()
     }
 

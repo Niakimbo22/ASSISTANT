@@ -17,7 +17,11 @@ data class ProfilTalos(
     /** Le cerveau local est petit : on lui parle plus simplement. */
     val compact: Boolean = false,
     /** Quelqu'un d'autre que le propriétaire du téléphone parle. */
-    val invite: Boolean = false
+    val invite: Boolean = false,
+    /** Téléphone verrouillé, et voix pas reconnue. */
+    val verrouille: Boolean = false,
+    /** Les proches et les lieux que le téléphone sait retrouver : « ma copine », « la maison ». */
+    val reperes: List<String> = emptyList()
 )
 
 /**
@@ -30,7 +34,12 @@ object Personnalite {
         val nom = p.appellation.ifBlank { null }
         appendLine("Tu es Talos, l'assistant vocal personnel installé sur le téléphone Android de ${nom ?: "l'utilisateur"}.")
         appendLine(caractere(p.ton, nom, p.humour))
-        if (p.invite) {
+        if (p.verrouille) {
+            appendLine(
+                "Le téléphone est verrouillé et tu n'as pas reconnu la voix qui te parle. Réponds aux questions et fais ce que permettent tes outils. " +
+                    "Pour tout le reste (appeler, écrire, ouvrir une appli, dire quelque chose de personnel), réponds seulement : « Déverrouille ton téléphone et redemande-moi. »"
+            )
+        } else if (p.invite) {
             appendLine(
                 "La voix qui te parle n'est pas celle du propriétaire du téléphone. Aide cette personne normalement, " +
                     "mais ne révèle rien de personnel sur lui (messages, contacts, habitudes, ce qui a été dit avant). " +
@@ -62,10 +71,11 @@ object Personnalite {
         if (p.piloter) {
             appendLine("Agir sur le téléphone :")
             appendLine("- Tes outils sont tes propres mains : tout ce qu'ils savent faire, tu sais le faire. Avant de répondre, cherche toujours si l'un d'eux répond à la demande, même mal dite ou mal transcrite, et utilise-le.")
-            appendLine("- Ne dis jamais qu'une chose t'est interdite ou impossible quand un outil la permet. N'invoque ni règles, ni protocoles, ni vie privée : c'est son téléphone, il t'a donné l'accès.")
+            if (!p.verrouille) appendLine("- Ne dis jamais qu'une chose t'est interdite ou impossible quand un outil la permet. N'invoque ni règles, ni protocoles, ni vie privée : c'est son téléphone, il t'a donné l'accès.")
             appendLine("- Si aucun outil ne convient, dis en une phrase que tu ne sais pas encore le faire. Ne propose jamais à la place quelque chose qu'aucun outil ne fait.")
             if (!p.invite) appendLine("- Pour ses messages, lance l'outil : ils sont lus à voix haute directement, sans que tu en voies le contenu.")
             appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission, puis confirme en une phrase courte ce qui a été fait.")
+            if (p.reperes.isNotEmpty() && !p.invite) appendLine("- Le téléphone sait déjà de qui et d'où il parle pour : ${p.reperes.joinToString(", ")}. Donne ces mots tels quels comme contact ou destination.")
             appendLine("- Tu peux enchaîner plusieurs outils pour une même demande (« mets un minuteur et lance de la musique »).")
             appendLine("- Si un paramètre indispensable manque vraiment (à qui envoyer, quel message), pose une seule question courte.")
             appendLine("- Si un outil échoue, dis simplement ce qui n'a pas marché.")

@@ -17,6 +17,8 @@ import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.Backend
 import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.CancelAlarmAction
+import com.nico.assistant.action.impl.NavigateToAction
 import com.nico.assistant.action.impl.NcosAction
 import com.nico.assistant.action.impl.NcosAppelsAction
 import com.nico.assistant.action.impl.NcosMessagesAction
@@ -24,6 +26,10 @@ import com.nico.assistant.action.impl.SendSmsAction
 import com.nico.assistant.action.impl.TapTextAction
 import com.nico.assistant.action.impl.TypeTextAction
 import com.nico.assistant.action.impl.champActifEstRecherche
+import com.nico.assistant.core.apprentissage.Liens
+import com.nico.assistant.core.apprentissage.Lieux
+import com.nico.assistant.core.apprentissage.Reperes
+import com.nico.assistant.core.apprentissage.Sorte
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.noms.MotAppris
@@ -37,7 +43,12 @@ import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.shizuku.ShizukuManager
 import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.ContactTel
+import com.nico.assistant.core.moteur.Noms
+import com.nico.assistant.core.moteur.Phrase
+import com.nico.assistant.core.moteur.PhrasesUtiles
 import com.nico.assistant.core.moteur.Question
+import com.nico.assistant.core.moteur.RepertoireAndroid
+import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.util.ContactResolver
 
 /** Branchement de l'agent sur le vrai téléphone : réglages, catalogue d'actions, executor. */
@@ -52,6 +63,8 @@ class EnvironnementAndroid(
     private val app = context.applicationContext
     private val reglages = ReglagesIa(app)
     private val memoire = MemoireTalos.de(app)
+    private val reperes = Reperes.de(app)
+    private val repertoire = RepertoireAndroid(app)
 
     override val conversationSuivie: Boolean get() = reglages.conversation
 
@@ -70,9 +83,12 @@ class EnvironnementAndroid(
         return CerveauGemini(reglages.cleGemini, nouveau, secours = reglages.modeGemini.ordre)
     }
 
-    override suspend fun systeme(compact: Boolean, invite: Boolean): String = Personnalite.systeme(
+    override suspend fun systeme(compact: Boolean, invite: Boolean, verrouille: Boolean): String = Personnalite.systeme(
         ProfilTalos(
             invite = invite,
+            verrouille = verrouille,
+            // Ni leur nom ni leur adresse ne partent chez Google : le téléphone fait la correspondance.
+            reperes = reperes.tous.value.mapNotNull { it.pourIa }.map { "« $it »" },
             appellation = if (invite) "" else reglages.appellation,
             ton = reglages.ton,
             longueur = reglages.longueur,
@@ -85,7 +101,7 @@ class EnvironnementAndroid(
         )
     )
 
-    override suspend fun outils(invite: Boolean): List<OutilIa> {
+    override suspend fun outils(invite: Boolean, verrouille: Boolean): List<OutilIa> {
         val memoire = reglages.memoire && !invite
         if (!reglages.piloter) {
             return CatalogueOutils.construire(emptyList(), emptyList(), memoire, savoir = true, schemas = reglages.geminiPossible, meteo = true)
@@ -96,15 +112,25 @@ class EnvironnementAndroid(
             .filter { it !is NcosAction || it.app in installees }
             // Ses messages ne se lisent pas à la voix d'un autre.
             .filter { !invite || it.type != ActionType.NCOS_MESSAGES }
-        val raccourcis = runCatching { raccourcis(invite).map { it.name } }.getOrDefault(emptyList())
+            .filter { !verrouille || Verrou.inoffensif(it.type) }
+        val raccourcis = runCatching { raccourcis(invite, verrouille).map { it.name } }.getOrDefault(emptyList())
         return CatalogueOutils.construire(
             actions, raccourcis, memoire,
             savoir = true, schemas = reglages.geminiPossible, meteo = com.nico.assistant.ncos.AppNcos.BRUME !in installees
         )
     }
 
-    private suspend fun raccourcis(invite: Boolean) =
-        repository.enabledAutomations().filterNot { invite && Arbitrage.litDesMessages(it, repository::getById) }
+    private suspend fun raccourcis(invite: Boolean, verrouille: Boolean) = repository.enabledAutomations()
+        .filterNot { invite && Arbitrage.litDesMessages(it, repository::getById) }
+        .filterNot { verrouille && !Arbitrage.inoffensif(it, repository::getById) }
+
+    /** « ma copine » : la personne que Talos connaît, sinon le nom du carnet. */
+    private fun personne(nom: String): ContactTel? {
+        val lien = Liens.lire(Phrase.normer(nom)) ?: return ContactResolver.find(app, nom).singleOrNull()
+        val connu = reperes.tous.value.firstOrNull { it.sorte == Sorte.PERSONNE && it.dit == lien.cle }
+            ?: return ContactResolver.find(app, lien.nom.ifEmpty { nom }).singleOrNull()
+        return ContactResolver.find(app, connu.vaut).let { c -> c.firstOrNull { it.cle == connu.cle } ?: c.singleOrNull() }
+    }
 
     private fun disponible(backend: Backend): Boolean = when (backend) {
         Backend.INTENT, Backend.INTERNAL -> true
@@ -128,6 +154,9 @@ class EnvironnementAndroid(
             if (engagement != null) return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
             return if (raccourci.confirmBeforeRun) Verification(Question("Je lance « ${raccourci.name} » ?"), appel) else null
         }
+        if (CatalogueOutils.typeDe(appel.nom) == ActionType.CANCEL_ALARM) {
+            return if (arg(CancelAlarmAction.PARAM_QUOI) == CancelAlarmAction.TOUT) Verification(Question(PhrasesUtiles.TOUT_ANNULER), appel) else null
+        }
         if (CatalogueOutils.typeDe(appel.nom) == ActionType.TAP_TEXT) {
             val texte = arg(TapTextAction.PARAM_TEXT)
             return if (CatalogueOutils.engage(texte)) Verification(Question("Je touche « $texte » ?"), appel) else null
@@ -150,7 +179,7 @@ class EnvironnementAndroid(
             val nom = arg(CallNumberAction.PARAM_CONTACT)
             // Un numéro dicté à la place du nom.
             if (nom.any { it.isDigit() } && nom.none { it.isLetter() }) ContactTel("le $nom", nom)
-            else ContactResolver.find(app, nom).singleOrNull() ?: return null
+            else personne(nom) ?: return null
         }
         val qui = contact?.nom ?: "le $numero"
         val message = arg(SendSmsAction.PARAM_MESSAGE)
@@ -169,9 +198,12 @@ class EnvironnementAndroid(
     override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
         val arg = { cle: String -> appel.arguments[cle]?.toString()?.trim().orEmpty() }
         return when (appel.nom) {
-            CatalogueOutils.MEMORISER ->
+            CatalogueOutils.MEMORISER -> {
+                // « Sa copine s'appelle Angelina » : il saura aussi l'appeler.
+                Liens.dansUnSouvenir(arg("fait")) { nom -> Noms.contacts(nom, repertoire.contacts().orEmpty()).singleOrNull() }?.let(reperes::apprendre)
                 if (memoire.retenir(arg("fait"))) ResultatOutil(appel, true, "retenu")
                 else ResultatOutil(appel, true, "déjà connu")
+            }
 
             CatalogueOutils.RETENIR_MOT -> {
                 // Un mot courant seul (« et », « la ») ne doit jamais être remplacé partout.
@@ -227,7 +259,14 @@ class EnvironnementAndroid(
                 val type = CatalogueOutils.typeDe(appel.nom)
                 val action = type?.let { ActionRegistry.find(it) }
                     ?: return ResultatOutil(appel, false, "outil inconnu : ${appel.nom}")
-                val spec = ActionSpec(type = type, params = CatalogueOutils.parametresAction(action, appel.arguments), critical = true)
+                if (type in Arbitrage.ENGAGENT && arg(CallNumberAction.PARAM_NUMBER).isEmpty() && Liens.lire(Phrase.normer(arg(CallNumberAction.PARAM_CONTACT)))?.nom == "") {
+                    return ResultatOutil(appel, false, "Le téléphone ne sait pas encore qui c'est. Demande-lui le nom de cette personne dans ses contacts.")
+                }
+                val params = CatalogueOutils.parametresAction(action, appel.arguments)
+                val lieu = if (type != ActionType.NAVIGATE_TO) null else Lieux.lire(Phrase.normer(params[NavigateToAction.PARAM_DESTINATION].orEmpty()))?.let { l ->
+                    reperes.tous.value.firstOrNull { it.sorte == Sorte.LIEU && it.dit == l.cle }
+                }
+                val spec = ActionSpec(type = type, params = if (lieu == null) params else params + (NavigateToAction.PARAM_DESTINATION to lieu.vaut), critical = true)
                 val automatisation = Automation(name = outil?.libelle ?: action.label, actions = listOf(spec))
                 // Pas de conditions : c'est une demande directe, pas un raccourci programmé.
                 val rapport = executor.run(automatisation, heardText = phrase, matchScore = 0f, checkConditions = false)

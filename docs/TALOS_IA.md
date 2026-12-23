@@ -30,6 +30,8 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
 - **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
 - **Micro** : se rouvre seulement si une conversation était en cours.
+- **Réveils, chrono, dernier appel** (`PhrasesUtiles`) : « annule mon réveil de 7 h » (l'horloge du téléphone n'obéit pas toujours : Talos relit le prochain réveil annoncé par Android avant d'en parler), chronomètre de Talos (`core/chrono`), « rappelle le dernier numéro », « qui m'a appelé » (autorisation « Historique d'appels »).
+- **Se corriger** (`OuiNon`, `Accord.Corrige`) : à « J'appelle Papa ? », répondre « non, plutôt maman », « maman » ou « oui, mais en haut-parleur ». La nouvelle demande repose toujours sa propre question. Si le moteur ne comprend pas la correction, l'IA prend la suite en sachant que rien n'est parti.
 - À l'écran : « Sur le téléphone ». L'IA locale s'affiche « Gemma ».
 
 ## Les cerveaux (`ia/Cerveau.kt`)
@@ -60,6 +62,26 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 - `MemoireTalos` : au plus 60 faits, stockés sur le téléphone, visibles et effaçables dans Réglages › Intelligence. Ils sont injectés dans le prompt.
 - `Personnalite` : Jarvis par défaut (ou Pote, ou Neutre), longueur des réponses, humour, nom à utiliser (« Monsieur » fait passer au vouvoiement). Les réponses sont écrites pour être écoutées : pas de markdown ni d'émojis, et `TalosIa.nettoyer` filtre le reste.
 - Voix : vitesse et hauteur de la synthèse vocale.
+
+## Apprendre en parlant (`core/apprentissage/`)
+
+Demande de Nico : qu'il devine quand il a un indice, qu'il demande sinon, et qu'il retienne.
+
+- **Proches** (`Liens`) : « appelle ma copine ». Indices : un cœur dans le nom du contact (sauf la famille : « Maman ❤️ »), ou un fait déjà raconté. Une piste : « Ta copine, c'est Angelina ? ». Aucune : « C'est qui, ta copine ? ». « Ma copine, c'est Angelina » marche aussi, et « c'est qui ma copine ? », « oublie qui est ma copine ».
+- **Lieux** (`Lieux`) : la maison, le travail, le lycée, « chez ma copine ». L'adresse se demande une fois.
+- **Choses** (`Choses`) : « ma playlist du matin », « ma banque », « mon jeu préféré ».
+- **Tournures** : une phrase pas comprise puis redite (`Reformulation`) : « Quand tu dis « balance la loupiote », je fais ça aussi ? ». Ou deux fois la même phrase et les mêmes actions de l'IA (`Habitudes`) : ensuite, Talos s'en passe. Rien qui parte vers quelqu'un, rien qui dépende du moment (« encore », « demain »). « Non, pas ça » juste après fait oublier.
+- **Où** : `Reperes`, dans le fichier de la mémoire, visible et effaçable dans Réglages › Intelligence. L'IA reçoit seulement la liste des mots connus (« ma copine », « la maison ») ; le nom et l'adresse n'y sont pas, le téléphone fait la correspondance (`EnvironnementAndroid`). Ce que tu réponds à ces questions ne lui est pas raconté non plus.
+- La voix de quelqu'un d'autre n'apprend rien à Talos, et n'apprend rien de lui.
+
+## Téléphone verrouillé (`core/verrou/`)
+
+Choix de Nico : l'inoffensif pour tout le monde, tout le reste s'il reconnaît sa voix.
+
+- **Inoffensif** (`Verrou.inoffensive`) : lampe, volume, luminosité, musique, minuteur, réveil à mettre, chrono, météo, heure. Une nouvelle action est refusée tant qu'elle n'est pas dans la liste. Le Wi-Fi et le mode avion n'y sont pas : ils rendraient un téléphone volé introuvable.
+- **Le reste** : sa voix, avec un seuil plus strict que d'habitude (`Locuteur.decider`), ou son code, demandé tout de suite par-dessus la carte. Un appel ou un message demande en plus son « oui ».
+- Vaut pour le bouton power, le mot d'activation et les écouteurs, et pour les raccourcis, jugés sur toutes leurs actions. L'IA n'a alors que les outils inoffensifs, et rien de personnel.
+- La voix n'est pas un vrai verrou : un enregistrement ou une voix proche peut passer. Réglage pour s'en tenir au code : Réglages › « Talos », Téléphone verrouillé.
 
 ## Rapidité
 

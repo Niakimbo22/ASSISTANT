@@ -2,6 +2,7 @@ package com.nico.assistant.ia
 
 import android.util.Log
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.moteur.Accord
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.voix.Locuteur
@@ -28,15 +29,20 @@ data class ResultatIa(
     /** Talos a répondu lui-même : le cerveau a compris la demande, sans voir le résultat. */
     val surTelephone: Boolean = false,
     /** La réponse avec ses mots importants et ses puces, pour l'écran. Vide : pareille que [texte]. */
-    val riche: String = ""
+    val riche: String = "",
+    /** Les outils lancés, dans l'ordre, pour apprendre ses habitudes. */
+    val lances: List<Lance> = emptyList()
 )
 
-/** Demande un « oui » avant une action sensible. Faux = refusé ou sans réponse. */
+/** Un outil que l'IA a lancé, et ce que ça a donné. */
+data class Lance(val appel: AppelOutil, val libelle: String, val ok: Boolean)
+
+/** Demande un « oui » avant une action sensible. Sans réponse, c'est non. */
 fun interface Confirmateur {
-    suspend fun confirmer(question: Question): Boolean
+    suspend fun confirmer(question: Question): Accord
 
     companion object {
-        val REFUSE = Confirmateur { false }
+        val REFUSE = Confirmateur { Accord.Non }
     }
 }
 
@@ -48,10 +54,13 @@ interface EnvironnementIa {
     /** Cerveaux utilisables, par ordre de préférence. Vide : IA désactivée ou pas configurée. */
     fun cerveaux(): List<Cerveau>
 
-    /** @param invite quelqu'un d'autre que l'utilisateur parle : rien de personnel */
-    suspend fun systeme(compact: Boolean, invite: Boolean = false): String
+    /**
+     * @param invite quelqu'un d'autre que l'utilisateur parle : rien de personnel
+     * @param verrouille téléphone verrouillé et voix pas reconnue : rien que l'inoffensif
+     */
+    suspend fun systeme(compact: Boolean, invite: Boolean = false, verrouille: Boolean = false): String
 
-    suspend fun outils(invite: Boolean = false): List<OutilIa>
+    suspend fun outils(invite: Boolean = false, verrouille: Boolean = false): List<OutilIa>
 
     /**
      * Pour un appel, un message ou un raccourci qui en contient : la question à poser, avec le vrai
@@ -106,6 +115,9 @@ class TalosIa(
     var avecInvite = false
         private set
 
+    /** Elle se tient téléphone verrouillé, par une voix pas reconnue. */
+    private var verrouillee = false
+
     val estPrete: Boolean get() = env.cerveaux().isNotEmpty()
 
     /** Une conversation récente est encore ouverte : la suite va directement à l'IA. */
@@ -157,6 +169,7 @@ class TalosIa(
     /**
      * @param parole reçoit les phrases de la réponse au fil de l'eau
      * @param variantes ce que le moteur vocal a aussi cru entendre, pour retrouver un mot écorché
+     * @param verrouille téléphone verrouillé et voix pas reconnue
      */
     suspend fun traiter(
         phrase: String,
@@ -164,7 +177,8 @@ class TalosIa(
         confirmateur: Confirmateur = Confirmateur.REFUSE,
         parole: Parole = Parole.MUETTE,
         qui: Locuteur? = null,
-        variantes: List<String> = emptyList()
+        variantes: List<String> = emptyList(),
+        verrouille: Boolean = false
     ): ResultatIa {
         val candidats = env.cerveaux()
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
@@ -174,14 +188,16 @@ class TalosIa(
         }
         // Un doute ne change rien à la conversation en cours. Quelqu'un d'autre prend la suite :
         // il repart de zéro, sans entendre ce que Talos sait de l'utilisateur.
-        val invite = when (qui) {
+        val invite = verrouille || when (qui) {
             Locuteur.AUTRE -> true
-            Locuteur.INCERTAIN -> avecInvite
+            // La session verrouillée était celle d'une voix pas reconnue, pas d'un invité.
+            Locuteur.INCERTAIN -> avecInvite && !verrouillee
             Locuteur.TOI, null -> false
         }
-        if (invite != avecInvite) {
+        if (invite != avecInvite || verrouille != verrouillee) {
             oublierFil()
             avecInvite = invite
+            verrouillee = verrouille
         }
 
         // La conversation garde son cerveau, sauf s'il n'était qu'un remplaçant : l'IA du
@@ -248,8 +264,8 @@ class TalosIa(
         suivi(EtapeIa.Reflechit(cerveau.nom))
         val s = session?.takeIf { cerveauSession === cerveau } ?: run {
             fermerSession()
-            outilsSession = env.outils(avecInvite)
-            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI, invite = avecInvite) + rappel(), outilsSession).also {
+            outilsSession = env.outils(avecInvite, verrouillee)
+            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI, invite = avecInvite, verrouille = verrouillee) + rappel(), outilsSession).also {
                 session = it
                 cerveauSession = cerveau
             }
@@ -257,6 +273,7 @@ class TalosIa(
         dernierUsage = horloge()
 
         val lignes = mutableListOf<LigneAction>()
+        val lances = mutableListOf<Lance>()
         val dit = StringBuilder()
         val phrases = DecoupeurPhrases(surBrut = parole::affiche) {
             dit.append(it).append(' ')
@@ -278,7 +295,7 @@ class TalosIa(
         var perdue = false
         while (reponse.appels.isNotEmpty() && tours < MAX_TOURS) {
             tours++
-            val resultats = reponse.appels.map { appel -> lancer(appel, phrase, suivi, confirmateur, lignes) }
+            val resultats = reponse.appels.map { appel -> lancer(appel, phrase, suivi, confirmateur, lignes, lances) }
             resultats.filter { it.aDire != null }.forEach {
                 direct += it.aDire.orEmpty()
                 pourLeFil += it.message
@@ -331,7 +348,8 @@ class TalosIa(
                 lignes.none { it.ok && it.type in QUITTENT_L_ECRAN },
             dejaDit = dit.isNotBlank() || direct.isNotEmpty(),
             surTelephone = direct.isNotEmpty(),
-            riche = if (direct.isEmpty()) reponse.texte.trim() else ""
+            riche = if (direct.isEmpty()) reponse.texte.trim() else "",
+            lances = lances
         )
     }
 
@@ -357,7 +375,8 @@ class TalosIa(
         phrase: String,
         suivi: (EtapeIa) -> Unit,
         confirmateur: Confirmateur,
-        lignes: MutableList<LigneAction>
+        lignes: MutableList<LigneAction>,
+        lances: MutableList<Lance>
     ): ResultatOutil {
         var appel = demande
         val outil = outilsSession.firstOrNull { it.nom == appel.nom }
@@ -376,9 +395,15 @@ class TalosIa(
         } else null
         if (question != null) {
             if (verification != null) appel = verification.appel
-            if (!confirmateur.confirmer(question)) {
+            val accord = confirmateur.confirmer(question)
+            if (accord != Accord.Oui) {
                 lignes += LigneAction(libelle, outil?.type, false, "Annulé")
-                return ResultatOutil(appel, false, "L'utilisateur a refusé, ne réessaie pas.")
+                lances += Lance(appel, libelle, false)
+                return ResultatOutil(
+                    appel, false,
+                    if (accord is Accord.Corrige) "Rien n'est parti : à la question « ${question.texte} », il a répondu « non, ${accord.quoi.first()} ». Recommence avec cette correction."
+                    else "L'utilisateur a refusé, ne réessaie pas."
+                )
             }
         }
 
@@ -390,6 +415,7 @@ class TalosIa(
             Log.w(TAG, "$libelle : erreur imprévue", e)
             ResultatOutil(appel, false, "Ça n'a pas marché.")
         }
+        lances += Lance(appel, libelle, resultat.ok)
         // Retenir un fait n'a pas sa place parmi les actions affichées ; une recherche se voit à ses cartes.
         if (appel.nom != CatalogueOutils.MEMORISER && appel.nom !in CatalogueOutils.SAVOIR) {
             lignes += LigneAction(libelle, outil?.type, resultat.ok, resultat.message)

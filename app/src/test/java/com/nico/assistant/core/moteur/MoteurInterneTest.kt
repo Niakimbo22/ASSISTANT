@@ -24,6 +24,15 @@ class MoteurInterneTest {
             "Porte-monnaie", "Netflix", "Minecraft", "Calculatrice", "Google Maps", "Horloge", "Clash Royale", "TikTok"
         ).map { AppEntry(it, "app." + it.lowercase().replace(" ", ".")) }
         override fun musique() = musique
+
+        var historique = true
+        var recents: List<Pair<String, AppelPasse>> = emptyList()
+        override fun historiqueLisible() = historique
+
+        /** Les appels, du plus récent au plus ancien, avec leur sens : « recu », « manque » ou « emis ». */
+        override fun dernierAppel(recu: Boolean, manque: Boolean) = recents.firstOrNull { (sens, _) ->
+            if (manque) sens == "manque" else !recu || sens != "emis"
+        }?.second
     }
 
     private val telephone = FauxTelephone()
@@ -220,7 +229,7 @@ class MoteurInterneTest {
         )
         // Demandé le matin, « demain à 15 h » sonnerait aujourd'hui.
         assertTrue(resume(moteur.comprendre("réveille-moi demain à 15 heures", emptyList(), a(10))).startsWith("Je ne sais régler"))
-        laisser("réveille-moi lundi à 7 heures", "à quelle heure est mon réveil", "arrête le réveil", "annule le minuteur", "combien de temps reste au minuteur")
+        laisser("réveille-moi lundi à 7 heures", "à quelle heure est mon réveil", "annule le minuteur", "combien de temps reste au minuteur")
     }
 
     @Test
@@ -352,7 +361,8 @@ class MoteurInterneTest {
             "fais une capture d'écran" to "TAKE_SCREENSHOT",
             "screenshot" to "TAKE_SCREENSHOT"
         )
-        laisser("emmène-moi à la maison", "emmène-moi en voyage", "note mon devoir sur vingt", "note ça", "note de musique", "comment aller à Crolles", "quelle note j'ai eue")
+        assertEquals("C'est à quelle adresse, chez toi ?", resume(comprendre("emmène-moi à la maison")))
+        laisser("emmène-moi en voyage", "note mon devoir sur vingt", "note ça", "note de musique", "comment aller à Crolles", "quelle note j'ai eue")
     }
 
     @Test
@@ -510,6 +520,132 @@ class MoteurInterneTest {
             ContactTel("Lucas Martin", "0644444444"), ContactTel("Lucas Petit", "0655555555"), ContactTel("Docteur Bernard", "0476000000"),
             ContactTel("Marie", "0666666666")
         )
+    }
+
+    // --- Réveils à annuler, chrono, dernier appel ---------------------------------
+
+    @Test
+    fun `annuler des reveils`() = verifier(
+        "annule tous mes réveils" to "CANCEL_ALARM tout",
+        "supprime toutes les alarmes" to "CANCEL_ALARM tout",
+        "désactive mes alarmes" to "CANCEL_ALARM tout",
+        "tu peux annuler mes réveils s'il te plaît" to "CANCEL_ALARM tout",
+        "supprime le réveil de 7 h" to "CANCEL_ALARM heure 07:00",
+        "annule mon réveil de sept heures et demie" to "CANCEL_ALARM heure 07:30",
+        "désactive l'alarme de 6h45" to "CANCEL_ALARM heure 06:45",
+        "annule le réveil de 7 heures du soir" to "CANCEL_ALARM heure 19:00",
+        "arrête l'alarme" to "CANCEL_ALARM sonne",
+        "arrête le réveil" to "CANCEL_ALARM sonne",
+        "stop l'alarme" to "CANCEL_ALARM sonne",
+        "éteins le réveil qui sonne" to "CANCEL_ALARM sonne",
+        "annule tous mes réveils et coupe le son" to "CANCEL_ALARM tout | SET_VOLUME music mute"
+    )
+
+    @Test
+    fun `une annulation douteuse n est pas prise`() = laisser(
+        "annule mon rendez-vous", "annule le réveil quand je rentre", "annule mon réveil", "supprime le réveil de demain",
+        "annule le réveil de 7 heures quand je rentre", "n'annule pas mes réveils", "annule tous mes rendez-vous",
+        "désactive mon alarme de la maison", "arrête les frais", "supprime tout"
+    )
+
+    @Test
+    fun `avec Clock raccordee, elle garde la main`() {
+        raccorder()
+        verifier(
+            "arrête l'alarme" to "NCOS_HORLOGE arreter_sonnerie",
+            "supprime le réveil de 7 heures" to "NCOS_HORLOGE annuler_alarme 07:00",
+            "annule tous mes réveils" to "CANCEL_ALARM tout",
+            "lance un chrono" to "STOPWATCH lancer"
+        )
+    }
+
+    @Test
+    fun `le chronometre`() = verifier(
+        "lance un chronomètre" to "STOPWATCH lancer",
+        "démarre le chrono" to "STOPWATCH lancer",
+        "tu peux lancer un chrono s'il te plaît" to "STOPWATCH lancer",
+        "arrête le chrono" to "STOPWATCH arreter",
+        "stop chrono" to "STOPWATCH arreter",
+        "mets le chrono en pause" to "STOPWATCH pause",
+        "pause le chronomètre" to "STOPWATCH pause",
+        "reprends le chrono" to "STOPWATCH reprendre",
+        "relance le chrono" to "STOPWATCH reprendre",
+        "le chrono en est où ?" to "STOPWATCH lire",
+        "où en est le chrono" to "STOPWATCH lire",
+        "combien de temps au chrono" to "STOPWATCH lire",
+        "remets le chrono à zéro" to "STOPWATCH zero",
+        // Avec une durée, c'est un minuteur.
+        "lance un chrono de 5 minutes" to "SET_TIMER 300",
+        "chrono 10 minutes" to "SET_TIMER 600"
+    )
+
+    @Test
+    fun `parler d un chrono n en lance pas un`() = laisser(
+        "chrono", "le chrono", "arrête le chrono quand j'arrive", "lance un chrono quand je pars", "c'est quoi un chronomètre",
+        "achète un chronomètre", "n'arrête pas le chrono"
+    )
+
+    private fun appelPasse(sens: String, nom: String?, numero: String, ilYaMinutes: Int) =
+        sens to AppelPasse(nom, numero, a().maintenant - ilYaMinutes * 60_000L, sens == "manque")
+
+    private fun historique() {
+        telephone.recents = listOf(
+            appelPasse("emis", "Pizzeria", "0476111111", 5),
+            appelPasse("recu", "Jean Morel", "0612345678", 20),
+            appelPasse("manque", null, "+33655555555", 180)
+        )
+    }
+
+    @Test
+    fun `rappeler se confirme toujours`() {
+        historique()
+        fun commande(phrase: String) = comprendre(phrase)!!.commandes.single()
+        val dernier = commande("rappelle le dernier numéro")
+        assertEquals("CALL_NUMBER 0476111111", resume(comprendre("rappelle le dernier numéro")))
+        assertEquals(Question("Je rappelle Pizzeria ?", "04 76 11 11 11"), dernier.confirmation)
+        assertTrue(dernier.direAvant)
+
+        for (phrase in listOf("rappelle la dernière personne qui m'a appelé", "tu peux rappeler le dernier qui m'a appelé", "rappelle le dernier appel reçu")) {
+            assertEquals(phrase, Question("Je rappelle Jean Morel ?", "06 12 34 56 78"), commande(phrase).confirmation)
+        }
+        // Pas de nom retenu par le téléphone : celui du carnet.
+        val manque = commande("rappelle le dernier appel manqué")
+        assertEquals("Je rappelle Lucas Petit ?", manque.confirmation!!.texte)
+        assertEquals("+33655555555", manque.actions.single().params["number"])
+
+        telephone.recents = listOf(appelPasse("recu", null, "0699887766", 1))
+        assertEquals(Question("Je rappelle le 06 99 88 77 66 ?", "06 99 88 77 66"), commande("rappelle le dernier numéro").confirmation)
+    }
+
+    @Test
+    fun `qui m a appele`() {
+        historique()
+        assertEquals("Jean Morel, il y a 20 minutes.", resume(comprendre("qui m'a appelé ?")))
+        telephone.recents = listOf(appelPasse("manque", null, "0699887766", 125))
+        assertEquals("Le 06 99 88 77 66, il y a 2 heures.", resume(comprendre("c'est qui qui m'a appelé")))
+        telephone.recents = emptyList()
+        assertEquals("Personne récemment.", resume(comprendre("qui m'a appelé")))
+    }
+
+    @Test
+    fun `sans acces a l historique, il le dit`() {
+        telephone.historique = false
+        for (phrase in listOf("rappelle le dernier numéro", "qui m'a appelé", "rappelle le dernier appel manqué")) {
+            val c = comprendre(phrase)!!.commandes.single()
+            assertTrue(c.actions.isEmpty())
+            assertTrue(c.reponse, c.reponse.startsWith("Il me faut l'accès à ton historique d'appels."))
+        }
+    }
+
+    @Test
+    fun `rappeler autre chose n est pas rappeler un appel`() {
+        historique()
+        laisser(
+            "rappelle-moi le dernier numéro de rue", "rappelle-moi le dernier numéro", "tu peux me rappeler le dernier numéro",
+            "rappelle le dernier numéro de rue", "rappelle le dernier numéro quand j'arrive", "ne rappelle pas le dernier numéro",
+            "quel est le dernier numéro", "est-ce que papa a appelé"
+        )
+        assertEquals("CALL_NUMBER 0622222222", resume(comprendre("rappelle maman")))
     }
 
     // --- Applis NC.OS --------------------------------------------------------------

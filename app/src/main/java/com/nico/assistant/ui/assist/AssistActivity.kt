@@ -1,6 +1,7 @@
 package com.nico.assistant.ui.assist
 
 import android.content.Context
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -34,6 +35,11 @@ import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.NicoAssistantTheme
 import com.nico.assistant.ui.theme.barresSelon
 import com.nico.assistant.ui.voice.ListeningIsland
+import java.lang.ref.WeakReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Talos en assistant par défaut du téléphone : un appui long sur le bouton power (ou le
@@ -46,11 +52,15 @@ class AssistActivity : ComponentActivity() {
 
     private var ouverture = 0L
 
+    /** Le code du téléphone est demandé par-dessus la carte : la carte attend dessous. */
+    private var deverrouillage = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val appearance = runCatching { Appearance.valueOf(Prefs(this).appearance) }.getOrDefault(Appearance.AUTO)
         barresSelon(appearance)
         super.onCreate(savedInstanceState)
         ouverture = SystemClock.elapsedRealtime()
+        courante = WeakReference(this)
         AssistantSession.init(this)
         afficherSurVerrouillage(intent)
         if (savedInstanceState == null) ecouterSiBesoin(intent)
@@ -128,18 +138,37 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
-    /** Pas le bouton power : n'importe qui tenant le téléphone verrouillé pourrait appeler ou écrire. */
+    /** Le bouton power aussi : verrouillé, `Verrou` ne laisse passer que l'inoffensif ou sa voix. */
     internal fun surVerrouillage(intent: Intent?): Boolean =
-        duCasque(intent) || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true
+        duCasque(intent) || intent?.action == Intent.ACTION_ASSIST || intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) == true
+
+    private suspend fun demanderLeCode(): Boolean {
+        val reponse = CompletableDeferred<Boolean>()
+        deverrouillage = true
+        return try {
+            getSystemService(KeyguardManager::class.java).requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() { reponse.complete(true) }
+                override fun onDismissCancelled() { reponse.complete(false) }
+                override fun onDismissError() { reponse.complete(false) }
+            })
+            withTimeoutOrNull(CODE_MS) { reponse.await() } == true
+        } finally {
+            deverrouillage = false
+            fermerSiCachee(ALLUMAGE_MS)
+        }
+    }
 
     override fun onStop() {
         super.onStop()
         visible = false
         if (isChangingConfigurations) return
         // En s'allumant sur l'écran verrouillé, Android arrête parfois la vue un court instant.
-        val attente = (ouverture + ALLUMAGE_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+        fermerSiCachee((ouverture + ALLUMAGE_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+
+    private fun fermerSiCachee(attente: Long) {
         window.decorView.postDelayed({
-            if (!visible && !isFinishing) {
+            if (!visible && !isFinishing && !deverrouillage) {
                 AssistantSession.quitter()
                 finish()
             }
@@ -166,6 +195,16 @@ class AssistActivity : ComponentActivity() {
         private const val EXTRA_DEJA_EN_ECOUTE = "deja_en_ecoute"
         private const val TAG = "NICO_WAKE"
         private const val ALLUMAGE_MS = 1_500L
+
+        /** Le temps de taper son code. */
+        private const val CODE_MS = 30_000L
+
+        private var courante: WeakReference<AssistActivity>? = null
+
+        /** Demande le code par-dessus la carte. @return vrai une fois le téléphone déverrouillé */
+        suspend fun deverrouiller(): Boolean = withContext(Dispatchers.Main) {
+            courante?.get()?.takeIf { visible && !it.isFinishing }?.demanderLeCode() ?: false
+        }
 
         /** La carte est à l'écran. */
         @Volatile

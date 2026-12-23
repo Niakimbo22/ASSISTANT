@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.stt.Reactivite
@@ -760,6 +761,30 @@ fun SectionMots() {
                     title = m.ecrit,
                     subtitle = m.entendus.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Quand j'entends : "),
                     trailing = { IosBarButton(icon = Symbols.Delete, onClick = { mesMots.oublier(m) }, color = Ios.colors.red, contentDescription = "Oublier") }
+                )
+            }
+        }
+    }
+}
+
+/** Ses proches, ses lieux et ses tournures, appris en parlant. */
+@Composable
+fun SectionReperes() {
+    val context = LocalContext.current
+    val reperes = remember { Reperes.de(context) }
+    val tous by reperes.tous.collectAsState()
+    IosSection(
+        header = "Ce que tu lui as appris",
+        footer = if (tous.isEmpty()) "Rien pour l'instant. Dis « Appelle ma copine » ou « Emmène-moi à la maison » : il te demande une fois, puis il sait."
+        else "Il s'est trompé ? Touche la corbeille, ou redis-lui : « Ma copine, c'est… »."
+    ) {
+        if (tous.isEmpty()) row { IosRow(title = "Il apprend en te parlant", subtitle = "Tes proches, tes adresses, tes façons de dire", icon = { IosIconTile(Symbols.AutoAwesomeFilled, Ios.colors.indigo) }) }
+        tous.asReversed().forEach { r ->
+            row {
+                IosRow(
+                    title = r.titre,
+                    subtitle = r.vaut,
+                    trailing = { IosBarButton(icon = Symbols.Delete, onClick = { reperes.oublier(r) }, color = Ios.colors.red, contentDescription = "Oublier") }
                 )
             }
         }

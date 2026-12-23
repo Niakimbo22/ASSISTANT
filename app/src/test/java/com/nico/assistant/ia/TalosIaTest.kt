@@ -1,6 +1,7 @@
 package com.nico.assistant.ia
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.moteur.Accord
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.voix.Locuteur
 import kotlinx.coroutines.test.runTest
@@ -61,8 +62,8 @@ class TalosIaTest {
         var reparations = 0
 
         override fun cerveaux() = cerveaux
-        override suspend fun systeme(compact: Boolean, invite: Boolean) = (if (compact) "compact" else "complet") + if (invite) " invité" else ""
-        override suspend fun outils(invite: Boolean) = outils
+        override suspend fun systeme(compact: Boolean, invite: Boolean, verrouille: Boolean) = (if (compact) "compact" else "complet") + if (invite) " invité" else ""
+        override suspend fun outils(invite: Boolean, verrouille: Boolean) = outils
         override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
             executes += appel
             return resultat(appel)
@@ -152,7 +153,7 @@ class TalosIaTest {
         val cerveau = FauxCerveau("Gemini", listOf(appels(SHELL), txt("D'accord, j'annule.")))
         val env = FauxEnv(listOf(cerveau))
         var question = ""
-        val r = TalosIa(env).traiter("lance ls", confirmateur = { question = it.texte; false })
+        val r = TalosIa(env).traiter("lance ls", confirmateur = { question = it.texte; Accord.Non })
 
         assertTrue(env.executes.isEmpty())
         assertTrue(question.contains("Commande"))
@@ -172,7 +173,7 @@ class TalosIaTest {
     @Test
     fun `un outil a confirmer accepte est execute`() = runTest {
         val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(SHELL), txt("Fait.")))))
-        val r = TalosIa(env).traiter("lance ls", confirmateur = { true })
+        val r = TalosIa(env).traiter("lance ls", confirmateur = { Accord.Oui })
         assertEquals(listOf(SHELL), env.executes)
         assertTrue(r.actions.single().ok)
     }
@@ -413,12 +414,12 @@ class TalosIaTest {
         for (qui in listOf(Locuteur.TOI, null, Locuteur.INCERTAIN, Locuteur.AUTRE)) {
             val demandes = mutableListOf<String>()
             val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(sms), txt("Fait.")))))
-            TalosIa(env).traiter("envoie", confirmateur = { demandes += it.texte; true }, qui = qui)
+            TalosIa(env).traiter("envoie", confirmateur = { demandes += it.texte; Accord.Oui }, qui = qui)
             assertEquals("$qui", listOf("J'envoie à Papa : « J'arrive » ?"), demandes)
             assertEquals("on", env.executes.single().arguments["direct"])
         }
         val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(appels(sms), txt("Annulé.")))))
-        TalosIa(env).traiter("envoie", confirmateur = { false })
+        TalosIa(env).traiter("envoie", confirmateur = { Accord.Non })
         assertTrue(env.executes.isEmpty())
     }
 

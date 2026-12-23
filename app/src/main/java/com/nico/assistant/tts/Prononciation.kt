@@ -8,6 +8,12 @@ import com.nico.assistant.core.matching.TextNormalizer
  */
 object Prononciation {
 
+    /** « Angelina ❤️ » se lit « Angelina », pas « Angelina cœur rouge ». */
+    fun sansEmojis(texte: String): String =
+        EMOJIS.replace(texte, "").replace(Regex(" {2,}"), " ").trim()
+
+    private val EMOJIS = Regex("[\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{1F000}-\\x{1FAFF}\\x{FE0E}\\x{FE0F}\\x{200D}\\x{20E3}]")
+
     /** @param nom le mot affiché ; [commeOnDit] vide : rien à changer */
     fun appliquer(texte: String, nom: String, commeOnDit: String): String {
         if (nom.isBlank() || commeOnDit.isBlank() || nom == commeOnDit) return texte

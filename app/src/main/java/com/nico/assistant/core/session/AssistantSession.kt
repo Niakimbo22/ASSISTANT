@@ -17,6 +17,8 @@ import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.MainActivity
+import com.nico.assistant.core.moteur.Accord
+import com.nico.assistant.core.moteur.OuiNon
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.ui.assist.AssistActivity
@@ -65,7 +67,7 @@ object AssistantSession {
     private lateinit var appContext: Context
 
     private val pipeline: AssistantPipeline by lazy {
-        AssistantPipeline.create(appContext, speaker, voiceYesNo = ::listenYesNo)
+        AssistantPipeline.create(appContext, speaker, voiceYesNo = { autre -> ecouterAccord(autre) })
     }
 
     /** Respecte le réglage « Réponses à voix haute ». */
@@ -308,7 +310,12 @@ object AssistantSession {
         if (isBusy) return null
         val ticket = MicArbiter.borrow()
         return try {
-            listenYesNo(essais = 1)
+            when (ecouterAccord({ false }, essais = 1)) {
+                Accord.Oui -> true
+                null -> null
+                // « Non, plutôt demain » : pas maintenant.
+                else -> false
+            }
         } finally {
             // Une conversation a pu commencer entre-temps : c'est alors elle qui rendra le micro.
             MicArbiter.giveBack(ticket)
@@ -316,17 +323,20 @@ object AssistantSession {
     }
 
     /**
-     * Écoute « oui » ou « non » après une question ; `null` si rien de clair. Un mot pas compris ou
-     * un temps de réflexion ne vaut pas un refus : on réécoute, les boutons restent là.
+     * Écoute « oui », « non » ou « non, plutôt Luca » après une question ; `null` si rien de clair.
+     * Un mot pas compris ou un temps de réflexion ne vaut pas un refus : on réécoute, les boutons
+     * restent là.
      */
-    private suspend fun listenYesNo(essais: Int = 3): Boolean? {
+    private suspend fun ecouterAccord(autre: (String) -> Boolean, essais: Int = 3): Accord? {
         repeat(essais) { n ->
             TtsManager.shared(appContext).awaitSilence()
             val answer = SpeechManager(appContext).listen()
                 .first { it is SpeechEvent.Final || it is SpeechEvent.Failed }
             when (answer) {
                 is SpeechEvent.Final -> {
-                    AssistantPipeline.readYesNo(listOf(answer.best) + answer.alternatives)?.let { return it }
+                    val entendus = (listOf(answer.best) + answer.alternatives).map { AssistantPipeline.stripWakeWord(it, listOf("talos")) }
+                    OuiNon.accord(entendus)?.let { return it }
+                    if (autre(entendus.first())) return Accord.Corrige(entendus)
                     if (n < essais - 1) speaker.speak("Oui ou non ?")
                 }
                 is SpeechEvent.Failed -> if (!answer.rienEntendu && !answer.pasCompris) return null
