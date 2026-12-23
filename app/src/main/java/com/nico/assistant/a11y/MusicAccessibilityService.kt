@@ -1,6 +1,7 @@
 package com.nico.assistant.a11y
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -99,10 +100,7 @@ class MusicAccessibilityService : AccessibilityService() {
 
     /** Écrit [text] dans le champ ayant le focus de saisie, sinon dans le premier champ éditable. */
     private fun doTypeText(text: String, submit: Boolean): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
-            ?: findEditable(root)
-            ?: return false
+        val field = champDeSaisie() ?: return false
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -326,6 +324,7 @@ class MusicAccessibilityService : AccessibilityService() {
             val isSearchUi = SEARCH_KEYWORDS.any { norm.contains(it) } ||
                 node.isEditable
             if (isSearchUi) return@traverse
+            if (estNavigation(node.text?.toString(), node.contentDescription?.toString())) return@traverse
             if (node.isClickable || climbToClickable(node) != null) {
                 candidates.add(node)
             }
@@ -335,6 +334,12 @@ class MusicAccessibilityService : AccessibilityService() {
             Log.d(TAG, "Candidat résultat #$i: ${describe(n)}")
         }
         return candidates.firstOrNull()
+    }
+
+    /** Le champ où [doTypeText] écrirait. */
+    private fun champDeSaisie(): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable } ?: findEditable(root)
     }
 
     /** Remonte jusqu'au premier ancêtre cliquable (ou le nœud lui-même). */
@@ -416,8 +421,47 @@ class MusicAccessibilityService : AccessibilityService() {
         fun typeText(text: String, submit: Boolean): Boolean =
             runCatching { instance?.doTypeText(text, submit) }.getOrNull() ?: false
 
+        /** Le champ de saisie actif, `null` s'il n'y en a pas ou sans service. */
+        fun champActif(): AccessibilityNodeInfo? = runCatching { instance?.champDeSaisie() }.getOrNull()
+
+        private val NAVIGATION = setOf("retour", "back", "naviguer", "menu", "rechercher", "effacer", "micro", "fermer")
+        private val DEBUTS_NAVIGATION = listOf("naviguer vers", "navigate up", "revenir en", "effacer la", "effacer le")
+
+        /**
+         * Un bouton de l'appli, pas un résultat. Un mot isolé ne compte que sur une icône sans
+         * texte : « Back to Black » reste un titre.
+         */
+        internal fun estNavigation(texte: String?, description: String?): Boolean {
+            val dit = NicoText.normalize(texte?.takeIf { it.isNotBlank() } ?: description.orEmpty())
+            if (dit in NAVIGATION || DEBUTS_NAVIGATION.any { dit.startsWith(it) }) return true
+            val mots = dit.split(' ')
+            return texte.isNullOrBlank() && mots.size <= 4 && mots.any { it in NAVIGATION }
+        }
+
         /** Le contenu de la fenêtre active, pour les autres pilotes de l'écran. */
         fun racine(): AccessibilityNodeInfo? = runCatching { instance?.rootInActiveWindow }.getOrNull()
+
+        /**
+         * La fenêtre d'une appli, même si une autre est passée devant : l'aperçu d'une capture
+         * d'écran, une bulle ou la carte de Talos prennent la place de fenêtre active.
+         */
+        fun racine(voulue: (String) -> Boolean): AccessibilityNodeInfo? =
+            racine()?.takeIf { voulue(it.packageName?.toString().orEmpty()) }
+                ?: runCatching { instance?.windows?.firstNotNullOfOrNull { f -> f.root?.takeIf { voulue(it.packageName?.toString().orEmpty()) } } }.getOrNull()
+
+        /**
+         * Certains Android ne signalent pas l'interrupteur d'une ligne de réglages : il est classé
+         * « sans importance », c'est toute la ligne qui se touche. À n'activer que le temps de chercher.
+         */
+        fun toutVoir(oui: Boolean) {
+            val service = instance ?: return
+            runCatching {
+                service.serviceInfo = service.serviceInfo?.apply {
+                    flags = if (oui) flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                    else flags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS.inv()
+                }
+            }
+        }
 
         /** Le service est-il actuellement actif (connecté) ? */
         fun isRunning(): Boolean = instance != null

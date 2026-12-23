@@ -387,7 +387,8 @@ class TalosIa(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            ResultatOutil(appel, false, e.message ?: "Erreur inconnue")
+            Log.w(TAG, "$libelle : erreur imprévue", e)
+            ResultatOutil(appel, false, "Ça n'a pas marché.")
         }
         // Retenir un fait n'a pas sa place parmi les actions affichées ; une recherche se voit à ses cartes.
         if (appel.nom != CatalogueOutils.MEMORISER && appel.nom !in CatalogueOutils.SAVOIR) {

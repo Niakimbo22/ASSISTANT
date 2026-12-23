@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import com.nico.assistant.data.db.ConditionType
 import com.nico.assistant.ui.actionpicker.ChoiceList
 import com.nico.assistant.ui.actionpicker.ParamField
 import com.nico.assistant.ui.actionpicker.ParamSummary
+import com.nico.assistant.ui.propositions.Jours
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosAccessory
 import com.nico.assistant.ui.theme.IosIconTile
@@ -40,7 +42,8 @@ fun IosRowsScope.conditionRows(
 ) {
     conditions.forEachIndexed { index, condition ->
         row {
-            val details = ParamSummary.of(ConditionSpecs.paramsOf(condition.type), condition.params)
+            val details = if (condition.type == ConditionType.DAY_OF_WEEK) ConditionSpecs.resumeJours(condition.params["days"])
+            else ParamSummary.of(ConditionSpecs.paramsOf(condition.type), condition.params)
             IosRow(
                 title = (if (condition.negated) "Sauf si " else "Si ") + ConditionSpecs.label(condition.type).replaceFirstChar { it.lowercase() },
                 subtitle = details.ifBlank { null },
@@ -94,7 +97,18 @@ fun ConditionPickerSheet(
             )
             IosSectionGap(24.dp)
             ConditionSpecs.paramsOf(type).forEach { spec ->
-                ParamField(
+                if (type == ConditionType.DAY_OF_WEEK) {
+                    val jours = ConditionSpecs.joursDe(params[spec.key])
+                    IosSection(header = spec.label) {
+                        row {
+                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Jours(jours, legende = ConditionSpecs.resumeJours(params[spec.key])) {
+                                    params = params + (spec.key to ConditionSpecs.codesDe(it))
+                                }
+                            }
+                        }
+                    }
+                } else ParamField(
                     spec = spec,
                     value = params[spec.key] ?: spec.default.orEmpty(),
                     availableSlots = emptyList(),

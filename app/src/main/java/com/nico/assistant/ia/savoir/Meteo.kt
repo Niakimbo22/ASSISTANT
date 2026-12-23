@@ -2,8 +2,6 @@ package com.nico.assistant.ia.savoir
 
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.ia.gemini.TransportHttp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -93,18 +91,21 @@ data class DonneesMeteo(
 class MeteoWeb(private val http: TransportHttp = TransportHttp.DEFAUT) {
 
     /** @return `null` si la ville est inconnue ou Internet absent */
-    suspend fun pour(ville: String): DonneesMeteo? = withContext(Dispatchers.IO) {
-        runCatching {
-            val lieu = lireObjet(http.get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=${Recherche.encoder(ville)}", emptyMap()).corps)
-                ?.liste("results")?.firstOrNull() ?: return@runCatching null
-            val r = http.get(
-                "https://api.open-meteo.com/v1/forecast?latitude=${lieu.texte("latitude")}&longitude=${lieu.texte("longitude")}&timezone=auto" +
-                    "&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&forecast_hours=12" +
-                    "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7",
-                emptyMap()
-            )
-            DonneesMeteo.dOpenMeteo(r.corps, lieu.texte("name"))
-        }.getOrNull()
+    suspend fun pour(ville: String): DonneesMeteo? = abandonnable(DELAI_MS) {
+        val lieu = lireObjet(http.get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=${Recherche.encoder(ville)}", emptyMap()).corps)
+            ?.liste("results")?.firstOrNull() ?: return@abandonnable null
+        val r = http.get(
+            "https://api.open-meteo.com/v1/forecast?latitude=${lieu.texte("latitude")}&longitude=${lieu.texte("longitude")}&timezone=auto" +
+                "&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&forecast_hours=12" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7",
+            emptyMap()
+        )
+        DonneesMeteo.dOpenMeteo(r.corps, lieu.texte("name"))
+    }
+
+    private companion object {
+        /** Les deux appels ensemble : au-delà, mieux vaut dire qu'Internet ne répond pas. */
+        const val DELAI_MS = 15_000L
     }
 }
 

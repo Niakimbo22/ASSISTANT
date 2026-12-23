@@ -21,6 +21,109 @@ class TexteOralTest {
     )
 
     @Test
+    fun `signes et temperatures`() = verifier(
+        "Il fait -5 °C" to "Il fait moins cinq degrés",
+        "Il fait −5 °C" to "Il fait moins cinq degrés",
+        "-10 %" to "moins dix pour cent",
+        "1 °C, +3 °C et -1°" to "un degré, plus trois degrés et moins un degré",
+        "De -2 à 4 °F" to "De moins deux à quatre degrés Fahrenheit",
+        "10-12 ans" to "dix-douze ans",
+        "Jean-Pierre" to "Jean-Pierre",
+        "2024-2025" to "deux mille vingt-quatre-deux mille vingt-cinq"
+    )
+
+    @Test
+    fun `numeros de telephone par paires`() {
+        val mobile = "zéro six, douze, trente-quatre, cinquante-six, soixante-dix-huit"
+        listOf("0612345678", "06 12 34 56 78", "06.12.34.56.78", "06-12-34-56-78", "+33 6 12 34 56 78", "+33612345678")
+            .forEach { assertEquals(it, mobile, TexteOral.dire(it)) }
+        verifier(
+            "04 76 00 00 01." to "zéro quatre, soixante-seize, zéro zéro, zéro zéro, zéro un.",
+            "Appelle le 15, le 112 ou le 3639." to "Appelle le quinze, le cent douze ou le trente-six trente-neuf.",
+            "3639" to "trente-six trente-neuf",
+            "En 3600 secondes" to "En trois mille six cents secondes",
+            "Le 3615" to "Le trente-six quinze"
+        )
+    }
+
+    @Test
+    fun `civilites`() = verifier(
+        "M. Dupont et MM. Martin" to "Monsieur Dupont et Messieurs Martin",
+        "Mme Roux, Mme. Blanc et Mlle Petit" to "Madame Roux, Madame Blanc et Mademoiselle Petit",
+        "Le Dr Morel" to "Le Docteur Morel",
+        "J'appelle Hugo H ?" to "J'appelle Hugo ache ?",
+        "La lettre M. Je confirme." to "La lettre èm Je confirme."
+    )
+
+    @Test
+    fun `unites en toutes lettres`() = verifier(
+        "5 L et 5 l" to "cinq litres et cinq litres",
+        "200 g, 250 ml, 25 cl" to "deux cents grammes, deux cent cinquante millilitres, vingt-cinq centilitres",
+        "30 s puis 2 h" to "trente secondes puis deux heures",
+        "2 To, 25 m², 3 m³" to "deux téras, vingt-cinq mètres carrés, trois mètres cubes",
+        "100 W, 50 Hz, 5 kWh" to "cent watts, cinquante hertz, cinq kilowattheures",
+        "1 km, 1 kg, 1 s, 1 h, 1 L" to "un kilomètre, un kilo, une seconde, une heure, un litre",
+        "48 h et 1,5 h" to "quarante-huit heures et un virgule cinq heures",
+        "1 h 30 min" to "une heure trente",
+        "Dans 2 h (environ)" to "Dans deux heures (environ)",
+        "Il y en a 2 s'il veut" to "Il y en a deux s'il veut"
+    )
+
+    @Test
+    fun `monnaie`() = verifier(
+        "2,50 €" to "deux euros cinquante",
+        "1 €" to "un euro",
+        "0,99 €" to "quatre-vingt-dix-neuf centimes",
+        "19.99€" to "dix-neuf euros quatre-vingt-dix-neuf",
+        "5 $" to "cinq dollars",
+        "2€50 et €3" to "deux euros cinquante et trois euros",
+        "12,5 euros" to "douze euros cinquante",
+        "1 000 000 €" to "un million d'euros",
+        "21 €." to "vingt et un euros."
+    )
+
+    @Test
+    fun `barres obliques`() = verifier(
+        "24h/24 et 7j/7" to "vingt-quatre heures sur vingt-quatre et sept jours sur sept",
+        "7/7" to "sept jours sur sept",
+        "1/2, 1/4, 3/4" to "un demi, un quart, trois quarts",
+        "12/20" to "douze sur vingt",
+        "1/2 heure" to "une demi-heure"
+    )
+
+    @Test
+    fun `les noms propres en -er ne changent pas`() {
+        val noms = "Quimper, Jennifer, Niger, Alger, Tanger, Kléber, Gérardmer, Prosper, Xavier, Olivier et Angers"
+        assertEquals("Voici $noms", TexteOral.dire("Voici $noms"))
+        noms.split(", ").forEach { assertEquals("$it.", "$it.", TexteOral.dire("$it.")) }
+        verifier(
+            "Appelle Roger." to "Appelle Rogé.",
+            "Va voir Berger. Manger ensuite ?" to "Va voir Berger. Mangé ensuite ?",
+            "D'accord. « Arrêter » ?" to "D'accord. « Arrêté » ?"
+        )
+    }
+
+    @Test
+    fun `adresses web`() = verifier(
+        "Va sur talos.fr." to "Va sur talos point fr.",
+        "www.exemple.com" to "www point exemple point com"
+    )
+
+    @Test
+    fun `aucun texte ne plante`() {
+        val enorme = "9".repeat(60)
+        listOf(
+            "", " ", "€$%°+-/.:", "+33", "M.", "-", enorme, "0$enorme", "1,$enorme", "$enorme €", "${enorme}e", "$enorme km",
+            "-$enorme °C", "999999999999999 €", "$enorme/2"
+        ).forEach { TexteOral.dire(it) }
+    }
+
+    @Test
+    fun `M point ne coupe pas la phrase`() {
+        assertEquals("Voici M. Dupont.", TexteSupertonic.morceaux("Voici M. Dupont.", max = 10).joinToString("|"))
+    }
+
+    @Test
     fun `une phrase trop longue est coupee aux virgules`() {
         val longue = (1..12).joinToString(", ") { "voici le bout numéro $it de la phrase" } + "."
         val bouts = TexteSupertonic.morceaux(longue)
@@ -51,14 +154,14 @@ class TexteOralTest {
     fun `nombres, symboles et unites`() = verifier(
         "Batterie à 56 %." to "Batterie à cinquante-six pour cent.",
         "Il fait 21 °C." to "Il fait vingt et un degrés.",
-        "Ça coûte 12,50 €." to "Ça coûte douze virgule cinquante euros.",
+        "Ça coûte 12,50 €." to "Ça coûte douze euros cinquante.",
         "Un minuteur de 10 minutes." to "Un minuteur de dix minutes.",
         "Dans 21 minutes" to "Dans vingt et une minutes",
         "1 heure 30" to "une heure trente",
         "Il y a 1 254 habitants." to "Il y a mille deux cent cinquante-quatre habitants.",
         "En 2026" to "En deux mille vingt-six",
         "Au 1er étage, le 2e jour." to "Au premié étage, le deuxième jour.",
-        "Le 06 12 34 56 78" to "Le zéro six douze trente-quatre cinquante-six soixante-dix-huit",
+        "Le 06 12 34 56 78" to "Le zéro six, douze, trente-quatre, cinquante-six, soixante-dix-huit",
         "3,05 km" to "trois virgule zéro cinq kilomètres",
         "200 000 personnes, 80 ans, 71, 99, 180" to "deux cent mille personnes, quatre-vingts ans, soixante et onze, quatre-vingt-dix-neuf, cent quatre-vingts"
     )

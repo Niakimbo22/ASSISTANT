@@ -328,7 +328,7 @@ class SpeechManager(context: Context) {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> "Internet ne répond pas"
         SpeechRecognizer.ERROR_NO_MATCH -> "Je n'ai rien compris"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Je n'ai rien entendu"
-        12, 13 -> "Le français manque à la dictée de ton téléphone. Télécharge-le dans les réglages de Google, partie Voix."
+        12, 13 -> "Le français manque à la dictée. Télécharge-le dans les réglages de Google, partie Voix."
         else -> "Le moteur vocal a eu un souci. Redis-moi ?"
     }
 

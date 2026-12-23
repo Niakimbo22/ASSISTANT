@@ -161,7 +161,7 @@ class ActionExecutorTest {
         val report = executor.run(automation(ActionSpec(type = ActionType.SPEAK)))
 
         assertFalse(report.success)
-        assertEquals("boum", report.errorMessage)
+        assertEquals("SPEAK a planté", report.errorMessage)
     }
 
     @Test
@@ -197,7 +197,18 @@ class ActionExecutorTest {
         val report = executor.run(automation(ActionSpec(type = ActionType.TOGGLE_WIFI)))
 
         assertFalse(appele)
-        assertTrue(report.errorMessage.orEmpty().contains("SHIZUKU"))
+        assertTrue(report.errorMessage.orEmpty().contains("Shizuku n'est pas lancé"))
+    }
+
+    @Test
+    fun `un mot variable sans valeur n est jamais envoye tel quel`() = runTest {
+        var appele = false
+        val executor = executor { type -> fake(type) { _, _ -> appele = true; ActionResult.Success() } }
+
+        val report = executor.run(automation(ActionSpec(type = ActionType.SEND_SMS, params = mapOf("message" to "Je suis à {lieu}"))))
+
+        assertFalse(appele)
+        assertEquals("Il me manque « lieu » : ce raccourci s'essaie à la voix.", report.errorMessage)
     }
 
     @Test
@@ -223,7 +234,7 @@ class ActionExecutorTest {
         )
 
         assertTrue(recu["text"].orEmpty().startsWith("Il est "))
-        assertFalse(SlotResolver.hasUnresolved(recu["text"].orEmpty()))
+        assertEquals(null, SlotResolver.manquant(recu["text"].orEmpty()))
     }
 
     @Test

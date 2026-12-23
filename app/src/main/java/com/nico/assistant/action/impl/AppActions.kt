@@ -45,7 +45,7 @@ class LaunchAppAction : Action {
         val apps = AppRepository(ctx.context)
         val match = apps.launchIntentFor(wanted)
             ?: apps.findBestMatch(wanted)?.let { apps.launchIntentFor(it.packageName) }
-            ?: return ActionResult.Failure("Application introuvable : $wanted")
+            ?: return ActionResult.Failure("Je ne trouve pas « $wanted » sur ton téléphone.")
 
         return ctx.launch(match)
     }

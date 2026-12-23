@@ -224,7 +224,8 @@ class TalosIaTest {
         val env = FauxEnv(listOf(cerveau), resultat = { throw IllegalStateException("boum") })
         val r = TalosIa(env).traiter("minuteur")
         assertFalse(cerveau.rendus.single().single().ok)
-        assertEquals("boum", cerveau.rendus.single().single().message)
+        // Le message de l'exception est technique, souvent en anglais : ni au cerveau, ni à l'écran.
+        assertFalse("boum" in cerveau.rendus.single().single().message)
         assertFalse(r.actions.single().ok)
     }
 

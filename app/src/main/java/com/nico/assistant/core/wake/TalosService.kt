@@ -80,6 +80,9 @@ class TalosService : Service(), MicArbiter.Holder {
     /** Avant cet instant, un réveil vient sans doute de l'écho de Talos : il est ignoré. */
     private var sourdJusqua = 0L
 
+    /** La détection repart après un échange : l'écho de la réponse peut encore traîner. */
+    private var apresEchange = false
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -233,7 +236,9 @@ class TalosService : Service(), MicArbiter.Holder {
                 )
             }
             garde.notreSession = engine.session
-            sourdJusqua = maxOf(sourdJusqua, System.currentTimeMillis() + SOURD_AU_DEPART_MS)
+            // Micro perdu ou écouteurs branchés : Talos n'a rien dit, il doit entendre tout de suite.
+            if (apresEchange) sourdJusqua = System.currentTimeMillis() + SOURD_AU_DEPART_MS
+            apresEchange = false
             if (paused || enPause != null) {
                 // La session (ou un appel) a pris le micro entre-temps : on le lui laisse.
                 engine.stop()
@@ -287,6 +292,7 @@ class TalosService : Service(), MicArbiter.Holder {
 
     override fun resume() {
         paused = false
+        apresEchange = true
         resumeJob?.cancel()
         resumeJob = scope.launch {
             // On rend le micro une fois la réponse vocale terminée : Talos ne doit pas s'entendre.
@@ -410,7 +416,7 @@ class TalosService : Service(), MicArbiter.Holder {
         /** Six secondes. */
         private const val ARRETS_AVANT_RELANCE = 3
 
-        /** L'écho d'une voix dure un peu : la détection qui repart reste sourde un instant. */
+        /** L'écho d'une voix dure un peu : la détection qui repart après un échange reste sourde un instant. */
         private const val SOURD_AU_DEPART_MS = 1_500L
 
         const val ACTION_STOP = "com.nico.assistant.talos.STOP"

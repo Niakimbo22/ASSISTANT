@@ -11,9 +11,23 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.util.TextUtils
 
 /** Message commun quand le service d'accessibilité n'est pas utilisable. */
 internal const val SERVICE_ECRAN_INACTIF = "Service d'accessibilité désactivé"
+
+/** Un champ de recherche ou une barre d'adresse : y valider n'envoie rien à personne. */
+internal fun estChampRecherche(indice: CharSequence?, description: CharSequence?, identifiant: String?): Boolean {
+    // Sans le nom du paquet : « quicksearchbox » ferait de tous ses champs une recherche.
+    val tout = TextUtils.normalize("${indice ?: ""} ${description ?: ""} ${identifiant?.substringAfter(":id/") ?: ""}")
+    return listOf("search", "recherch", "query", "url").any { it in tout }
+}
+
+/** Vrai si le texte à écrire irait dans une recherche. Au moindre doute, faux. */
+internal fun champActifEstRecherche(): Boolean {
+    val champ = MusicAccessibilityService.champActif() ?: return false
+    return estChampRecherche(champ.hintText, champ.contentDescription, champ.viewIdResourceName)
+}
 
 /**
  * Capture d'écran. Le service d'accessibilité s'en charge (Android 9+) ;

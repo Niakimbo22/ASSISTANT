@@ -23,7 +23,8 @@ object SlotResolver {
     fun resolveAll(params: Map<String, String>, slots: Map<String, String>): Map<String, String> =
         params.mapValues { (_, value) -> resolve(value, slots) }
 
-    fun hasUnresolved(value: String): Boolean = PLACEHOLDER.containsMatchIn(value)
+    /** Le premier mot variable resté sans valeur, `null` si tout est rempli. */
+    fun manquant(value: String): String? = PLACEHOLDER.find(value)?.groupValues?.get(1)
 }
 
 /** Slots toujours disponibles, même sans capture (spec §4.2). */

@@ -83,6 +83,13 @@
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
 
+        <!-- ONNX Runtime (réveil et voix) ajoute seul un envoi de statistiques à Microsoft, chargé à
+             chaque ouverture sur le fil d'affichage. Talos n'envoie rien : on le retire. -->
+        <provider
+            android:name="ai.onnxruntime.TelemetryInitializer"
+            android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
+            tools:node="remove" />
+
         <!-- Activité unique. launchMode=singleTask pour que le double-appui
              power (qui pointe vers cette appli) réutilise l'instance existante. -->
         <activity

@@ -21,6 +21,9 @@ import com.nico.assistant.action.impl.NcosAction
 import com.nico.assistant.action.impl.NcosAppelsAction
 import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.SendSmsAction
+import com.nico.assistant.action.impl.TapTextAction
+import com.nico.assistant.action.impl.TypeTextAction
+import com.nico.assistant.action.impl.champActifEstRecherche
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.noms.MotAppris
@@ -42,7 +45,8 @@ class EnvironnementAndroid(
     context: Context,
     private val executor: ActionExecutor,
     private val repository: AutomationRepository,
-    private val horloge: () -> Long = System::currentTimeMillis
+    private val horloge: () -> Long = System::currentTimeMillis,
+    private val champRecherche: () -> Boolean = ::champActifEstRecherche
 ) : EnvironnementIa {
 
     private val app = context.applicationContext
@@ -63,7 +67,7 @@ class EnvironnementAndroid(
         val nouveau = runCatching { CerveauGemini.choisirModele(reglages.cleGemini, reglages.modeGemini) }.getOrNull() ?: return null
         if (nouveau == reglages.modeleGemini) return null
         reglages.modeleGemini = nouveau
-        return CerveauGemini(reglages.cleGemini, nouveau)
+        return CerveauGemini(reglages.cleGemini, nouveau, secours = reglages.modeGemini.ordre)
     }
 
     override suspend fun systeme(compact: Boolean, invite: Boolean): String = Personnalite.systeme(
@@ -120,8 +124,18 @@ class EnvironnementAndroid(
         }
         if (appel.nom == CatalogueOutils.RACCOURCI) {
             val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
-            val engagement = Arbitrage.engagement(raccourci, repository::getById) ?: return null
-            return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
+            val engagement = Arbitrage.engagement(raccourci, repository::getById)
+            if (engagement != null) return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
+            return if (raccourci.confirmBeforeRun) Verification(Question("Je lance « ${raccourci.name} » ?"), appel) else null
+        }
+        if (CatalogueOutils.typeDe(appel.nom) == ActionType.TAP_TEXT) {
+            val texte = arg(TapTextAction.PARAM_TEXT)
+            return if (CatalogueOutils.engage(texte)) Verification(Question("Je touche « $texte » ?"), appel) else null
+        }
+        if (CatalogueOutils.typeDe(appel.nom) == ActionType.TYPE_TEXT) {
+            val texte = arg(TypeTextAction.PARAM_TEXT)
+            val valide = arg(TypeTextAction.PARAM_SUBMIT).lowercase() == TypeTextAction.YES
+            return if (!valide || texte.isEmpty() || champRecherche()) null else Verification(Question("J'envoie : « $texte » ?"), appel)
         }
         if (CatalogueOutils.typeDe(appel.nom) == ActionType.NCOS_APPELS) {
             // Refuser en écrivant, c'est aussi envoyer un message à quelqu'un.

@@ -73,7 +73,7 @@ class SystemActionsTest {
 
         val luminosite = FakeShizuku(ready = true)
         SetBrightnessAction().execute(context(luminosite), mapOf("level" to "100"))
-        assertEquals(listOf("settings put system screen_brightness 255"), luminosite.commands)
+        assertEquals(listOf("settings put system screen_brightness_mode 0", "settings put system screen_brightness 255"), luminosite.commands)
     }
 
     @Test

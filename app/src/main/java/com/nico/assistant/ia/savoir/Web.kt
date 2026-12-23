@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -17,6 +18,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
@@ -34,29 +36,48 @@ internal fun lireObjet(corps: String): JsonObject? = runCatching { Json.parseToJ
 class Recherche(
     private val cle: String,
     private val http: TransportHttp = TransportHttp.DEFAUT,
-    private val horloge: () -> Long = System::currentTimeMillis
+    private val horloge: () -> Long = System::currentTimeMillis,
+    /** Le plus qu'on fait attendre, Google et Wikipédia compris. */
+    private val delaiMs: Long = 15_000,
+    private val delaiApprofondiMs: Long = 25_000
 ) {
     /** @return `null` si rien n'a été trouvé */
-    suspend fun chercher(question: String, approfondie: Boolean, aujourdhui: String): Trouvaille? =
-        parGoogle(question, approfondie, aujourdhui) ?: parWikipedia(question)
+    suspend fun chercher(question: String, approfondie: Boolean, aujourdhui: String): Trouvaille? = withContext(Dispatchers.IO) {
+        val total = if (approfondie) delaiApprofondiMs else delaiMs
+        val debut = System.nanoTime()
+        // Un tiers du temps reste pour Wikipédia si Google ne répond pas.
+        withTimeoutOrNull(total * 2 / 3) { parGoogle(question, approfondie, aujourdhui) }
+            ?: parWikipedia(question, total - (System.nanoTime() - debut) / 1_000_000)
+    }
 
     private suspend fun parGoogle(question: String, approfondie: Boolean, aujourdhui: String): Trouvaille? {
         if (cle.isBlank()) return null
         val corps = requete(question, approfondie, aujourdhui).toString()
         val modeles = if (approfondie) MODELES_FINS else MODELES
         for (modele in modeles.filter { (EN_PANNE[it] ?: 0L) <= horloge() }) {
-            val r = essayer { http.post("$BASE/models/$modele:generateContent", mapOf("x-goog-api-key" to cle), corps) }
-            if (r == null || r.code !in 200..299) {
-                if (r != null) EN_PANNE[modele] = horloge() + if (r.code >= 500) 60_000L else 15 * 60_000L
+            val recu = StringBuilder()
+            val r = try {
+                // En flux : c'est la forme de l'appel qu'une annulation peut fermer.
+                http.postFlux("$BASE/models/$modele:generateContent", mapOf("x-goog-api-key" to cle), corps) { recu.appendLine(it) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                // Réseau mauvais : les autres modèles attendraient autant pour rien.
+                return null
+            } catch (e: Exception) {
                 continue
             }
-            lire(r.corps)?.let { return it }
+            if (r.code !in 200..299) {
+                EN_PANNE[modele] = horloge() + if (r.code >= 500) 60_000L else 15 * 60_000L
+                continue
+            }
+            lire(recu.toString())?.let { return it }
         }
         return null
     }
 
-    private suspend fun parWikipedia(question: String): Trouvaille? {
-        val r = essayer { http.get(wikipedia(question, 3), ENTETES) }?.takeIf { it.code in 200..299 } ?: return null
+    private suspend fun parWikipedia(question: String, resteMs: Long): Trouvaille? {
+        val r = abandonnable(resteMs) { http.get(wikipedia(question, 3), ENTETES) }?.takeIf { it.code in 200..299 } ?: return null
         val pages = pages(r.corps).filter { it.texte("extract").isNotBlank() }.take(2)
         if (pages.isEmpty()) return null
         return Trouvaille(
@@ -64,16 +85,6 @@ class Recherche(
                 pages.joinToString("\n") { "${it.texte("title")} : ${it.texte("extract").take(1_200)}" },
             pages.map { Source("${it.texte("title")} · Wikipédia", it.texte("fullurl")) }
         )
-    }
-
-    private suspend fun <T> essayer(appel: () -> T): T? = withContext(Dispatchers.IO) {
-        try {
-            appel()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
     }
 
     companion object {
@@ -140,16 +151,18 @@ class Recherche(
 class ChercheurImages(private val http: TransportHttp = TransportHttp.DEFAUT) {
 
     suspend fun chercher(sujet: String): List<ImageWeb> = coroutineScope {
-        val article = async(Dispatchers.IO) { appel(Recherche.wikipedia(sujet, 1)).let(::deLArticle) }
-        val photos = async(Dispatchers.IO) { appel(commons(sujet)).let(::deCommons) }
+        val article = async { appel(Recherche.wikipedia(sujet, 1)).let(::deLArticle) }
+        val photos = async { appel(commons(sujet)).let(::deCommons) }
         (listOfNotNull(article.await()) + photos.await()).distinctBy { fichier(it.url) }.take(MAX)
     }
 
-    private fun appel(url: String): String =
-        runCatching { http.get(url, Recherche.ENTETES).takeIf { it.code in 200..299 }?.corps }.getOrNull().orEmpty()
+    // La réponse attend les photos : elles ne doivent pas la retenir.
+    private suspend fun appel(url: String): String =
+        abandonnable(DELAI_MS) { http.get(url, Recherche.ENTETES).takeIf { it.code in 200..299 }?.corps }.orEmpty()
 
     companion object {
         private const val MAX = 5
+        private const val DELAI_MS = 10_000L
 
         internal fun commons(sujet: String) = "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6" +
             "&gsrsearch=${Recherche.encoder("$sujet filetype:bitmap")}&gsrlimit=8&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=960&iiextmetadatafilter=Artist%7CLicenseShortName"

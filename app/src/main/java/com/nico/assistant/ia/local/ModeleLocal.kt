@@ -59,6 +59,7 @@ object ModeleLocal {
     fun estPret(context: Context): Boolean = fichier(context).let { it.exists() && it.length() >= TAILLE_MINIMUM }
 
     /** Relit l'état réel (à l'ouverture d'un écran) et reprend le suivi d'un téléchargement en cours. */
+    @Synchronized
     fun rafraichir(context: Context) {
         val app = context.applicationContext
         val id = idEnCours(app)
@@ -69,6 +70,7 @@ object ModeleLocal {
         }
     }
 
+    @Synchronized
     fun telecharger(context: Context, wifiSeulement: Boolean) {
         val app = context.applicationContext
         if (estPret(app) || idEnCours(app) != null) return rafraichir(app)
@@ -84,7 +86,7 @@ object ModeleLocal {
             gestionnaire(app).enqueue(requete)
         } catch (e: Exception) {
             Log.e(TAG, "Téléchargement impossible", e)
-            _etat.value = Etat.Erreur("Téléchargement impossible : ${e.message ?: "erreur inconnue"}")
+            _etat.value = Etat.Erreur("Téléchargement impossible. Vérifie la place libre, puis réessaie.")
             return
         }
         prefs(app).edit().putLong(K_ID, id).apply()
@@ -94,8 +96,9 @@ object ModeleLocal {
 
     fun annuler(context: Context) {
         val app = context.applicationContext
-        idEnCours(app)?.let { gestionnaire(app).remove(it) }
+        val id = idEnCours(app)
         oublierId(app)
+        id?.let { gestionnaire(app).remove(it) }
         suivi?.cancel()
         partiel(app).delete()
         _etat.value = Etat.Absent
@@ -108,6 +111,7 @@ object ModeleLocal {
         _etat.value = Etat.Absent
     }
 
+    @Synchronized
     private fun suivre(app: Context, id: Long) {
         if (suivi?.isActive == true) return
         suivi = scope.launch {
@@ -124,6 +128,7 @@ object ModeleLocal {
         val curseur = gestionnaire(app).query(DownloadManager.Query().setFilterById(id))
         curseur.use { c ->
             if (c == null || !c.moveToFirst()) {
+                if (idEnCours(app) != id) return true
                 oublierId(app)
                 _etat.value = if (estPret(app)) Etat.Pret(fichier(app).length()) else Etat.Erreur("Téléchargement interrompu")
                 return true

@@ -14,6 +14,10 @@ import com.nico.assistant.core.moteur.Quantites
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.ncos.RetourNcos
+import com.nico.assistant.util.TextUtils
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /** Base des actions NC.OS : une appli, une commande. Le message du résultat est ce que Talos dit. */
 abstract class NcosAction(val app: AppNcos) : Action {
@@ -148,14 +152,18 @@ class NcosMeteoAction : NcosAction(AppNcos.BRUME) {
         ParamSpec(key = PARAM_VILLE, label = "Ville (vide : ici)", type = ParamType.TEXT, required = false)
     )
 
-    override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult =
-        demander(
+    override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
+        // Brume donne le temps de maintenant pour un jour qu'elle ne comprend pas : on traduit avant.
+        val quand = normaliserQuand(params[PARAM_QUAND].orEmpty(), LocalDate.now())
+            ?: return ActionResult.Failure("Je n'ai pas compris pour quel jour.")
+        return demander(
             ctx, if (params[PARAM_COMMAND] == PLUIE) "pluie" else "previsions",
             Bundle().apply {
-                params.required(PARAM_QUAND)?.let { putString(ClientNcos.QUAND, it) }
+                if (quand.isNotEmpty()) putString(ClientNcos.QUAND, quand)
                 params.required(PARAM_VILLE)?.let { putString(ClientNcos.VILLE, it) }
             }
         )
+    }
 
     companion object {
         const val PARAM_COMMAND = NcosAction.PARAM_COMMAND
@@ -163,6 +171,62 @@ class NcosMeteoAction : NcosAction(AppNcos.BRUME) {
         const val PARAM_VILLE = "ville"
         const val PREVISIONS = "previsions"
         const val PLUIE = "pluie"
+
+        private val JOURS = listOf("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+        private val MOIS = listOf("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre")
+        private val DATE = Regex("(?:(?:${JOURS.joinToString("|")}) )?(?:le )?(\\d{1,2}|1er|premier)(?: (${MOIS.joinToString("|")}))?(?: (\\d{4}))?")
+        private val DANS = Regex("dans (\\d{1,2}) jours?")
+
+        /** Mots qui ne changent pas le jour. */
+        private val AUTOUR = setOf("le", "la", "ce", "cet", "cette", "pour", "dans", "en", "prochain", "prochaine", "matin", "matinee", "midi", "apres", "soir", "soiree", "nuit", "journee")
+        private val MAINTENANT = setOf("maintenant", "ce soir", "cet apres midi", "ce matin", "ce midi", "cette nuit", "tout a l heure", "tantot", "la", "actuellement")
+
+        /**
+         * Ramène [quand] à ce que Brume comprend : « demain », un jour de la semaine, une date ISO.
+         * @return "" pour maintenant, `null` si le jour n'est pas compris
+         */
+        internal fun normaliserQuand(quand: String, aujourdhui: LocalDate): String? {
+            val iso = quand.trim()
+            runCatching { LocalDate.parse(iso) }.getOrNull()?.let { return iso }
+            val dit = TextUtils.normalize(quand).replace('-', ' ').trim()
+            if (dit.isEmpty() || dit in MAINTENANT) return ""
+            if (dit == "aujourd hui") return "aujourd'hui"
+            DANS.matchEntire(dit)?.let { return aujourdhui.plusDays(it.groupValues[1].toLong()).toString() }
+            DATE.matchEntire(dit)?.let { return date(it, aujourdhui) }
+
+            val prochain = "prochain" in dit
+            if (dit.contains("week end") || dit.contains("weekend")) {
+                val reste = dit.replace("week end", "").replace("weekend", "").split(' ').filter { it.isNotEmpty() }
+                if (!AUTOUR.containsAll(reste)) return null
+                val samedi = aujourdhui.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+                return when {
+                    aujourdhui.dayOfWeek == DayOfWeek.SATURDAY && prochain -> samedi.plusDays(7).toString()
+                    aujourdhui.dayOfWeek == DayOfWeek.SUNDAY && !prochain -> ""
+                    else -> "samedi"
+                }
+            }
+            if (Regex("\\bapres demain\\b").containsMatchIn(dit)) {
+                return "après-demain".takeIf { AUTOUR.containsAll(dit.replace("apres demain", "").split(' ').filter { it.isNotEmpty() }) }
+            }
+            val (jours, reste) = dit.split(' ').partition { it == "demain" || it in JOURS }
+            val jour = jours.singleOrNull()?.takeIf { AUTOUR.containsAll(reste) } ?: return null
+            // « Samedi prochain » dit un samedi : c'est celui de la semaine d'après.
+            return if (prochain && JOURS.indexOf(jour) == aujourdhui.dayOfWeek.ordinal) aujourdhui.plusDays(7).toString() else jour
+        }
+
+        /** La prochaine date qui correspond : « le 3 » dit le 23 décembre, c'est le 3 janvier. */
+        private fun date(trouve: MatchResult, aujourdhui: LocalDate): String? {
+            val (numero, mois, annee) = trouve.destructured
+            val jour = numero.toIntOrNull() ?: 1
+            fun le(a: Int, m: Int) = runCatching { LocalDate.of(a, m, jour) }.getOrNull()
+            val date = when {
+                mois.isEmpty() -> (0L..2L).map { aujourdhui.withDayOfMonth(1).plusMonths(it) }
+                    .firstNotNullOfOrNull { d -> le(d.year, d.monthValue)?.takeIf { it >= aujourdhui } }
+                annee.isNotEmpty() -> le(annee.toInt(), MOIS.indexOf(mois) + 1)
+                else -> (0..1).firstNotNullOfOrNull { n -> le(aujourdhui.year + n, MOIS.indexOf(mois) + 1)?.takeIf { it >= aujourdhui } }
+            }
+            return date?.toString()
+        }
     }
 }
 

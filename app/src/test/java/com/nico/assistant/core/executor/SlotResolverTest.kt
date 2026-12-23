@@ -30,13 +30,13 @@ class SlotResolverTest {
     @Test
     fun `un slot inconnu est laisse visible plutot que vide`() {
         assertEquals("appelle {contact}", SlotResolver.resolve("appelle {contact}", slots))
-        assertTrue(SlotResolver.hasUnresolved(SlotResolver.resolve("appelle {contact}", slots)))
+        assertEquals("contact", SlotResolver.manquant(SlotResolver.resolve("appelle {contact}", slots)))
     }
 
     @Test
     fun `une valeur sans slot est rendue telle quelle`() {
         assertEquals("allume la lampe", SlotResolver.resolve("allume la lampe", slots))
-        assertFalse(SlotResolver.hasUnresolved("allume la lampe"))
+        assertEquals(null, SlotResolver.manquant("allume la lampe"))
     }
 
     @Test

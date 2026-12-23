@@ -33,6 +33,8 @@ object NotificationProposition {
             is Carte.ToutSeul -> return
         }
         poster(context, numero(carte.situation, retour), titre, texte, discrete) {
+            // Toucher le corps ne l'efface pas : si la carte ne peut pas s'ouvrir, la question reste là.
+            setAutoCancel(false)
             setContentIntent(intention(context, carte.situation, retour, RecepteurProposition.OUVRIR))
             addAction(0, "Oui", intention(context, carte.situation, retour, RecepteurProposition.OUI))
             addAction(0, "Non", intention(context, carte.situation, retour, RecepteurProposition.NON))

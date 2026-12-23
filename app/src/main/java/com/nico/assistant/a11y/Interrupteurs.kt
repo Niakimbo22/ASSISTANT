@@ -19,11 +19,21 @@ object Interrupteurs {
 
     private const val TAG = "NICO_A11Y"
     private const val TROUVER_MS = 4_000L
-    private const val CHANGER_MS = 2_500L
 
-    /** @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing */
-    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList()) {
-        WIFI(Settings.ACTION_WIFI_SETTINGS, listOf("wi fi", "wifi", "wlan")),
+    /** Le petit panneau remplit sa liste après s'être ouvert. */
+    private const val PANNEAU_MS = 6_500L
+
+    /** Passé ce délai, on demande à voir aussi ce qu'Android cache aux services. */
+    private const val CACHE_MS = 1_200L
+    /** Un Wi-Fi lent à s'allumer : retoucher trop tôt le couperait. */
+    private const val CHANGER_MS = 4_000L
+
+    /**
+     * @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing
+     * @param panneau petit panneau d'Android à essayer ensuite ; sinon, le volet rapide
+     */
+    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null) {
+        WIFI(Settings.ACTION_WIFI_SETTINGS, listOf("wi fi", "wifi", "wlan"), panneau = "android.settings.panel.action.WIFI"),
         BLUETOOTH(
             Settings.ACTION_BLUETOOTH_SETTINGS, listOf("bluetooth"),
             chemin = listOf(listOf("preferences de connexion", "connection preferences"), listOf("bluetooth"))
@@ -68,18 +78,24 @@ object Interrupteurs {
         }
 
         var touche = false
-        // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
-        repeat(2) {
-            if (etat() == voulu) return@repeat
-            val a = attendre(TROUVER_MS) { trouver(cible) } ?: return@repeat
-            touche = runCatching { a.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true
-            if (touche) attendre(CHANGER_MS) { true.takeIf { etat() == voulu } }
+        try {
+            // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
+            for (essai in 1..2) {
+                if (etat() == voulu) break
+                val a = chercher(cible) ?: break
+                touche = toucher(a, voulu, etat)
+            }
+            // Écran vide, trop lent, ou sans cet interrupteur : Android en a un second ailleurs.
+            if (!touche && etat() != voulu) touche = if (cible.panneau != null) parLePanneau(context, cible, voulu, etat) else parLeVolet(cible, voulu, etat)
+        } finally {
+            MusicAccessibilityService.toutVoir(false)
         }
         val fait = etat() == voulu
         Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
         // Réussi : on rend l'écran d'avant. Raté : on laisse les réglages ouverts, l'utilisateur finit.
         if (fait) for (i in 0..ouverts) {
-            if (racineDesReglages() == null) break
+            // Seulement si les réglages sont devant : un « retour » de trop fermerait l'appli de l'utilisateur.
+            if ("settings" !in MusicAccessibilityService.racine()?.packageName?.toString().orEmpty()) break
             MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(300)
         }
@@ -97,6 +113,49 @@ object Interrupteurs {
         return attendre(4_000L) { true.takeIf { etat() == voulu } } ?: false
     }
 
+    private suspend fun toucher(a: Element, voulu: Boolean, etat: () -> Boolean?): Boolean {
+        val touche = runCatching { a.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true
+        if (touche) attendre(CHANGER_MS) { true.takeIf { etat() == voulu } }
+        return touche
+    }
+
+    /** Pendant que le panneau glisse, Android refuse le toucher : on recommence jusqu'à ce qu'il l'accepte. */
+    private suspend fun insister(voulu: Boolean, etat: () -> Boolean?, bouton: () -> Element?): Boolean {
+        repeat(2) {
+            if (attendre(PANNEAU_MS) { bouton()?.takeIf { b -> runCatching { b.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true } } == null) return false
+            if (attendre(CHANGER_MS) { true.takeIf { etat() == voulu } } != null) return true
+        }
+        return true
+    }
+
+    /** Le petit panneau par-dessus l'écran ; refermé dans tous les cas, l'appelant le rouvre s'il le faut. */
+    private suspend fun parLePanneau(context: Context, cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
+        val ouvert = runCatching { context.startActivity(Intent(cible.panneau).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+        if (!ouvert) return false
+        delay(400)
+        val touche = insister(voulu, etat) { trouver(cible) }
+        MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        delay(300)
+        return touche
+    }
+
+    /** Le volet qu'on tire du haut de l'écran, avec ses boutons. */
+    private suspend fun parLeVolet(cible: Cible, voulu: Boolean, etat: () -> Boolean?): Boolean {
+        if (!MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS)) return false
+        val touche = insister(voulu, etat) {
+            MusicAccessibilityService.racine { it == "com.android.systemui" }?.let { tuile(lire(it, 0), cible.mots) }
+        }
+        MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        delay(300)
+        return touche
+    }
+
+    private suspend fun chercher(cible: Cible): Element? {
+        attendre(CACHE_MS) { trouver(cible) }?.let { return it }
+        MusicAccessibilityService.toutVoir(true)
+        return attendre(TROUVER_MS) { trouver(cible) }
+    }
+
     private suspend inline fun <T : Any> attendre(ms: Long, essai: () -> T?): T? {
         var t = 0L
         while (t < ms) {
@@ -109,7 +168,7 @@ object Interrupteurs {
 
     /** Jamais ailleurs que dans les réglages d'Android : un interrupteur d'une autre appli ne nous regarde pas. */
     private fun racineDesReglages(): AccessibilityNodeInfo? =
-        MusicAccessibilityService.racine()?.takeIf { "settings" in it.packageName?.toString().orEmpty() }
+        MusicAccessibilityService.racine { "settings" in it }
 
     private fun trouver(cible: Cible): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots) }
 
@@ -140,6 +199,16 @@ object Interrupteurs {
             return ligne.firstOrNull { it.cliquable }
         }
         return null
+    }
+
+    /**
+     * Le bouton du volet rapide dont le nom commence par un de ces [mots]. « Contient » ne suffit
+     * pas : en mode avion, la tuile Internet s'appelle « Internet, Mode Avion ».
+     */
+    internal fun tuile(racine: Element, mots: List<String>): Element? {
+        val nom = TextNormalizer.normalize(racine.texte).trim()
+        if (racine.cliquable && mots.any { nom == it || nom.startsWith("$it ") }) return racine
+        return racine.enfants.firstNotNullOfOrNull { tuile(it, mots) }
     }
 
     /** La plus petite ligne à toucher dont un texte est exactement [noms] : « Bluetooth », pas « Bluetooth, NFC ». */

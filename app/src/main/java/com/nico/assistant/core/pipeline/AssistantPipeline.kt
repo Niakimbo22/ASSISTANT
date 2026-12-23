@@ -299,7 +299,7 @@ class AssistantPipeline(
             // L'action n'a pas pu aller au bout et a ouvert un écran à la place : le dire.
             val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli) else null
             if (commande.type in TalosIa.QUITTENT_L_ECRAN || repli != null) ecranQuitte = true
-            val reponse = if (!ok) "Je n'ai pas pu : ${raison.replaceFirstChar { it.lowercase() }}." else repli ?: commande.reponse
+            val reponse = if (!ok) phraseEchec(raison) else repli ?: commande.reponse
             reponses += reponse
             if (!ok || repli != null || (!commande.muette && !commande.direAvant)) aDire += reponse
             if (!ok || repli != null) toutVaBien = false
@@ -330,6 +330,10 @@ class AssistantPipeline(
         val su = listOfNotNull((if (prive) MESSAGES_LUS else faits).takeIf { faits.isNotEmpty() }, compris.question?.question).joinToString(" ")
         if (su.isNotEmpty()) ia?.takeIf { it.estPrete }?.noter(heard, su, quiParle(qui))
     }
+
+    /** Une raison qui est déjà une phrase (« Le SMS n'est pas parti : pas de réseau. ») se dit telle quelle. */
+    private fun phraseEchec(raison: String): String =
+        if (raison.trimEnd().endsWith('.')) raison.trim() else "Je n'ai pas pu : ${raison.replaceFirstChar { it.lowercase() }}."
 
     /** Ce que disent les actions quand elles n'ont pu qu'ouvrir un écran. */
     private fun repli(message: String): String? = when {
@@ -483,7 +487,8 @@ class AssistantPipeline(
             heardText = heard,
             matchScore = result.score
         )
-        speaker.speak(report.feedbackText())
+        // La chaîne a peut-être déjà parlé (« Bonne nuit ») : un « OK » lui couperait la parole.
+        report.texteADire().takeIf { it.isNotBlank() }?.let(speaker::speak)
         _state.value = AssistantState.Done(report)
         ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else report.feedbackText(), quiParle(qui))
     }

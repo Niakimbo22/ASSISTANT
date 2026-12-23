@@ -12,6 +12,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import com.nico.assistant.a11y.Interrupteurs
+import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
@@ -19,15 +20,17 @@ import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.SetAlarmAction
 import com.nico.assistant.action.impl.SetBrightnessAction
 import com.nico.assistant.action.impl.SetVolumeAction
-import com.nico.assistant.apps.AppRepository
+import com.nico.assistant.action.impl.peutOuvrirDepuisLeFond
 import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.core.executor.Speaker
-import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 import kotlin.math.abs
+
+/** Ce qu'a donné un geste, d'après le téléphone. [ECRAN] : seul un écran a été ouvert, à l'utilisateur de toucher. */
+enum class Issue { FAIT, ECRAN, RATE }
 
 /**
  * Applique les gestes sur le téléphone, et sait les défaire. Passe par les mêmes actions que
@@ -46,7 +49,8 @@ class Effets(context: Context) {
     }.getOrDefault(false)
 
     private fun dejaFait(geste: Geste, details: Details): Boolean = when (geste) {
-        Geste.SILENCIEUX -> audio.ringerMode == AudioManager.RINGER_MODE_SILENT
+        // En vibreur, le téléphone ne sonne déjà plus.
+        Geste.SILENCIEUX -> audio.ringerMode != AudioManager.RINGER_MODE_NORMAL
         Geste.NE_PAS_DERANGER -> notifications.currentInterruptionFilter.let {
             it != NotificationManager.INTERRUPTION_FILTER_ALL && it != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         }
@@ -68,6 +72,10 @@ class Effets(context: Context) {
         Geste.VOLUME, Geste.MUSIQUE, Geste.REVEIL -> true
     }
 
+    /** Talos peut l'enchaîner avec d'autres : seul, ou en touchant l'interrupteur puis en revenant. */
+    fun enchaine(geste: Geste): Boolean =
+        faisableSeul(geste) || geste in PAR_INTERRUPTEUR && MusicAccessibilityService.isRunning()
+
     /** Le réveil déjà prévu d'ici demain midi, en millisecondes ; `null` s'il n'y en a pas. */
     fun prochainReveil(): Long? {
         val prochain = context.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime ?: return null
@@ -88,69 +96,98 @@ class Effets(context: Context) {
         else -> 1
     }
 
-    suspend fun faire(geste: Geste, details: Details): Boolean = when (geste) {
+    suspend fun faire(geste: Geste, details: Details): Issue = when (geste) {
         Geste.SILENCIEUX -> {
             autoriserSonnerie()
-            action(ActionType.SET_VOLUME, SetVolumeAction.PARAM_STREAM to SetVolumeAction.STREAM_RING, SetVolumeAction.PARAM_CHANGE to SetVolumeAction.MUTE)
+            val resultat = action(ActionType.SET_VOLUME, SetVolumeAction.PARAM_STREAM to SetVolumeAction.STREAM_RING, SetVolumeAction.PARAM_CHANGE to SetVolumeAction.MUTE)
+            issue(resultat) {
+                audio.ringerMode != AudioManager.RINGER_MODE_NORMAL || audio.isStreamMute(AudioManager.STREAM_RING) ||
+                    audio.getStreamVolume(AudioManager.STREAM_RING) == 0
+            }
         }
-        Geste.NE_PAS_DERANGER -> action(ActionType.TOGGLE_DND, "state" to "on")
-        Geste.LUMINOSITE -> {
-            reglageSysteme(Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-            action(ActionType.SET_BRIGHTNESS, SetBrightnessAction.PARAM_LEVEL to details.luminosite.toString())
+        Geste.NE_PAS_DERANGER -> bascule(geste, details, ActionType.TOGGLE_DND, "on")
+        Geste.LUMINOSITE -> issue(action(ActionType.SET_BRIGHTNESS, SetBrightnessAction.PARAM_LEVEL to details.luminosite.toString())) {
+            dejaFait(geste, details)
         }
         Geste.ECONOMISEUR -> economiseur(true)
-        Geste.BLUETOOTH -> action(ActionType.TOGGLE_BLUETOOTH, "state" to "off")
-        Geste.WIFI -> action(ActionType.TOGGLE_WIFI, "state" to "off")
-        Geste.VOLUME -> action(
-            ActionType.SET_VOLUME,
-            SetVolumeAction.PARAM_STREAM to SetVolumeAction.STREAM_MUSIC, SetVolumeAction.PARAM_LEVEL to details.volume.toString()
+        Geste.BLUETOOTH -> bascule(geste, details, ActionType.TOGGLE_BLUETOOTH, "off")
+        Geste.WIFI -> bascule(geste, details, ActionType.TOGGLE_WIFI, "off")
+        Geste.VOLUME -> issue(
+            action(
+                ActionType.SET_VOLUME,
+                SetVolumeAction.PARAM_STREAM to SetVolumeAction.STREAM_MUSIC, SetVolumeAction.PARAM_LEVEL to details.volume.toString()
+            )
         )
         Geste.MUSIQUE -> musique()
-        Geste.REVEIL -> action(
-            ActionType.SET_ALARM,
-            SetAlarmAction.PARAM_TIME to "%02d:%02d".format(details.heure, details.minute),
-            SetAlarmAction.PARAM_DAYS to details.jours.sorted().joinToString(",")
+        Geste.REVEIL -> issue(
+            action(
+                ActionType.SET_ALARM,
+                SetAlarmAction.PARAM_TIME to "%02d:%02d".format(details.heure, details.minute),
+                SetAlarmAction.PARAM_DAYS to details.jours.sorted().joinToString(",")
+            )
         )
-        Geste.MODE_AVION -> action(ActionType.TOGGLE_AIRPLANE, "state" to "on")
+        Geste.MODE_AVION -> bascule(geste, details, ActionType.TOGGLE_AIRPLANE, "on")
     }
 
     /** Remet [geste] comme sur la [photo], sauf si Nico y a retouché entre-temps. */
-    suspend fun defaire(geste: Geste, photo: Int, details: Details): Boolean {
-        if (!runCatching { dejaFait(geste, details) }.getOrDefault(true)) return true
+    suspend fun defaire(geste: Geste, photo: Int, details: Details): Issue {
+        if (!runCatching { dejaFait(geste, details) }.getOrDefault(true)) return Issue.FAIT
         return when (geste) {
-            Geste.SILENCIEUX -> runCatching {
-                autoriserSonnerie()
-                when (photo / 1000) {
-                    AudioManager.RINGER_MODE_NORMAL -> {
-                        audio.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_UNMUTE, 0)
-                        audio.setStreamVolume(AudioManager.STREAM_RING, (photo % 1000).coerceAtLeast(1), 0)
+            Geste.SILENCIEUX -> {
+                val remis = runCatching {
+                    autoriserSonnerie()
+                    when (photo / 1000) {
+                        AudioManager.RINGER_MODE_NORMAL -> {
+                            audio.adjustStreamVolume(AudioManager.STREAM_RING, AudioManager.ADJUST_UNMUTE, 0)
+                            audio.setStreamVolume(AudioManager.STREAM_RING, (photo % 1000).coerceAtLeast(1), 0)
+                        }
+                        AudioManager.RINGER_MODE_VIBRATE -> audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
                     }
-                    AudioManager.RINGER_MODE_VIBRATE -> audio.ringerMode = AudioManager.RINGER_MODE_VIBRATE
-                }
-            }.onFailure { Log.w(TAG, "Son pas remis", it) }.isSuccess
-            Geste.NE_PAS_DERANGER -> action(ActionType.TOGGLE_DND, "state" to "off")
+                }.onFailure { Log.w(TAG, "Son pas remis", it) }.isSuccess
+                issue(ActionResult.Success().takeIf { remis }) { audio.ringerMode == photo / 1000 }
+            }
+            Geste.NE_PAS_DERANGER -> bascule(geste, details, ActionType.TOGGLE_DND, "off", annule = true)
             Geste.LUMINOSITE -> {
-                val niveau = reglageSysteme(Settings.System.SCREEN_BRIGHTNESS, photo % 1000)
-                if (photo >= 1000) reglageSysteme(Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC) else niveau
+                var remis = reglageSysteme(Settings.System.SCREEN_BRIGHTNESS, photo % 1000)
+                if (photo >= 1000) remis = reglageSysteme(Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC)
+                if (remis) Issue.FAIT else Issue.RATE
             }
             Geste.ECONOMISEUR -> economiseur(false)
-            Geste.BLUETOOTH -> action(ActionType.TOGGLE_BLUETOOTH, "state" to "on")
-            Geste.WIFI -> action(ActionType.TOGGLE_WIFI, "state" to "on")
-            Geste.MODE_AVION -> action(ActionType.TOGGLE_AIRPLANE, "state" to "off")
-            Geste.VOLUME, Geste.MUSIQUE, Geste.REVEIL -> true
+            Geste.BLUETOOTH -> bascule(geste, details, ActionType.TOGGLE_BLUETOOTH, "on", annule = true)
+            Geste.WIFI -> bascule(geste, details, ActionType.TOGGLE_WIFI, "on", annule = true)
+            Geste.MODE_AVION -> bascule(geste, details, ActionType.TOGGLE_AIRPLANE, "off", annule = true)
+            Geste.VOLUME, Geste.MUSIQUE, Geste.REVEIL -> Issue.FAIT
         }
     }
 
     /** Vrai si [geste] tient encore : sinon il n'y a plus rien à remettre. */
     fun tientEncore(geste: Geste, details: Details): Boolean = runCatching { dejaFait(geste, details) }.getOrDefault(false)
 
-    private suspend fun action(type: ActionType, vararg params: Pair<String, String>): Boolean {
-        val ctx = ExecutionContext(context, emptyMap(), Speaker.SILENT, shizuku)
+    private suspend fun action(type: ActionType, vararg params: Pair<String, String>): ActionResult? {
+        val ctx = ExecutionContext(context, emptyMap(), Speaker.SILENT, shizuku, peutOuvrir = { peutOuvrirDepuisLeFond(context) })
         val resultat = withTimeoutOrNull(DELAI_MS) {
-            runCatching { ActionRegistry.get(type).execute(ctx, params.toMap()) }.getOrElse { ActionResult.Failure(it.message ?: "Erreur") }
+            runCatching { ActionRegistry.get(type).execute(ctx, params.toMap()) }
+                .onFailure { Log.w(TAG, "$type a échoué", it) }
+                .getOrElse { ActionResult.Failure("Ça n'a pas marché.") }
         }
         if (resultat !is ActionResult.Success) Log.w(TAG, "$type : $resultat")
-        return resultat is ActionResult.Success
+        return resultat
+    }
+
+    private suspend fun bascule(geste: Geste, details: Details, type: ActionType, etat: String, annule: Boolean = false): Issue =
+        issue(action(type, "state" to etat)) { dejaFait(geste, details) != annule }
+
+    /** « Réussie » ne suffit pas : une action sans Shizuku peut n'avoir ouvert qu'un écran. */
+    private suspend fun issue(resultat: ActionResult?, atteint: (() -> Boolean)? = null): Issue {
+        if (resultat !is ActionResult.Success) return Issue.RATE
+        if (atteint == null) return Issue.FAIT
+        // Le Wi-Fi ou le Bluetooth mettent un moment à changer d'état.
+        repeat(12) {
+            if (runCatching(atteint).getOrDefault(false)) return Issue.FAIT
+            delay(250)
+        }
+        val ecran = resultat.message?.let { m -> DEBUTS_ECRAN.any { m.startsWith(it) } } == true
+        return if (ecran) Issue.ECRAN else Issue.RATE
     }
 
     /** Couper la sonnerie touche au mode Ne pas déranger : Shizuku peut accorder l'accès d'un coup. */
@@ -160,11 +197,13 @@ class Effets(context: Context) {
         }
     }
 
-    private suspend fun economiseur(oui: Boolean): Boolean {
-        if (shizuku.isReady() && shizuku.exec("cmd power set-mode ${if (oui) 1 else 0}").isSuccess) return true
+    private suspend fun economiseur(oui: Boolean): Issue {
         val batterie = context.getSystemService(PowerManager::class.java)
-        if (Interrupteurs.basculer(context, Interrupteurs.Cible.ECONOMISEUR, oui) { batterie.isPowerSaveMode }) return true
-        return ouvrir(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+        if (shizuku.isReady() && shizuku.exec("cmd power set-mode ${if (oui) 1 else 0}").isSuccess) {
+            return issue(ActionResult.Success()) { batterie.isPowerSaveMode == oui }
+        }
+        if (Interrupteurs.basculer(context, Interrupteurs.Cible.ECONOMISEUR, oui) { batterie.isPowerSaveMode }) return Issue.FAIT
+        return if (ouvrir(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))) Issue.ECRAN else Issue.RATE
     }
 
     private suspend fun reglageSysteme(cle: String, valeur: Int): Boolean =
@@ -172,28 +211,16 @@ class Effets(context: Context) {
         else shizuku.isReady() && shizuku.exec("settings put system $cle $valeur").isSuccess
 
     /** « Lecture » réveille la dernière appli musique ; si rien ne part, on ouvre la sienne d'abord. */
-    private suspend fun musique(): Boolean {
-        val lecture = MediaControlAction.PARAM_COMMAND to MediaControlAction.COMMAND_PLAY
-        action(ActionType.MEDIA_CONTROL, lecture)
-        if (attendreMusique()) return true
-        val appli = Prefs(context).musicPackage ?: return false
-        val intent = AppRepository(context).launchIntentFor(appli) ?: return false
-        if (!ouvrir(intent)) return false
-        delay(2_500)
-        if (audio.isMusicActive) return true
-        action(ActionType.MEDIA_CONTROL, lecture)
-        return true
-    }
-
-    private suspend fun attendreMusique(): Boolean {
-        repeat(8) {
-            delay(250)
-            if (audio.isMusicActive) return true
+    private suspend fun musique(): Issue {
+        val resultat = action(ActionType.MEDIA_CONTROL, MediaControlAction.PARAM_COMMAND to MediaControlAction.COMMAND_PLAY)
+        return when {
+            resultat is ActionResult.Success -> Issue.FAIT
+            (resultat as? ActionResult.Failure)?.reason == MediaControlAction.APPLI_OUVERTE -> Issue.ECRAN
+            else -> Issue.RATE
         }
-        return false
     }
 
-    private fun ouvrir(intent: Intent): Boolean =
+    private fun ouvrir(intent: Intent): Boolean = peutOuvrirDepuisLeFond(context) &&
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
 
     private fun luminosite(): Int = Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
@@ -209,7 +236,11 @@ class Effets(context: Context) {
 
     companion object {
         private const val TAG = "NICO_PROP"
-        private const val DELAI_MS = 17_000L
+        private const val DELAI_MS = 26_000L
+
+        /** Messages des actions qui n'ont fait qu'ouvrir un écran (voir SystemActions). */
+        private val DEBUTS_ECRAN = listOf("Panneau ", "Réglages ", "Fenêtre ", "Autorise ")
+        private val PAR_INTERRUPTEUR = setOf(Geste.WIFI, Geste.BLUETOOTH, Geste.MODE_AVION, Geste.ECONOMISEUR)
 
         fun avion(context: Context): Boolean = Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
     }

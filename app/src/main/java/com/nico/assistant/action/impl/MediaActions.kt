@@ -17,6 +17,8 @@ import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.apps.AppRepository
 import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.prefs.Prefs
+import kotlinx.coroutines.delay
 
 /**
  * Stratégie A de la V1 : demander à l'app musique de chercher, par intent.
@@ -50,8 +52,9 @@ class PlayMusicSearchAction : Action {
         for (intent in searchIntents(pkg, query)) {
             val result = ctx.launch(intent)
             if (result is ActionResult.Success) return ActionResult.Success("Recherche « $query »")
+            if ((result as ActionResult.Failure).reason == OUVERTURE_BLOQUEE) return result
         }
-        return ActionResult.Failure("Aucun intent de recherche accepté par $pkg")
+        return ActionResult.Failure("L'appli musique n'accepte pas la recherche")
     }
 
     companion object {
@@ -150,6 +153,9 @@ class MediaControlAction : Action {
         )
     )
 
+    /** Relancer peut demander d'ouvrir l'appli musique et d'attendre qu'elle démarre. */
+    override fun timeoutMs(params: Map<String, String>): Long = 15_000L
+
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val command = params[PARAM_COMMAND]?.trim()?.lowercase() ?: COMMAND_PLAY_PAUSE
         val keyCode = KEY_CODES[command]
@@ -158,12 +164,38 @@ class MediaControlAction : Action {
         val audio = ctx.context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ActionResult.Failure("Service audio indisponible")
 
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
-        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+        if (command == COMMAND_PLAY && !audio.isMusicActive) return relancer(ctx, audio)
+        appuyer(audio, keyCode)
         return ActionResult.Success()
     }
 
+    /** La touche « lecture » part dans le vide quand aucun lecteur n'attend : on ouvre alors l'appli musique. */
+    private suspend fun relancer(ctx: ExecutionContext, audio: AudioManager): ActionResult {
+        appuyer(audio, KeyEvent.KEYCODE_MEDIA_PLAY)
+        if (demarre(audio)) return ActionResult.Success()
+        val appli = Prefs(ctx.context).musicPackage?.let { AppRepository(ctx.context).launchIntentFor(it) }
+            ?: return ActionResult.Failure("Il n'y a pas de musique en attente. Dis-moi quoi mettre.")
+        ctx.launch(appli).let { if (it is ActionResult.Failure) return it }
+        delay(2_500)
+        if (!audio.isMusicActive) appuyer(audio, KeyEvent.KEYCODE_MEDIA_PLAY)
+        return if (demarre(audio)) ActionResult.Success() else ActionResult.Failure(APPLI_OUVERTE)
+    }
+
+    private fun appuyer(audio: AudioManager, touche: Int) {
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, touche))
+        audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, touche))
+    }
+
+    private suspend fun demarre(audio: AudioManager): Boolean {
+        repeat(8) {
+            if (audio.isMusicActive) return true
+            delay(250)
+        }
+        return audio.isMusicActive
+    }
+
     companion object {
+        const val APPLI_OUVERTE = "J'ai ouvert ton appli de musique, mais rien ne s'est lancé."
         const val PARAM_COMMAND = "command"
         const val COMMAND_PLAY_PAUSE = "playpause"
         const val COMMAND_PLAY = "play"

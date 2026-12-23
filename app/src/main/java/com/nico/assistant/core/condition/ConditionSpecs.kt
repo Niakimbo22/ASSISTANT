@@ -24,18 +24,7 @@ object ConditionSpecs {
                 key = "days",
                 label = "Jours",
                 type = ParamType.TEXT,
-                default = "MON,TUE,WED,THU,FRI",
-                hint = "Codes à trois lettres séparés par des virgules"
-            )
-        )
-
-        ConditionType.WIFI_CONNECTED -> listOf(
-            ParamSpec(
-                key = "ssid",
-                label = "Nom du réseau",
-                type = ParamType.TEXT,
-                required = false,
-                hint = "Vide = n'importe quel réseau"
+                default = "MON,TUE,WED,THU,FRI"
             )
         )
 
@@ -57,7 +46,24 @@ object ConditionSpecs {
             ParamSpec(key = "package", label = "Application", type = ParamType.APP_PICKER)
         )
 
-        ConditionType.CHARGING, ConditionType.HEADPHONES_PLUGGED -> emptyList()
+        ConditionType.WIFI_CONNECTED, ConditionType.CHARGING, ConditionType.HEADPHONES_PLUGGED -> emptyList()
+    }
+
+    /** Dans l'ordre affiché, du lundi (1) au dimanche (7). Le format stocké reste « MON,TUE ». */
+    private val JOURS = listOf("MON" to "lun", "TUE" to "mar", "WED" to "mer", "THU" to "jeu", "FRI" to "ven", "SAT" to "sam", "SUN" to "dim")
+
+    fun joursDe(valeur: String?): Set<Int> {
+        val codes = valeur.orEmpty().split(",").map { it.trim().uppercase() }
+        return JOURS.indices.filter { JOURS[it].first in codes }.map { it + 1 }.toSet()
+    }
+
+    fun codesDe(jours: Set<Int>): String = jours.sorted().mapNotNull { JOURS.getOrNull(it - 1)?.first }.joinToString(",")
+
+    /** « Lun, mar, mer » ; rien de coché veut dire tous les jours. */
+    fun resumeJours(valeur: String?): String {
+        val jours = joursDe(valeur).sorted()
+        if (jours.isEmpty() || jours.size == 7) return "Tous les jours"
+        return jours.joinToString(", ") { JOURS[it - 1].second }.replaceFirstChar { it.uppercase() }
     }
 
     /** Valeurs par défaut d'une condition qu'on vient d'ajouter. */
@@ -68,7 +74,10 @@ object ConditionSpecs {
     fun summarize(condition: Condition): String {
         val details = condition.params.entries
             .filter { it.value.isNotBlank() }
-            .joinToString(" · ") { "${it.key} = ${it.value}" }
+            .joinToString(" · ") {
+                if (it.key == "ssid") "réseau « ${it.value} » : le nom n'est plus vérifiable, recrée la condition"
+                else "${it.key} = ${it.value}"
+            }
         return if (condition.negated) {
             listOf("inversée", details).filter { it.isNotBlank() }.joinToString(" · ")
         } else {

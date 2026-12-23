@@ -44,10 +44,19 @@ class AutomationListViewModel(application: Application) : AndroidViewModel(appli
     val recentlyDeleted: StateFlow<Automation?> = _recentlyDeleted.asStateFlow()
 
     /** Nombre total d'automatisations et nombre d'actives, pour le sous-titre de la liste. */
-    val totals: StateFlow<Pair<Int, Int>> =
+    // `null` tant que la base n'a pas répondu : sinon les suggestions clignotent à chaque lancement.
+    val totals: StateFlow<Pair<Int, Int>?> =
         repository.observeAll()
             .map { list -> list.size to list.count { it.enabled } }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0 to 0)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Suggestions ajoutées depuis l'écran vide : le bloc reste tant qu'on n'a pas fini. */
+    private val _ajoutees = MutableStateFlow<Set<String>>(emptySet())
+    val ajoutees: StateFlow<Set<String>> = _ajoutees.asStateFlow()
+
+    fun finirAjout() {
+        _ajoutees.value = emptySet()
+    }
 
     val automations: StateFlow<List<Automation>> =
         combine(repository.observeAll(), _query) { list, query ->
@@ -80,6 +89,7 @@ class AutomationListViewModel(application: Application) : AndroidViewModel(appli
 
     /** Crée directement une automatisation depuis un modèle de l'écran vide. */
     fun createFromTemplate(template: Automation) {
+        _ajoutees.value = _ajoutees.value + template.name
         viewModelScope.launch { repository.save(AutomationTemplates.instantiate(template)) }
     }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -51,7 +52,9 @@ import com.nico.assistant.ui.theme.TalosOrb
 fun TalosSetupScreen(
     onBack: () -> Unit,
     onRequestPermission: (Permission) -> Unit,
-    onApprendreVoix: () -> Unit = {}
+    onApprendreVoix: () -> Unit = {},
+    /** Le même interrupteur que l'accueil : c'est lui qui demande le micro s'il manque. */
+    onToggle: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
@@ -61,6 +64,8 @@ fun TalosSetupScreen(
 
     var word by remember { mutableStateOf(WakeWord.from(prefs.wakeWord)) }
     var enabled by remember { mutableStateOf(prefs.wakeEnabled) }
+    // La notification, l'accueil ou la demande d'autorisation ont pu le changer.
+    LaunchedEffect(status, resume) { enabled = prefs.wakeEnabled }
 
     IosScreen(
         title = "Écoute permanente",
@@ -103,8 +108,8 @@ fun TalosSetupScreen(
                         title = "Écoute permanente",
                         icon = { IosIconTile(Symbols.HearingFilled, colors.purple) },
                         accessory = IosAccessory.Switch(enabled) { on ->
-                            enabled = on
-                            if (on) TalosService.start(context) else TalosService.stop(context)
+                            onToggle(on)
+                            enabled = prefs.wakeEnabled
                         }
                     )
                 }
@@ -243,6 +248,7 @@ fun TalosSetupScreen(
                         IosRow(
                             title = permission.title,
                             subtitle = permission.why,
+                            subtitleMaxLines = 3,
                             icon = {
                                 IosIconTile(if (ok) Symbols.Check else Symbols.WarningFilled, if (ok) colors.green else colors.orange)
                             },
@@ -266,6 +272,8 @@ internal fun SectionConfiance(
     onChoisir: (Float) -> Unit
 ) {
     val colors = Ios.colors
+    // Un toucher bouge et relâche d'un coup, avant que l'écran soit recomposé avec la nouvelle valeur.
+    var visee by remember(confiance) { mutableFloatStateOf(confiance) }
     IosSection(
         header = "Confiance pour se réveiller",
         footer = "Plus haut : il se réveille moins pour rien, mais il faut l'appeler clairement. S'il ne t'entend plus, baisse un peu."
@@ -278,9 +286,9 @@ internal fun SectionConfiance(
                 }
                 IosSlider(
                     value = confiance,
-                    onValueChange = onBouger,
+                    onValueChange = { visee = it; onBouger(it) },
                     range = WakeEngine.CONFIANCE_MIN..WakeEngine.CONFIANCE_MAX,
-                    onValueChangeFinished = { onChoisir(confiance) }
+                    onValueChangeFinished = { onChoisir(visee) }
                 )
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
                     Text("Facile à réveiller", style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.weight(1f))

@@ -7,6 +7,7 @@ import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.util.Log
 import com.nico.assistant.core.pipeline.Chrono
+import com.nico.assistant.tts.FocusVoix
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,12 @@ object VoixNaturelle {
     private const val RETARD_MS = 150
     private const val FIN_MS = 150L
 
+    /** Le retard d'une sortie Bluetooth lente, et un peu plus. */
+    private const val MARGE_FIN_NS = 1_500_000_000L
+
+    /** Rien n'est sorti depuis tout ce temps : la voix d'Android prend le relais. */
+    private const val BLOCAGE_NS = 5_000_000_000L
+
     /**
      * Silence joué après le dernier mot. Certaines sorties (Bluetooth surtout) se disent finies
      * avant que le son soit sorti : ce qui se perd alors est ce silence, pas la fin de la phrase.
@@ -50,7 +57,11 @@ object VoixNaturelle {
     private val verrou = Mutex()
     private var moteur: MoteurSupertonic? = null
     private var style: Pair<VoixSupertonic, StyleVoix>? = null
+    @Volatile
     private var liberation: Job? = null
+
+    /** Le modèle chargé finira-t-il par être rendu ? Pour les tests. */
+    internal val liberationProgrammee: Boolean get() = liberation?.isActive == true
 
     /** La prise de parole à laquelle on peut encore ajouter des phrases. */
     private var lecture: Lecture? = null
@@ -92,7 +103,9 @@ object VoixNaturelle {
 
     /** Coupe ce qui est en cours et dit [texte]. */
     fun dire(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit) {
-        arreter()
+        // Le focus reste pris d'une phrase à l'autre : la musique ne remonte pas entre les deux.
+        if (texte.isBlank()) return arreter()
+        taire()
         ajouter(context, texte, voix, vitesse, surEchec)
         finir()
     }
@@ -128,6 +141,7 @@ object VoixNaturelle {
         lecture = l
         audible = l
         parle = true
+        FocusVoix.prendre(app, this)
         l.job = scope.launch {
             try {
                 lire(l, app, voix, vitesse)
@@ -138,7 +152,7 @@ object VoixNaturelle {
                 // Coupé pendant une écriture : l'erreur vient de la coupure, la voix de secours ne doit pas prendre le relais.
                 if (!isActive) throw CancellationException("Coupé")
                 Log.e(TAG, "Voix naturelle indisponible", e)
-                _erreur.value = "${e::class.simpleName} : ${e.message.orEmpty().take(160)}"
+                _erreur.value = if (e is OutOfMemoryError) "Pas assez de mémoire libre sur le téléphone." else "Si ça revient, supprime la voix et retélécharge-la."
                 l.enPanne = true
                 val reste = generateSequence { l.restantes.poll() }.joinToString(" ")
                 if (reste.isNotBlank()) surEchec(reste)
@@ -150,6 +164,7 @@ object VoixNaturelle {
                     if (audible === l) {
                         audible = null
                         parle = false
+                        FocusVoix.rendre(this@VoixNaturelle)
                     }
                 }
                 garder()
@@ -195,7 +210,10 @@ object VoixNaturelle {
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
         // donnée par Android peut être en avance : le son dure au moins sa propre durée.
         val fin = finAuPlusTot(debut, niveaux.ecrits, m.frequence)
-        while (isActive && (joue(p) < niveaux.ecrits || System.nanoTime() < fin)) delay(20)
+        // Sans horodatage d'Android, [joue] reste 150 ms en retard et n'atteint jamais la fin :
+        // sans limite, Talos se croirait toujours en train de parler et ignorerait son nom.
+        val limite = maxOf(fin, System.nanoTime() + p.bufferSizeInFrames * 1_000_000_000L / m.frequence) + MARGE_FIN_NS
+        while (isActive && finEnAttente(System.nanoTime(), joue(p), niveaux.ecrits, fin, limite)) delay(20)
         delay(FIN_MS)
     }
 
@@ -203,16 +221,26 @@ object VoixNaturelle {
     internal fun finAuPlusTot(debut: Long, echantillons: Long, frequence: Int): Long =
         debut + echantillons * 1_000_000_000L / frequence
 
-    /** Écrit par petits blocs : une coupure se fait aussitôt, pas à la fin de la phrase. */
+    /** Faut-il encore attendre ? Oui tant que tout n'est pas joué, jamais après [limite]. */
+    internal fun finEnAttente(maintenant: Long, joues: Long, ecrits: Long, fin: Long, limite: Long): Boolean =
+        maintenant < limite && (joues < ecrits || maintenant < fin)
+
+    /** Écrit par petits blocs, sans jamais bloquer : une coupure se fait aussitôt, et une sortie audio figée se remarque. */
     private suspend fun ecrire(p: AudioTrack, onde: FloatArray) {
         val bloc = p.sampleRate / 25
         var i = 0
+        var avance = System.nanoTime()
         while (i < onde.size) {
             currentCoroutineContext().ensureActive()
-            val n = p.write(onde, i, minOf(bloc, onde.size - i), AudioTrack.WRITE_BLOCKING)
+            val n = p.write(onde, i, minOf(bloc, onde.size - i), AudioTrack.WRITE_NON_BLOCKING)
             if (n < 0) throw IllegalStateException("AudioTrack : erreur $n")
-            // Piste mise en pause par une coupure : l'annulation arrive juste après.
-            if (n == 0) delay(5)
+            // Tampon plein : on attend qu'un bout soit joué. Piste en pause : l'annulation arrive juste après.
+            if (n == 0) {
+                check(System.nanoTime() - avance < BLOCAGE_NS) { "La sortie audio ne joue plus" }
+                delay(10)
+                continue
+            }
+            avance = System.nanoTime()
             niveaux.ajouter(onde, i, n)
             i += n
         }
@@ -230,6 +258,11 @@ object VoixNaturelle {
     /** Tait Talos immédiatement. */
     @Synchronized
     fun arreter() {
+        taire()
+        FocusVoix.rendre(this)
+    }
+
+    private fun taire() {
         lecture = null
         audible?.let(::couper)
         audible = null
@@ -268,8 +301,12 @@ object VoixNaturelle {
     /** Charge le modèle à l'avance (ouverture de la carte d'écoute) : la réponse part plus vite. */
     fun prechauffer(context: Context, voix: VoixSupertonic) {
         val app = context.applicationContext
-        if (!estDisponible(app) || (moteur != null && style?.first == voix)) return
-        scope.launch { runCatching { preparer(app, voix) } }
+        if (!estDisponible(app)) return
+        scope.launch {
+            runCatching { preparer(app, voix) }
+            // Sans cela, un modèle chargé sans que Talos parle ensuite restait en mémoire.
+            garder()
+        }
     }
 
     private suspend fun preparer(app: Context, voix: VoixSupertonic): Pair<MoteurSupertonic, StyleVoix> = verrou.withLock {
@@ -306,6 +343,7 @@ object VoixNaturelle {
     }
 
     /** Le modèle occupe ~400 Mo : libéré après quelques minutes sans parler. */
+    @Synchronized
     private fun garder() {
         liberation?.cancel()
         liberation = scope.launch {

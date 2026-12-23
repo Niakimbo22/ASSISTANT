@@ -1,6 +1,10 @@
 package com.nico.assistant.ui.editor
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.nico.assistant.core.session.MicArbiter
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nico.assistant.core.executor.ActionExecutor
@@ -55,23 +59,39 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     private val _dictation = MutableStateFlow<Dictation?>(null)
     val dictation: StateFlow<Dictation?> = _dictation.asStateFlow()
     private var dictationJob: Job? = null
+    private var derniereDictee: Job? = null
 
+    /** Le brouillon tel qu'ouvert : ce qui en diffère serait perdu en quittant. */
+    private var origine = _draft.value
+
+    /** La phrase tapée mais pas encore ajoutée. */
+    var saisie by mutableStateOf("")
+
+    /** Faux dans un processus tout neuf : il n'y a alors aucun brouillon à réafficher. */
+    var charge = false
+        private set
+
+    val modifie: Boolean get() = _draft.value.automation != origine.automation || saisie.isNotBlank()
+
+    private fun ouvrir(brouillon: EditorDraft) {
+        stopDictation()
+        _saved.value = false
+        _testReport.value = null
+        saisie = ""
+        charge = true
+        _draft.value = brouillon
+        origine = brouillon
+    }
 
     /**
      * @param automationId `null` pour une création.
      * @param initialPhrase phrase entendue mais non reconnue, pré-remplie depuis le NoMatch.
      */
     fun load(automationId: String?, initialPhrase: String? = null) {
-        stopDictation()
-        _saved.value = false
-        _testReport.value = null
-        if (automationId == null) {
-            _draft.value = EditorDraft.blank(initialPhrase)
-            return
-        }
+        ouvrir(EditorDraft.blank(initialPhrase))
+        if (automationId == null) return
         viewModelScope.launch {
-            val existing = repository.getById(automationId)
-            _draft.value = existing?.let { EditorDraft.of(it) } ?: EditorDraft.blank(initialPhrase)
+            repository.getById(automationId)?.let { ouvrir(EditorDraft.of(it)) }
         }
     }
 
@@ -79,12 +99,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
      * Ouverture depuis la liste : l'automatisation est déjà en mémoire, le brouillon est prêt
      * dès la première image — c'est ce qui permet au nom de glisser de la carte à l'éditeur.
      */
-    fun edit(automation: Automation) {
-        stopDictation()
-        _saved.value = false
-        _testReport.value = null
-        _draft.value = EditorDraft.of(automation)
-    }
+    fun edit(automation: Automation) = ouvrir(EditorDraft.of(automation))
 
     private fun update(transform: (EditorDraft) -> EditorDraft) {
         _draft.value = transform(_draft.value)
@@ -155,8 +170,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             stopDictation()
             return
         }
-        _dictation.value = Dictation()
+        val precedente = derniereDictee
         dictationJob = viewModelScope.launch {
+            // La précédente doit avoir rendu le micro avant qu'on le reprenne.
+            precedente?.join()
+            _dictation.value = Dictation()
+            // L'écoute permanente lâche le micro le temps de la dictée.
+            val ticket = MicArbiter.borrow()
             try {
                 SpeechManager(getApplication<Application>()).listen().collect { event ->
                     when (event) {
@@ -171,9 +191,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             } finally {
+                MicArbiter.giveBack(ticket)
                 if (_dictation.value?.error == null) _dictation.value = null
             }
         }
+        derniereDictee = dictationJob
     }
 
     fun stopDictation() {

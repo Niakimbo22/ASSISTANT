@@ -12,6 +12,9 @@ object TextUtils {
 
     private val COMBINING_MARKS = Regex("\\p{InCombiningDiacriticalMarks}+")
 
+    private const val DEBUT = "(?<![\\p{L}\\p{N}])"
+    private const val FIN = "(?![\\p{L}\\p{N}])"
+
     /**
      * Minuscule + suppression des accents + apostrophes converties en espaces
      * (« l'application » -> « l application ») + espaces compactés.
@@ -27,7 +30,7 @@ object TextUtils {
     /**
      * Score de correspondance simple entre une requête et un candidat (0f..1f).
      * Priorité : égalité > le candidat contient la requête > la requête contient
-     * le candidat > sinon 0. Sert au matching flou des contacts et des applis.
+     * le candidat > sinon 0. Sert au matching flou des applis.
      */
     fun fuzzyScore(query: String, candidate: String): Float {
         val q = normalize(query)
@@ -35,8 +38,9 @@ object TextUtils {
         if (q.isEmpty() || c.isEmpty()) return 0f
         return when {
             q == c -> 1f
-            c.contains(q) -> 0.8f + (q.length.toFloat() / c.length.toFloat()) * 0.2f
-            q.contains(c) -> 0.6f
+            // Début de mot exigé, sinon « netflix » lançait l'appli « X ».
+            q.length >= 3 && Regex("$DEBUT${Regex.escape(q)}").containsMatchIn(c) -> 0.8f + (q.length.toFloat() / c.length.toFloat()) * 0.2f
+            c.length >= 4 && Regex("$DEBUT${Regex.escape(c)}$FIN").containsMatchIn(q) -> 0.6f
             else -> 0f
         }
     }

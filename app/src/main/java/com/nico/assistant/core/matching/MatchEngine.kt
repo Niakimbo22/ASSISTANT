@@ -107,6 +107,8 @@ class MatchEngine(
 
         val phrase = TextNormalizer.normalize(rawPhrase)
         if (phrase.isEmpty()) return Scored.NONE
+        // « n'appelle pas papa » ressemble trop à « appelle papa » : jamais un raccourci à l'envers.
+        if (NEGATION.containsMatchIn(input) && !NEGATION.containsMatchIn(phrase)) return Scored.NONE
 
         // Une phrase à trous est toujours évaluée par regex, quel que soit le mode.
         if (SlotExtractor.hasSlots(phrase)) return scoreWithSlots(input, phrase)
@@ -182,6 +184,9 @@ class MatchEngine(
     companion object {
         /** Slot système : la phrase complète entendue, brute. */
         const val SLOT_TEXTE = "texte"
+
+        /** Un ordre retourné, en tête de phrase : « n'appelle pas », « mets pas », « surtout pas ». Pas « ne pas déranger ». */
+        private val NEGATION = Regex("^(?:(?:non|mais|surtout|s il te plait) )*(?:(?:ne|n) \\w+ (?:pas|plus|jamais|rien)\\b|(?!ne )\\w+ (?:pas|jamais)\\b)")
 
         private const val CONTAINS_SCORE = 0.85f
         private const val REGEX_SCORE = 0.95f

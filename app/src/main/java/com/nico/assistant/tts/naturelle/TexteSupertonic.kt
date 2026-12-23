@@ -53,7 +53,7 @@ object TexteSupertonic {
      * première phrase pendant que la suivante se calcule.
      */
     fun morceaux(texte: String, max: Int = 200): List<String> {
-        val phrases = texte.trim().split(Regex("(?<=[.!?…])\\s+|\\n+")).map { it.trim() }.filter { it.isNotEmpty() }
+        val phrases = texte.trim().split(Regex("(?<=[.!?…])(?<!\\bM\\.)(?<!\\bMM\\.)(?<!\\bDr\\.)\\s+|\\n+")).map { it.trim() }.filter { it.isNotEmpty() }
         val resultat = mutableListOf<String>()
         var courant = ""
         for (phrase in phrases) {

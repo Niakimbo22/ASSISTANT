@@ -76,7 +76,8 @@ fun ReglagesIaScreen(onBack: () -> Unit, onDiscuter: () -> Unit) {
                 IosSectionGap()
             }
         }
-        if (cerveau != ChoixCerveau.AUCUN) {
+        val ia = cerveau != ChoixCerveau.AUCUN
+        if (ia) {
             item(key = "toi") {
                 SectionToi(reglages)
                 IosSectionGap()
@@ -85,22 +86,25 @@ fun ReglagesIaScreen(onBack: () -> Unit, onDiscuter: () -> Unit) {
                 SectionCapacites(reglages)
                 IosSectionGap()
             }
-            item(key = "ecoute") {
-                SectionEcoute()
-                IosSectionGap()
-            }
-            item(key = "rythme") {
-                SectionRythme(reglages)
-                IosSectionGap()
-            }
-            item(key = "personnalite") {
-                SectionPersonnalite(reglages)
-                IosSectionGap()
-            }
-            item(key = "voix") {
-                SectionVoix(reglages)
-                IosSectionGap()
-            }
+        }
+        // Écoute, rythme et voix servent aussi sans IA.
+        item(key = "ecoute") {
+            SectionEcoute()
+            IosSectionGap()
+        }
+        item(key = "rythme") {
+            SectionRythme(reglages)
+            IosSectionGap()
+        }
+        if (ia) item(key = "personnalite") {
+            SectionPersonnalite(reglages)
+            IosSectionGap()
+        }
+        item(key = "voix") {
+            SectionVoix(reglages)
+            IosSectionGap()
+        }
+        if (ia) {
             item(key = "memoire") {
                 SectionConnaissance(reglages, onDiscuter)
                 IosSectionGap()

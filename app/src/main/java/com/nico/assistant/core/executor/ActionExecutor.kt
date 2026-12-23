@@ -2,12 +2,14 @@ package com.nico.assistant.core.executor
 
 import com.nico.assistant.ia.savoir.Cartes
 import android.content.Context
+import android.media.AudioManager
 import android.util.Log
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.Backend
+import com.nico.assistant.action.impl.peutOuvrirDepuisLeFond
 import com.nico.assistant.core.condition.ConditionEvaluator
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.data.repo.AutomationRepository
@@ -37,6 +39,17 @@ fun interface BackendAvailability {
     }
 }
 
+/** Est-ce qu'une musique se fait entendre en ce moment ? */
+fun interface SondeMusique {
+    fun joue(): Boolean
+
+    companion object {
+        fun de(context: Context) = SondeMusique {
+            context.getSystemService(AudioManager::class.java)?.isMusicActive == true
+        }
+    }
+}
+
 /**
  * Déroule la chaîne d'actions d'une automatisation (spec §5.5).
  *
@@ -52,7 +65,9 @@ class ActionExecutor(
     private val lookup: (ActionType) -> Action? = ActionRegistry::find,
     private val availability: BackendAvailability = BackendAvailability.forShizuku(shizuku),
     private val conditions: ConditionEvaluator = ConditionEvaluator(appContext),
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val musique: SondeMusique = SondeMusique.de(appContext),
+    private val peutOuvrir: () -> Boolean = { peutOuvrirDepuisLeFond(appContext) }
 ) : SubAutomationRunner {
 
     /**
@@ -92,15 +107,21 @@ class ActionExecutor(
             shizuku = shizuku,
             subRunner = this,
             depth = depth,
-            visited = visited + automation.id
+            visited = visited + automation.id,
+            peutOuvrir = peutOuvrir
         )
 
         val outcomes = mutableListOf<ActionOutcome>()
         var stoppedEarly = false
+        var musiqueAvant = false
 
         // La liste métier est déjà dans l'ordre de la chaîne (cf. mappers).
         for (spec in automation.actions) {
             if (spec.delayMsBefore > 0) delay(spec.delayMsBefore)
+
+            // La recherche a suffi : retaper par-dessus couperait la musique qui vient de partir.
+            if (spec.type == ActionType.PLAY_MUSIC_UI && !musiqueAvant && rechercheReussie(outcomes.lastOrNull()) && musiqueDemarre()) continue
+            if (spec.type == ActionType.PLAY_MUSIC_SEARCH) musiqueAvant = musique.joue()
 
             val result = runSingle(ctx, lookup(spec.type), spec.params, allSlots, spec.type.name)
             outcomes += ActionOutcome(spec, result)
@@ -119,6 +140,17 @@ class ActionExecutor(
         return report
     }
 
+    private fun rechercheReussie(precedente: ActionOutcome?) =
+        precedente?.spec?.type == ActionType.PLAY_MUSIC_SEARCH && precedente.succeeded
+
+    private suspend fun musiqueDemarre(): Boolean {
+        repeat(10) {
+            if (musique.joue()) return true
+            delay(250)
+        }
+        return musique.joue()
+    }
+
     private suspend fun runSingle(
         ctx: ExecutionContext,
         action: Action?,
@@ -131,10 +163,22 @@ class ActionExecutor(
         }
         // Une action qui sait se rabattre a le droit d'essayer même sans son backend.
         if (!availability.isAvailable(action.backend) && !action.hasFallback) {
-            return ActionResult.Failure("${action.backend} indisponible")
+            val moyen = when (action.backend) {
+                Backend.ACCESSIBILITY -> "Service d'accessibilité désactivé"
+                Backend.SHIZUKU -> "Shizuku n'est pas lancé."
+                else -> "${action.label} n'est pas possible sur ce téléphone."
+            }
+            return ActionResult.Failure(moyen)
         }
 
         val resolved = SlotResolver.resolveAll(params, slots)
+
+        // « {contact} » resté tel quel partirait dans un message ou une recherche. Une commande peut en contenir.
+        if (action.type != ActionType.RUN_SHELL && action.type != ActionType.SEND_INTENT) {
+            resolved.values.firstNotNullOfOrNull(SlotResolver::manquant)?.let {
+                return ActionResult.Failure("Il me manque « $it » : ce raccourci s'essaie à la voix.")
+            }
+        }
 
         val budget = action.timeoutMs(resolved)
 
@@ -147,7 +191,9 @@ class ActionExecutor(
             // L'appelant a annulé : ce n'est pas un échec d'action, ça doit remonter.
             throw cancellation
         } catch (error: Exception) {
-            ActionResult.Failure(error.message ?: "Erreur inconnue")
+            // Le texte d'une exception est en anglais : au journal, pas à l'oreille.
+            Log.w(TAG, "${action.label} a planté", error)
+            ActionResult.Failure("${action.label} a planté")
         }
     }
 
