@@ -363,7 +363,7 @@ class SendIntentAction : Action {
 }
 
 /** Clock (NC.OS) quand elle est là : sinon Android demande à chaque fois quelle horloge utiliser. */
-private fun ExecutionContext.lancerHorloge(intent: Intent, message: String): ActionResult {
+internal fun ExecutionContext.lancerHorloge(intent: Intent, message: String): ActionResult {
     if (ClientNcos.installee(context, AppNcos.CLOCK)) {
         val r = launch(Intent(intent).setPackage(AppNcos.CLOCK.paquet), message)
         if (r is ActionResult.Success) return r

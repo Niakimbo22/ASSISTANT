@@ -29,6 +29,12 @@ interface Repertoire {
 
     /** Applis NC.OS installées. Pas encore raccordée, l'appli est nommée et Talos dit comment faire. */
     fun ncos(): Set<AppNcos> = emptySet()
+
+    /** L'historique d'appels est-il ouvert à Talos ? */
+    fun historiqueLisible(): Boolean = false
+
+    /** @see JournalAppels.dernier */
+    fun dernierAppel(recu: Boolean = false, manque: Boolean = false): AppelPasse? = null
 }
 
 class RepertoireAndroid(context: Context) : Repertoire {
@@ -39,6 +45,10 @@ class RepertoireAndroid(context: Context) : Repertoire {
     @Volatile private var luesA = 0L
 
     override fun ncos(): Set<AppNcos> = ClientNcos.installees(app)
+
+    override fun historiqueLisible(): Boolean = JournalAppels.lisible(app)
+
+    override fun dernierAppel(recu: Boolean, manque: Boolean): AppelPasse? = JournalAppels.dernier(app, recu, manque)
 
     override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
 

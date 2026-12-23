@@ -56,6 +56,16 @@ data class Comprehension(val commandes: List<Commande>, val question: Precision?
 /** Le téléphone tel qu'il est à l'instant de la demande. */
 data class Instant(val maintenant: Long, val batterie: Int?)
 
+/** Un appel : rien ne part sans la réponse à [question]. */
+internal fun commandeAppel(nom: String, numero: String, lisible: String?, question: String, hautParleur: Boolean = false) = Commande(
+    "Appeler $nom",
+    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur }).toMap(), critical = true)),
+    "J'appelle $nom${if (hautParleur) " en haut-parleur" else ""}.",
+    confirmation = Question(question, lisible),
+    // « et mets le haut-parleur » fait partie de l'appel : ce n'est pas une seconde demande.
+    libre = !hautParleur, direAvant = true
+)
+
 /**
  * Le moteur de commandes de Talos : comprend les demandes simples sur le téléphone, sans
  * Internet ni IA, avec des règles de français parlé.
@@ -157,6 +167,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val n = p.norme
             if (n.isEmpty()) return null
             ncos(p)?.let { return it }
+            PhrasesUtiles.comprendre(p, repertoire, instant.maintenant)?.let { return Comprehension(it) }
             return (info(n) ?: bascule(n) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)?.let(::Comprehension)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n)?.let(::Comprehension) ?: titre(p)?.let(::Comprehension)
@@ -508,14 +519,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 if (qui.vide) return null
             }
             fun appeler(nom: String, numero: String, lisible: String?) = Comprehension(
-                Commande(
-                    "Appeler $nom",
-                    listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur != null }).toMap(), critical = true)),
-                    "J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""}.",
-                    confirmation = Question("J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""} ?", lisible),
-                    // « et mets le haut-parleur » fait partie de l'appel : ce n'est pas une seconde demande.
-                    libre = hautParleur == null, direAvant = true
-                )
+                commandeAppel(nom, numero, lisible, "J'appelle $nom${if (hautParleur != null) " en haut-parleur" else ""} ?", hautParleur != null)
             )
             numero(qui)?.let { return appeler("le $it", it.filter { c -> c.isDigit() || c == '+' }, null) }
             val nom = qui.norme.replace(Regex(" sur son (?:portable|mobile|telephone)$"), "")

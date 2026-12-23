@@ -3,6 +3,7 @@ package com.nico.assistant.action.impl
 import android.app.Application
 import android.app.SearchManager
 import android.content.Intent
+import android.provider.AlarmClock
 import android.net.wifi.WifiManager
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +19,8 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -49,6 +52,54 @@ class ActionsTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    // --- Annuler un réveil ---------------------------------------------------
+
+    @Test
+    fun `annuler tous les reveils`() = runTest {
+        val result = CancelAlarmAction().execute(ctx, mapOf("quoi" to "tout"))
+
+        assertTrue(result is ActionResult.Success)
+        val intent = lastActivity()
+        assertEquals(AlarmClock.ACTION_DISMISS_ALARM, intent.action)
+        assertEquals(AlarmClock.ALARM_SEARCH_MODE_ALL, intent.getStringExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE))
+    }
+
+    @Test
+    fun `annuler le reveil d une heure`() = runTest {
+        CancelAlarmAction().execute(ctx, mapOf("quoi" to "heure", "time" to "19:30"))
+
+        val intent = lastActivity()
+        assertEquals(AlarmClock.ALARM_SEARCH_MODE_TIME, intent.getStringExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE))
+        assertEquals(19, intent.getIntExtra(AlarmClock.EXTRA_HOUR, -1))
+        assertEquals(30, intent.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
+        assertTrue(intent.getBooleanExtra(AlarmClock.EXTRA_IS_PM, false))
+    }
+
+    @Test
+    fun `arreter ce qui sonne n envoie aucun mode`() = runTest {
+        CancelAlarmAction().execute(ctx, mapOf("quoi" to "sonne"))
+
+        val intent = lastActivity()
+        assertEquals(AlarmClock.ACTION_DISMISS_ALARM, intent.action)
+        assertFalse(intent.hasExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE))
+    }
+
+    @Test
+    fun `sans heure lisible, aucun reveil n est touche`() = runTest {
+        for (heure in listOf("", "7 heures", "25:00")) {
+            val result = CancelAlarmAction().execute(ctx, mapOf("quoi" to "heure", "time" to heure))
+            assertTrue(heure, result is ActionResult.Failure)
+        }
+        assertNull(shadowOf(application).nextStartedActivity)
+    }
+
+    @Test
+    fun `sans appli horloge, l echec est une phrase complete`() = runTest {
+        shadowOf(application).checkActivities(true)
+        val result = CancelAlarmAction().execute(ctx, mapOf("quoi" to "tout")) as ActionResult.Failure
+        assertEquals("Aucune appli de ton téléphone ne sait annuler un réveil à ma demande.", result.reason)
     }
 
     // --- Applications & web --------------------------------------------------
