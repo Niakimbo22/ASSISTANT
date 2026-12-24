@@ -26,9 +26,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.core.condition.ConditionSpecs
 import com.nico.assistant.core.creation.Creation
 import com.nico.assistant.core.creation.Idee
+import com.nico.assistant.core.moteur.ContactTel
+import com.nico.assistant.core.moteur.Instant
+import com.nico.assistant.core.moteur.MoteurInterne
+import com.nico.assistant.core.moteur.Repertoire
 import com.nico.assistant.core.session.MicArbiter
 import com.nico.assistant.core.wake.WakeEngine
 import com.nico.assistant.data.db.ExecutionLogEntity
@@ -39,12 +44,14 @@ import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
 import com.nico.assistant.ia.SessionCerveau
+import com.nico.assistant.ui.accueil.DEMOS
 import com.nico.assistant.ui.actionpicker.ActionPickerSheet
 import com.nico.assistant.ui.assist.AssistActivity
 import com.nico.assistant.ui.connaissance.ConnaissanceViewModel
 import com.nico.assistant.ui.connaissance.EtapeConnaissance
 import com.nico.assistant.ui.editor.EditorScreen
 import com.nico.assistant.ui.editor.EditorViewModel
+import com.nico.assistant.ui.ia.AccueilIaScreen
 import com.nico.assistant.ui.ia.SectionGemini
 import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.list.AutomationTemplates
@@ -187,6 +194,50 @@ class InterfaceTest {
         compose.onNodeWithText("« bonne nuit »").assertExists()
         compose.onNodeWithText("Je n'ai pas compris « le café ».").assertExists()
         compose.onNodeWithText("Créer").assertExists()
+    }
+
+    @Test
+    fun `premier lancement, la presentation puis l indispensable`() {
+        val reglages = ReglagesIa(app)
+        var fini = false
+        compose.mainClock.autoAdvance = false
+        compose.setContent { NicoAssistantTheme { AccueilIaScreen(onTerminer = { fini = true }, onEssayer = {}, onRequestPermission = {}) } }
+        fun toucher(texte: String) {
+            compose.onNodeWithText(texte).performClick()
+            compose.mainClock.advanceTimeBy(1_500)
+        }
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.onNodeWithText("Je suis Talos").assertExists()
+        toucher("Montre-moi")
+        compose.onNodeWithText("Parle-moi normalement").assertExists()
+        // « Passer » saute les images, pas les autorisations.
+        toucher("Passer")
+        compose.onNodeWithText("J'ai besoin de ton accord").assertExists()
+        assertFalse(reglages.accueilVu)
+        toucher("Continuer")
+        compose.onNodeWithText("Comment tu m'appelles ?").assertExists()
+        toucher("Continuer")
+        toucher("Continuer")
+        compose.onNodeWithText("Pour répondre à tout").assertExists()
+        toucher("Continuer")
+        toucher("Plus tard")
+        compose.onNodeWithText("Régler le reste").assertExists()
+        toucher("Régler le reste")
+        compose.onNodeWithText("Apprendre ma voix").assertExists()
+        toucher("Passer")
+        assertTrue(fini)
+        assertTrue(reglages.accueilVu)
+    }
+
+    @Test
+    fun `les phrases montrees sont vraiment comprises`() {
+        val moteur = MoteurInterne(object : Repertoire {
+            override fun contacts() = listOf(ContactTel("Maman", "0622222222"))
+            override fun applis() = emptyList<AppEntry>()
+            override fun musique(): String? = null
+        })
+        val types = DEMOS.map { d -> moteur.comprendre(d.dit, emptyList(), Instant(1_766_000_000_000, 50))?.commandes?.singleOrNull()?.type }
+        assertEquals(listOf(ActionType.SET_ALARM, ActionType.SEND_SMS, ActionType.TOGGLE_TORCH), types)
     }
 
     @Test

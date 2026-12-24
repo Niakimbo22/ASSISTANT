@@ -330,6 +330,54 @@ class CapturesEcrans {
         }
     }
 
+    /** Un tableau de la présentation, à plusieurs instants : un film se relit image par image. */
+    private fun tableau(tableau: com.nico.assistant.ui.accueil.Tableau, vararg instants: Int, clair: Boolean = false) {
+        val instant = androidx.compose.runtime.mutableFloatStateOf(instants.first().toFloat())
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            NicoAssistantTheme(if (clair) Appearance.LIGHT else Appearance.DARK) {
+                androidx.compose.runtime.CompositionLocalProvider(com.nico.assistant.ui.accueil.LocalInstantFige provides instant.floatValue) {
+                    com.nico.assistant.ui.theme.IosBackground {
+                        Box(Modifier.padding(top = 70.dp)) { com.nico.assistant.ui.accueil.PagePresentation(tableau, "Talos") }
+                    }
+                }
+            }
+        }
+        for (ms in instants) {
+            compose.runOnUiThread {
+                instant.floatValue = ms.toFloat()
+                androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeBy(1_000)
+            val vue = compose.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
+            vue.draw(android.graphics.Canvas(bitmap))
+            val dossier = File("build/captures/film").apply { mkdirs() }
+            File(dossier, "${tableau.ordinal + 1}-${tableau.name.lowercase()}-${if (clair) "clair-" else ""}${"%05d".format(ms)}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    @Test fun film1() = tableau(com.nico.assistant.ui.accueil.Tableau.NAISSANCE, 600, 1_120, 1_500, 2_300, 5_000)
+    @Test fun film2() = tableau(com.nico.assistant.ui.accueil.Tableau.PARLER, 700, 1_500, 2_350, 3_400, 7_600)
+    @Test fun film3() = tableau(com.nico.assistant.ui.accueil.Tableau.APPELER, 800, 2_200, 4_150, 4_300, 5_400, 7_600)
+    @Test fun film4() = tableau(com.nico.assistant.ui.accueil.Tableau.RACCOURCI, 900, 2_100, 3_100, 3_900, 5_200)
+    @Test fun film5() = tableau(com.nico.assistant.ui.accueil.Tableau.IDEE, 500, 1_400, 2_900, 3_900, 5_000)
+    @Test fun film6() = tableau(com.nico.assistant.ui.accueil.Tableau.CHEZ_TOI, 600, 1_200, 1_900, 2_300, 4_500)
+    @Test fun filmClair1() = tableau(com.nico.assistant.ui.accueil.Tableau.NAISSANCE, 5_000, clair = true)
+    @Test fun filmClair3() = tableau(com.nico.assistant.ui.accueil.Tableau.APPELER, 2_200, clair = true)
+    @Test fun filmClair4() = tableau(com.nico.assistant.ui.accueil.Tableau.RACCOURCI, 5_200, clair = true)
+    @Test fun filmClair5() = tableau(com.nico.assistant.ui.accueil.Tableau.IDEE, 2_900, clair = true)
+
+    private fun etapeAccueil(nom: String, etape: Int, appearance: Appearance = Appearance.DARK) = capture(nom, appearance) {
+        com.nico.assistant.ui.ia.AccueilIaScreen(onTerminer = {}, onEssayer = {}, onRequestPermission = {}, depart = etape)
+    }
+
+    @Test fun accueil6() = etapeAccueil("70-accueil-autorisations", 6)
+    @Test fun accueil7() = etapeAccueil("71-accueil-appel", 7)
+    @Test fun accueil9() = etapeAccueil("72-accueil-intelligence", 9, Appearance.LIGHT)
+    @Test fun accueil10() = etapeAccueil("73-accueil-cle", 10)
+    @Test fun accueil11() = etapeAccueil("74-accueil-pret", 11)
+
     @Test
     fun iaAccueil() = capture("12-ia-accueil-sombre", Appearance.DARK) {
         com.nico.assistant.ui.ia.AccueilIaScreen(onTerminer = {}, onEssayer = {}, onRequestPermission = {})

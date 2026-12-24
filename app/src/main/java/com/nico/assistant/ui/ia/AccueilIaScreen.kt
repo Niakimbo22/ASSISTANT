@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,21 +56,33 @@ import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.core.voix.QuiParle
+import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.ia.MemoireTalos
+import com.nico.assistant.ui.accueil.Bouquet
+import com.nico.assistant.ui.accueil.PagePresentation
+import com.nico.assistant.ui.accueil.Tableau
+import com.nico.assistant.ui.accueil.part
+import com.nico.assistant.ui.accueil.rebond
+import com.nico.assistant.ui.accueil.rememberTemps
 import com.nico.assistant.ui.connaissance.ConnaissanceScreen
 import com.nico.assistant.ui.ncos.SectionNcos
 import com.nico.assistant.ui.propositions.SectionPropositions
 import com.nico.assistant.ui.settings.ApprendreVoixScreen
+import com.nico.assistant.ui.settings.DefaultAssistant
 import com.nico.assistant.ui.settings.Permission
 import com.nico.assistant.ui.settings.SectionAutorisations
+import com.nico.assistant.ui.settings.rememberResumeCount
 import com.nico.assistant.ui.theme.Ios
+import com.nico.assistant.ui.theme.IosAccessory
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosFilledButton
 import com.nico.assistant.ui.theme.IosIconTile
 import com.nico.assistant.ui.theme.IosMotion
+import com.nico.assistant.ui.theme.IosRow
+import com.nico.assistant.ui.theme.IosSection
 import com.nico.assistant.ui.theme.IosSectionGap
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
@@ -75,12 +90,23 @@ import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.delay
 
-/** Les étapes de l'accueil. Gemini et l'IA locale n'apparaissent que si le cerveau choisi en a besoin. */
-private enum class Etape { BIENVENUE, AUTORISATIONS, TOI, VOIX, CERVEAU, GEMINI, LOCAL, CONNAISSANCE, CAPACITES, PROPOSITIONS, NCOS, PERSONNALITE, PRET }
+/**
+ * Les étapes de l'accueil : la présentation animée, l'indispensable, puis le reste.
+ *
+ * @param tableau l'image de la présentation, `null` pour un réglage
+ * @param plus pas indispensable : montré à qui touche « Régler le reste », et à qui rejoue l'accueil
+ */
+private enum class Etape(val tableau: Tableau? = null, val plus: Boolean = false) {
+    NAISSANCE(Tableau.NAISSANCE), PARLER(Tableau.PARLER), APPELER(Tableau.APPELER),
+    RACCOURCI(Tableau.RACCOURCI), IDEE(Tableau.IDEE), CHEZ_TOI(Tableau.CHEZ_TOI),
+    AUTORISATIONS, APPEL, TOI, CERVEAU, GEMINI, LOCAL,
+    VOIX(plus = true), CONNAISSANCE(plus = true), CAPACITES(plus = true), PROPOSITIONS(plus = true), NCOS(plus = true), PERSONNALITE(plus = true),
+    PRET
+}
 
 /**
- * Accueil de l'IA de Talos, façon Clock : un écran par sujet, un seul bouton pour avancer,
- * et tout est déjà réglé sur des valeurs sensées si on passe.
+ * Le premier lancement. D'abord on montre ce que Talos fait, sans rien demander ; ensuite quatre
+ * ou cinq réglages, un par écran, tous déjà bons si on passe.
  *
  * Rejouable depuis Réglages : le même parcours, avec les réglages du moment. Seul ce qu'on y
  * change est changé, passer une étape ne touche à rien.
@@ -88,7 +114,15 @@ private enum class Etape { BIENVENUE, AUTORISATIONS, TOI, VOIX, CERVEAU, GEMINI,
  * @param onEssayer termine l'accueil et ouvre directement l'écoute.
  */
 @Composable
-fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPermission: (Permission) -> Unit) {
+fun AccueilIaScreen(
+    onTerminer: () -> Unit,
+    onEssayer: () -> Unit,
+    onRequestPermission: (Permission) -> Unit,
+    ecouteActive: Boolean = false,
+    onToggleEcoute: (Boolean) -> Unit = {},
+    /** Étape de départ, pour les captures. */
+    depart: Int = 0
+) {
     val context = LocalContext.current
     val reglages = remember { ReglagesIa(context) }
     val haptics = rememberHaptics()
@@ -99,19 +133,22 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
     var cleValide by remember { mutableStateOf(reglages.modeleGemini.isNotBlank()) }
     val modele by ModeleLocal.etat.collectAsState()
 
+    val motReveil = remember { TalosService.wordLabel(context) }
+
     // Sans aucune appli de la suite, l'étape n'aurait rien à montrer.
     val ncos = remember { AppNcos.entries.any { ClientNcos.installee(context, it) } }
-    val etapes = remember(cerveau) {
-        Etape.entries.filter {
-            when (it) {
-                Etape.GEMINI -> cerveau == ChoixCerveau.GEMINI || cerveau == ChoixCerveau.LES_DEUX
-                Etape.LOCAL -> cerveau == ChoixCerveau.LOCAL || cerveau == ChoixCerveau.LES_DEUX
-                Etape.NCOS -> ncos
-                else -> true
-            }
+    var complet by rememberSaveable { mutableStateOf(rejoue) }
+    fun etapes(complet: Boolean) = Etape.entries.filter {
+        when (it) {
+            Etape.GEMINI -> cerveau == ChoixCerveau.GEMINI || cerveau == ChoixCerveau.LES_DEUX
+            // 2,5 Go : proposé d'emblée seulement à qui ne veut que ça.
+            Etape.LOCAL -> cerveau == ChoixCerveau.LOCAL || complet && cerveau == ChoixCerveau.LES_DEUX
+            Etape.NCOS -> complet && ncos
+            else -> complet || !it.plus
         }
     }
-    var index by rememberSaveable { mutableIntStateOf(0) }
+    val etapes = etapes(complet)
+    var index by rememberSaveable { mutableIntStateOf(depart) }
     var sens by rememberSaveable { mutableIntStateOf(1) }
     val etape = etapes[index.coerceIn(0, etapes.lastIndex)]
 
@@ -135,6 +172,13 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
             index--
         }
     }
+    /** « Passer » saute la présentation, puis les réglages : jamais les deux d'un coup. */
+    fun passer() {
+        if (etape.tableau == null) return finir(essai = false)
+        haptics.tick()
+        sens = 1
+        index = etapes.indexOf(Etape.AUTORISATIONS)
+    }
     BackHandler(enabled = index > 0) { precedent() }
 
     // La séance s'ouvre par-dessus : au retour, l'accueil reprend où il en était.
@@ -146,7 +190,8 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
 
     // Le bouton principal dit ce qui va se passer, et devient « Plus tard » quand l'étape n'est pas faite.
     val (libelle, pret) = when (etape) {
-        Etape.BIENVENUE -> "Commencer" to true
+        Etape.NAISSANCE -> "Montre-moi" to true
+        Etape.CHEZ_TOI -> "On y va" to true
         Etape.GEMINI -> (if (cleValide) "Continuer" else "Plus tard") to cleValide
         Etape.LOCAL -> (if (modele is ModeleLocal.Etat.Absent || modele is ModeleLocal.Etat.Erreur) "Plus tard" else "Continuer") to true
         Etape.VOIX -> (if (voixApprise) "Continuer" else "Plus tard") to voixApprise
@@ -181,9 +226,11 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                 if (index > 0) {
                     IosBarButton(icon = Symbols.ChevronLeft, onClick = ::precedent, contentDescription = "Retour", modifier = Modifier.align(Alignment.CenterStart))
                 }
-                Points(etapes.size, index, Modifier.align(Alignment.Center))
+                // Deux parties, deux séries de points : six images, puis quelques réglages.
+                val partie = etapes.filter { (it.tableau == null) == (etape.tableau == null) }
+                Points(partie.size, partie.indexOf(etape), Modifier.align(Alignment.Center))
                 if (etape != Etape.PRET) {
-                    IosBarButton(text = "Passer", onClick = { finir(essai = false) }, modifier = Modifier.align(Alignment.CenterEnd))
+                    IosBarButton(text = "Passer", onClick = ::passer, modifier = Modifier.align(Alignment.CenterEnd))
                 }
             }
 
@@ -194,7 +241,15 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                         (slideOutHorizontally(IosMotion.standard()) { -it * sens / 3 } + fadeOut())
                 },
                 label = "accueil IA",
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).pointerInput(etape) {
+                    // La présentation se feuillette aussi au doigt.
+                    if (etape.tableau == null) return@pointerInput
+                    var tire = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { tire = 0f },
+                        onDragEnd = { if (tire < -48.dp.toPx()) suivant() else if (tire > 48.dp.toPx()) precedent() }
+                    ) { _, d -> tire += d }
+                }
             ) { courante ->
                 Column(
                     Modifier
@@ -202,11 +257,17 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                         .verticalScroll(rememberScrollState())
                         .padding(bottom = 16.dp)
                 ) {
+                    courante.tableau?.let { PagePresentation(it, motReveil) }
                     when (courante) {
-                        Etape.BIENVENUE -> Bienvenue(telechargerVoix = !rejoue || reglages.voix != ReglagesIa.VOIX_SYSTEME)
+                        Etape.NAISSANCE -> Presentations(telechargerVoix = !rejoue || reglages.voix != ReglagesIa.VOIX_SYSTEME)
+                        Etape.PARLER, Etape.APPELER, Etape.RACCOURCI, Etape.IDEE, Etape.CHEZ_TOI -> Unit
                         Etape.AUTORISATIONS -> {
-                            Entete(Symbols.ShieldFilled, Ios.colors.blue, "Deux minutes de réglages", "Touche « Tout autoriser » et laisse-toi guider.")
+                            Entete(Symbols.ShieldFilled, Ios.colors.blue, "J'ai besoin de ton accord", "Pour t'entendre et agir à ta place. Touche « Tout autoriser » : Android te pose les questions une par une.")
                             SectionAutorisations(onRequestPermission)
+                        }
+                        Etape.APPEL -> {
+                            Entete(Symbols.PowerSettings, Ios.colors.indigo, "Comment tu m'appelles ?", "Choisis ce qui te plaît, ou les deux. Le micro dans l'appli marche toujours.")
+                            SectionAppel(motReveil, ecouteActive, onToggleEcoute)
                         }
                         Etape.TOI -> {
                             Entete(Symbols.RecordVoiceOverFilled, Ios.colors.pink, "Faisons connaissance", "Je m'adresse à toi comment ?")
@@ -221,15 +282,16 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                             SectionEcoute()
                         }
                         Etape.CERVEAU -> {
-                            Entete(Symbols.AutoAwesomeFilled, Ios.colors.purple, "Mon cerveau", "Où je réfléchis. Tu pourras changer quand tu veux.")
+                            Entete(Symbols.AutoAwesomeFilled, Ios.colors.purple, "Pour répondre à tout", "Les appels, les réveils, la musique, je sais déjà faire. Pour tes vraies questions, il me faut une intelligence en plus.")
                             SectionCerveau(reglages, avecDesactivee = rejoue) { cerveau = it }
                         }
                         Etape.GEMINI -> {
-                            Entete(Symbols.KeyFilled, Ios.colors.orange, "Brancher Gemini", "Une clé gratuite, une minute : ouvre le lien, crée la clé, copie-la, reviens et touche « Coller ».")
+                            Entete(Symbols.KeyFilled, Ios.colors.orange, "Brancher Gemini", "Il me faut une clé : un long code que Google te donne gratuitement.")
+                            ModeEmploiCle()
                             SectionGemini(reglages) { cleValide = it }
                         }
                         Etape.LOCAL -> {
-                            Entete(Symbols.LockFilled, Ios.colors.green, "L'IA dans ton téléphone", "Pour répondre sans Internet, rien ne sort du téléphone.")
+                            Entete(Symbols.LockFilled, Ios.colors.green, "Une intelligence sans Internet", "Elle s'installe dans ton téléphone. Tes questions n'en sortent pas.")
                             SectionModeleLocal()
                         }
                         Etape.CONNAISSANCE -> {
@@ -257,7 +319,7 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                             IosSectionGap()
                             SectionVoix(reglages)
                         }
-                        Etape.PRET -> Pret(reglages, cleValide, modele)
+                        Etape.PRET -> Pret(reglages, cleValide, modele, complet)
                     }
                 }
             }
@@ -271,7 +333,14 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(8.dp))
-                    IosBarButton(text = "Terminer", onClick = { finir(essai = false) }, modifier = Modifier.align(Alignment.CenterHorizontally))
+                    Row(Modifier.align(Alignment.CenterHorizontally), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        if (!complet) IosBarButton(text = "Régler le reste", onClick = {
+                            sens = 1
+                            complet = true
+                            index = etapes(true).indexOf(Etape.VOIX)
+                        })
+                        IosBarButton(text = "Terminer", onClick = { finir(essai = false) })
+                    }
                 } else {
                     IosFilledButton(
                         text = libelle,
@@ -285,63 +354,81 @@ fun AccueilIaScreen(onTerminer: () -> Unit, onEssayer: () -> Unit, onRequestPerm
     }
 }
 
+/** Pendant que l'orbe éclôt : Talos se présente à voix haute, et sa voix naturelle se télécharge. */
 @Composable
-private fun Bienvenue(telechargerVoix: Boolean) {
+private fun Presentations(telechargerVoix: Boolean) {
     val context = LocalContext.current
-    val colors = Ios.colors
-    // L'orbe s'anime, puis Talos se présente à voix haute.
-    var actif by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(350)
-        actif = true
+        // Son nom s'affiche à cet instant.
+        delay(1_400)
         // Pas de voix robotique : Talos ne se présente que si sa voix naturelle est là. Sinon,
         // elle se télécharge dès maintenant (en Wi-Fi) et sera prête à la fin de l'accueil.
         runCatching {
             if (VoixNaturelle.estDisponible(context)) {
-                TtsManager.shared(context).speak("Bonjour. Je suis Talos. À partir de maintenant, parle-moi normalement.")
+                TtsManager.shared(context).speak("Bonjour. Je suis Talos. Tu me parles, je m'occupe du reste.")
             } else if (telechargerVoix) {
                 ModeleVoix.telecharger(context, wifiSeulement = true)
             }
         }
     }
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+}
+
+/** Le bouton d'allumage et son nom, à activer ici plutôt qu'à chercher dans les réglages. */
+@Composable
+private fun SectionAppel(motReveil: String, ecoute: Boolean, onToggleEcoute: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val retour = rememberResumeCount()
+    val surLeBouton = remember(retour) { DefaultAssistant.isHeld(context) }
+    IosSection(
+        header = "Le bouton d'allumage",
+        footer = if (surLeBouton) "C'est bon : appuie longtemps dessus, et je t'écoute."
+        else "Touche la ligne, puis « Assistant numérique », et choisis Talos. Je remplacerai l'assistant actuel.",
+        separatorInset = 60.dp
     ) {
-        TalosOrb(size = 132.dp, active = actif)
-        Spacer(Modifier.height(26.dp))
-        Text("Je suis Talos", style = IosType.largeTitle, color = colors.label, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Plus besoin de phrases toutes faites : parle-moi normalement. Je comprends, j'agis sur ton téléphone et je te réponds.",
-            style = IosType.body,
-            color = colors.secondaryLabel,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(30.dp))
-        Atout(Symbols.TouchAppFilled, colors.indigo, "Je pilote ton téléphone", "« Mets un minuteur de 10 minutes et lance ma playlist »")
-        Atout(Symbols.AutoAwesomeFilled, colors.purple, "Je réponds à tout", "« Combien de temps pour cuire des pâtes ? »")
-        Atout(Symbols.ForumFilled, colors.teal, "On discute", "Je garde le fil, tu enchaînes sans me rappeler")
-        Atout(Symbols.BoltFilled, colors.yellow, "Je retiens ce qui compte", "« Retiens que ma copine s'appelle… »")
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Tes raccourcis restent la voie express : quand une phrase correspond, ils partent tout de suite.",
-            style = IosType.footnote,
-            color = colors.tertiaryLabel,
-            textAlign = TextAlign.Center
-        )
+        row {
+            IosRow(
+                title = if (surLeBouton) "Talos est sur le bouton" else "Mettre Talos sur le bouton",
+                icon = { IosIconTile(if (surLeBouton) Symbols.Check else Symbols.PowerSettings, if (surLeBouton) colors.green else colors.indigo) },
+                accessory = IosAccessory.Chevron,
+                onClick = { DefaultAssistant.openSettings(context) }
+            )
+        }
+    }
+    IosSectionGap()
+    IosSection(
+        header = "À la voix",
+        footer = "Je guette mon nom, même écran éteint. Android affiche alors une petite notification, et ça use un peu plus la batterie.",
+        separatorInset = 60.dp
+    ) {
+        row {
+            IosRow(
+                title = "Quand tu dis «\u00A0$motReveil\u00A0»",
+                icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.pink) },
+                accessory = IosAccessory.Switch(ecoute, onToggleEcoute)
+            )
+        }
     }
 }
 
+/** Obtenir la clé, geste par geste. */
 @Composable
-private fun Atout(icone: ImageVector, couleur: Color, titre: String, exemple: String) {
+private fun ModeEmploiCle() {
     val colors = Ios.colors
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IosIconTile(icone, couleur, size = 38.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(titre, style = IosType.headline, color = colors.label)
-            Text(exemple, style = IosType.subheadline, color = colors.secondaryLabel)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 22.dp)) {
+        listOf(
+            "Touche « Obtenir une clé gratuite » juste en dessous.",
+            "Connecte-toi avec ton compte Google, puis touche « Créer une clé API ».",
+            "Copie le long code qui s'affiche.",
+            "Reviens ici et touche « Coller ». C'est fini."
+        ).forEachIndexed { i, geste ->
+            Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(26.dp).background(colors.orange, CircleShape), contentAlignment = Alignment.Center) {
+                    Text("${i + 1}", style = IosType.footnote, color = Color.White)
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(geste, style = IosType.callout, color = colors.label, modifier = Modifier.weight(1f))
+            }
         }
     }
 }
@@ -362,39 +449,51 @@ private fun Entete(icone: ImageVector, couleur: Color, titre: String, sousTitre:
 }
 
 @Composable
-private fun Pret(reglages: ReglagesIa, cleValide: Boolean, modele: ModeleLocal.Etat) {
+private fun Pret(reglages: ReglagesIa, cleValide: Boolean, modele: ModeleLocal.Etat, complet: Boolean) {
     val colors = Ios.colors
     val gemini = reglages.cerveau == ChoixCerveau.GEMINI || reglages.cerveau == ChoixCerveau.LES_DEUX
-    val local = reglages.cerveau == ChoixCerveau.LOCAL || reglages.cerveau == ChoixCerveau.LES_DEUX
+    val local = reglages.cerveau == ChoixCerveau.LOCAL || complet && reglages.cerveau == ChoixCerveau.LES_DEUX
+    val haptics = rememberHaptics()
+    val t = rememberTemps(repos = 3_000f, reperes = listOf(260f to haptics::confirm))
     val nom = reglages.appellation.ifBlank { null }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(top = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        TalosOrb(size = 104.dp, active = true)
+        Box(contentAlignment = Alignment.Center) {
+            // La lumière déborde sur le texte, sans prendre de place.
+            Bouquet(t, 380.dp, Modifier.matchParentSize())
+            TalosOrb(
+                size = 104.dp, active = true,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = 0.5f + 0.5f * rebond(part(t(), 0f, 620f), 2.2f)
+                    scaleY = scaleX
+                }
+            )
+        }
         Spacer(Modifier.height(22.dp))
         Text(if (nom != null) "À ton service, $nom" else "C'est prêt", style = IosType.title1, color = colors.label, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
         if (gemini) {
             Recap(
                 ok = cleValide,
-                texte = if (cleValide) "Gemini est branché" else "Gemini : clé à ajouter dans Réglages › Intelligence"
+                texte = if (cleValide) "Gemini est branché" else "Gemini : à brancher quand tu veux, dans Réglages, Intelligence"
             )
         }
         if (local) {
             Recap(
                 ok = modele is ModeleLocal.Etat.Pret,
                 texte = when (modele) {
-                    is ModeleLocal.Etat.Pret -> "L'IA du téléphone est prête"
-                    is ModeleLocal.Etat.EnCours -> "L'IA du téléphone se télécharge (${(modele.progression * 100).toInt()} %)"
-                    else -> "IA du téléphone : à télécharger dans Réglages › Intelligence"
+                    is ModeleLocal.Etat.Pret -> "L'intelligence sans Internet est prête"
+                    is ModeleLocal.Etat.EnCours -> "L'intelligence sans Internet se télécharge (${(modele.progression * 100).toInt()} %)"
+                    else -> "Intelligence sans Internet : à télécharger dans Réglages, Intelligence"
                 }
             )
         }
-        Recap(ok = true, texte = "Appui long sur le bouton power, ou son nom, puis parle")
+        Recap(ok = true, texte = "Pour créer un raccourci : « Ajouter un raccourci », et dis-moi ce que tu veux")
         Spacer(Modifier.height(18.dp))
         Text(
-            "Essaie : « Mets un minuteur de 5 minutes et dis-moi une blague ».",
+            "Touche « Essayer maintenant », et dis par exemple : « Mets un minuteur de 5 minutes ».",
             style = IosType.subheadline,
             color = colors.secondaryLabel,
             textAlign = TextAlign.Center

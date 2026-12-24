@@ -278,7 +278,8 @@ private fun AppRoot(
         }
     }
 
-    // Premier lancement (ou accueil rejoué) : ce qu'il faut pour écouter et agir, demandé d'emblée.
+    // Ce qu'il faut pour écouter et agir. Au premier lancement, seulement après la présentation :
+    // une fenêtre d'Android par-dessus « Bonjour » ferait fuir.
     fun demanderLeNecessaire() {
         val missing = listOf(Permission.MICRO, Permission.NOTIFICATIONS, Permission.TELEPHONE, Permission.BLUETOOTH)
             .filterNot { it.isGranted(context) }
@@ -287,7 +288,7 @@ private fun AppRoot(
     }
     var dejaDemande by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (!dejaDemande) demanderLeNecessaire()
+        if (!dejaDemande && ReglagesIa(context).accueilVu) demanderLeNecessaire()
         dejaDemande = true
     }
 
@@ -417,11 +418,8 @@ private fun AppRoot(
                         onOpenNcos = { push(Screen.NCOS) },
                         onVoirNouveautes = { push(Screen.NOUVEAUTES) },
                         onOpenPropositions = { push(Screen.PROPOSITIONS) },
-                        // Comme au premier lancement : mêmes demandes, même parcours, retour à l'écran d'accueil.
-                        onRejouerAccueil = {
-                            demanderLeNecessaire()
-                            aller(listOf(Screen.HOME, Screen.ACCUEIL_IA))
-                        },
+                        // Comme au premier lancement : même parcours, retour à l'écran d'accueil.
+                        onRejouerAccueil = { aller(listOf(Screen.HOME, Screen.ACCUEIL_IA)) },
                         onRequestPermission = ::requestPermission
                     )
 
@@ -463,7 +461,12 @@ private fun AppRoot(
                     )
 
                     Screen.ACCUEIL_IA -> AccueilIaScreen(
-                        onTerminer = { pop() },
+                        onTerminer = {
+                            pop()
+                            demanderLeNecessaire()
+                        },
+                        ecouteActive = talosEnabled,
+                        onToggleEcoute = ::toggleTalos,
                         onEssayer = {
                             pop()
                             voiceViewModel.listen()

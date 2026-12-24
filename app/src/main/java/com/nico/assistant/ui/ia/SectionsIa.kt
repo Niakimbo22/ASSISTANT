@@ -85,7 +85,7 @@ const val URL_CLE_GEMINI = "https://aistudio.google.com/apikey"
 fun SectionCerveau(reglages: ReglagesIa, avecDesactivee: Boolean, onChange: (ChoixCerveau) -> Unit = {}) {
     val colors = Ios.colors
     var choix by remember { mutableStateOf(reglages.cerveau) }
-    IosSection(header = "Cerveau", separatorInset = 60.dp) {
+    IosSection(header = "Intelligence", separatorInset = 60.dp) {
         ChoixCerveau.entries.filter { avecDesactivee || it != ChoixCerveau.AUCUN }.forEach { option ->
             row {
                 IosRow(
