@@ -34,6 +34,32 @@ def bruit(n, rng):
     return out / (np.std(out) + 1e-9)
 
 
+class Ambiances:
+    """Vrais bruits, musiques, pièces (ambiances.py), et vraie parole française pour les voix derrière."""
+
+    def __init__(self, part, voix):
+        z = np.load(f"data/ambiances_{part}.npz")
+        self.bruits, self.musiques, self.salles = z["bruit"], z["musique"], z["salles"]
+        self.voix = np.load(voix, mmap_mode="r")
+
+    def extrait(self, banque, n, rng):
+        x = banque[rng.integers(len(banque))].astype(np.float64)
+        d = int(rng.integers(0, max(1, len(x) - n)))
+        return np.resize(x[d:], n)
+
+    def voix_derriere(self, n, rng):
+        """La télé, ou plusieurs personnes qui parlent."""
+        combien = int(rng.choice([1, 1, 2, 3]))
+        x = [self.extrait(self.voix, n, rng) for _ in range(combien)]
+        return sum(v / niveau(v) for v in x)
+
+    def piece(self, a, rng):
+        ir = self.salles[rng.integers(len(self.salles))].astype(np.float64)
+        ir = ir[: int(np.nonzero(np.abs(ir) > 1e-4)[0][-1]) + 1]
+        x = fftconvolve(a, ir)[: len(a) + 1600]
+        return x[int(np.argmax(np.abs(ir))):]
+
+
 def reverb(a, rng):
     sr = 16000
     rt60 = rng.uniform(0.15, 0.7)
@@ -49,7 +75,10 @@ def reverb(a, rng):
 
 def augmenter(a, rng, fonds):
     a = a.astype(np.float64)
-    if rng.random() < 0.4:
+    r = rng.random()
+    if r < 0.35 and fonds is not None:
+        a = fonds.piece(a, rng)
+    elif r < 0.5:
         a = reverb(a, rng)
     if rng.random() < 0.3:
         lo, hi = rng.uniform(80, 400), rng.uniform(3000, 7500)
@@ -62,25 +91,27 @@ def niveau(x):
     return np.sqrt(np.mean(x.astype(np.float64) ** 2)) + 1e-9
 
 
-def placer(clip, rng, fonds, fin=True, n=N_AUDIO):
+def placer(clip, rng, fonds, fin=True, n=N_AUDIO, genre=None, ecart=None):
     """Pose [clip] dans un tampon de [n] échantillons, dans une ambiance vraisemblable : bruit,
-    vraie parole autour, ou presque silence. [fin] : le mot se termine à la fin du tampon."""
+    musique, vraie parole autour, ou presque silence. [fin] : le mot se termine à la fin du tampon.
+    [genre] et [ecart] (en dB) imposent l'ambiance, pour mesurer."""
     buf = np.zeros(n)
     clip = clip[-(n - 4400):]
     end = n - int(rng.integers(0, 3600)) if fin else int(rng.integers(len(clip), n + 1))
     start = end - len(clip)
     buf[start:end] = clip
     fort = niveau(clip)
-    r = rng.random()
-    if r < 0.40:
-        buf += bruit(n, rng) * fort / 10 ** (rng.uniform(2, 30) / 20)
-    elif r < 0.75 and fonds is not None:
-        # Une conversation ou la télé derrière.
-        f = np.resize(fonds[rng.integers(len(fonds))].astype(np.float64), n)
-        buf += f / niveau(f) * fort / 10 ** (rng.uniform(4, 22) / 20)
+    genre = genre or rng.choice(["calme", "souffle", "bruit", "musique", "voix"], p=[0.15, 0.15, 0.25, 0.18, 0.27])
+    if fonds is None and genre != "calme":
+        genre = "souffle"
+    if genre != "calme":
+        f = (bruit(n, rng) if genre == "souffle" else fonds.voix_derriere(n, rng) if genre == "voix"
+             else fonds.extrait(fonds.bruits if genre == "bruit" else fonds.musiques, n, rng))
+        # Du bruit presque aussi fort que le mot, jusqu'à un fond à peine audible.
+        buf += f / niveau(f) * fort / 10 ** ((rng.uniform(1, 24) if ecart is None else ecart) / 20)
     if rng.random() < 0.35 and fonds is not None and end < n - 200:
         # « Talos mets… » : la suite s'enchaîne sans pause.
-        f = fonds[rng.integers(len(fonds))].astype(np.float64)[: n - end]
+        f = fonds.extrait(fonds.voix, n - end, rng)
         buf[end:end + len(f)] += f / niveau(f) * fort * rng.uniform(0.5, 1.2)
     pic = np.max(np.abs(buf)) + 1e-9
     buf = buf / pic * 10 ** (rng.uniform(-32, -1) / 20) * 32767
@@ -92,7 +123,7 @@ def main(kind, src, n_var, seed, fonds, out):
     """pos : une fenêtre par variante, calée sur la fin du mot. neg : plusieurs fenêtres par clip."""
     rng = np.random.default_rng(seed)
     clips = np.load(src, allow_pickle=True)
-    fonds = np.load(fonds, mmap_mode="r")
+    fonds = Ambiances("train", fonds)
     X = []
     for i, c in enumerate(clips):
         for _ in range(n_var):
@@ -108,8 +139,10 @@ def main(kind, src, n_var, seed, fonds, out):
             print(kind, i, "/", len(clips), flush=True)
     if kind == "neg":
         # Bruit seul et silence.
-        for _ in range(2000):
-            buf = (bruit(N_AUDIO, rng) * rng.uniform(5, 3000)).clip(-32768, 32767).astype(np.int16)
+        for _ in range(6000):
+            g = rng.integers(4)
+            b = bruit(N_AUDIO, rng) if g == 0 else fonds.extrait([fonds.bruits, fonds.musiques, fonds.voix][g - 1], N_AUDIO, rng)
+            buf = (b / niveau(b) * 10 ** rng.uniform(0.7, 3.7)).clip(-32768, 32767).astype(np.int16)
             X.append(embeddings(buf)[-16:])
     np.save(out, np.array(X, dtype=np.float16))
     print("fini", kind, len(X))

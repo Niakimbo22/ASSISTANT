@@ -34,7 +34,7 @@ sealed interface WakeProblem {
 /** Les mots d'activation livrés avec l'app (modèles openWakeWord dans les assets). */
 enum class WakeWord(val label: String, val asset: String, val hint: String) {
     /** Modèle maison, entraîné par les scripts de `outils/talos`. */
-    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Réentraîné en décembre 2026"),
+    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Entraîné dans le bruit et la musique"),
     HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Prononcé à l'anglaise");
 
     companion object {

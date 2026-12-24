@@ -90,6 +90,14 @@ def entrainer(pos, sources, steps, lot=1024, depart=None):
     return model
 
 
+def caler(model, de, vers):
+    """Décale les scores : ce qui valait [de] vaut [vers]. Le réglage « confiance » de l'app garde
+    ainsi le même sens d'un modèle à l'autre. Choisir [de] avec mesurer.py."""
+    ecart = np.log(vers / (1 - vers)) - np.log(de / (1 - de))
+    with torch.no_grad():
+        model.fin[-1].bias += float(ecart)
+
+
 def exporter(model, sortie):
     model.eval()
     torch.onnx.export(model, torch.zeros(1, 16, 96), sortie, input_names=["x"], output_names=["out"],
@@ -113,7 +121,13 @@ if __name__ == "__main__":
     ampleur = float(sys.argv[2]) if len(sys.argv) > 2 else 1.0
     tout = lambda motif: np.concatenate([np.load(f) for f in sorted(glob.glob(f"data/{motif}*.npy"))])
     pos, proches = tout("X_pos_"), tout("X_neg_")
-    general = np.asarray(ACAV[np.sort(rng.choice(N_ACAV // 64, 11_000, replace=False))[:, None] * 64 + np.arange(64)]).reshape(-1, 16, 96)
+    # Sur le disque : 2 Go de moins en mémoire vive.
+    if not os.path.exists("general.npy"):
+        general = np.lib.format.open_memmap("general.npy", "w+", np.float16, (11_000 * 64, 16, 96))
+        for i, b in enumerate(np.sort(rng.choice(N_ACAV // 64, 11_000, replace=False))):
+            general[i * 64:(i + 1) * 64] = ACAV[b * 64:(b + 1) * 64]
+        general.flush()
+    general = np.load("general.npy", mmap_mode="r")
     francais = [np.load(f) for f in sorted(glob.glob("data/fr_*.npy")) if "test" not in f and "audio" not in f]
     anglais = np.load("dl/validation_set_features.npy", mmap_mode="r")
     anglais = np.asarray(anglais[: int(len(anglais) * 0.7)], np.float16)
