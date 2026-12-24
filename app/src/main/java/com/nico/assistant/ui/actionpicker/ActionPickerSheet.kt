@@ -58,7 +58,9 @@ fun ActionPickerSheet(
     availableSlots: List<String>,
     isBackendAvailable: (Backend) -> Boolean,
     onConfirm: (ActionSpec) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    /** « Te poser une question » a son propre écran. `null` : elle n'est pas proposée ici. */
+    onQuestion: (() -> Unit)? = null
 ) {
     var chosen by remember { mutableStateOf(initial?.let { ActionRegistry.find(it.type) }) }
     var draft by remember { mutableStateOf(initial) }
@@ -89,7 +91,12 @@ fun ActionPickerSheet(
             if (current == null) {
                 TypeStep(
                     isBackendAvailable = isBackendAvailable,
-                    onPick = { picked ->
+                    avecQuestion = onQuestion != null,
+                    onPick = pick@{ picked ->
+                        if (picked.type == ActionType.ASK) {
+                            onQuestion?.invoke()
+                            return@pick
+                        }
                         val prete = ActionSpec(
                             type = picked.type,
                             params = picked.paramsSchema.mapNotNull { p -> p.default?.let { p.key to it } }.toMap()
@@ -130,7 +137,7 @@ private fun requirementOf(backend: Backend): String = when (backend) {
 }
 
 @Composable
-private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) -> Unit) {
+private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, avecQuestion: Boolean, onPick: (Action) -> Unit) {
     var search by remember { mutableStateOf("") }
     var toutes by remember { mutableStateOf(false) }
     val courtes = !toutes && search.isBlank()
@@ -139,9 +146,9 @@ private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) 
         ActionRegistry.byCategory()
             .mapValues { (_, actions) ->
                 actions.filter { a ->
-                    needle.isEmpty() ||
+                    (avecQuestion || a.type != ActionType.ASK) && (needle.isEmpty() ||
                         TextNormalizer.normalize(a.label).contains(needle) ||
-                        TextNormalizer.normalize(a.description).contains(needle)
+                        TextNormalizer.normalize(a.description).contains(needle))
                 }
             }
             .filterValues { it.isNotEmpty() }
@@ -158,7 +165,7 @@ private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) 
             if (courtes) {
                 item(key = "utiles") {
                     IosSection(header = "Les plus utiles", separatorInset = 60.dp) {
-                        ESSENTIELLES.mapNotNull(ActionRegistry::find).forEach { action -> row { LigneAction(action, isBackendAvailable, onPick) } }
+                        ESSENTIELLES.filter { avecQuestion || it != ActionType.ASK }.mapNotNull(ActionRegistry::find).forEach { action -> row { LigneAction(action, isBackendAvailable, onPick) } }
                     }
                     IosSectionGap(24.dp)
                     IosSection {
@@ -191,7 +198,8 @@ private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) 
 /** Ce qu'on met le plus souvent dans un raccourci. Le reste est derrière « Toutes les actions » et la recherche. */
 private val ESSENTIELLES = listOf(
     ActionType.LAUNCH_APP, ActionType.MEDIA_CONTROL, ActionType.SET_VOLUME, ActionType.SET_ALARM, ActionType.SET_TIMER,
-    ActionType.TOGGLE_DND, ActionType.TOGGLE_TORCH, ActionType.SET_BRIGHTNESS, ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.SPEAK
+    ActionType.TOGGLE_DND, ActionType.TOGGLE_TORCH, ActionType.SET_BRIGHTNESS, ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.SPEAK,
+    ActionType.ASK, ActionType.AI_TASK
 )
 
 @Composable

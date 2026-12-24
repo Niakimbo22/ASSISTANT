@@ -51,7 +51,9 @@ object CatalogueOutils {
         ActionType.SHOW_TOAST,
         ActionType.WAIT,
         ActionType.SEND_INTENT,
-        ActionType.RUN_AUTOMATION
+        ActionType.RUN_AUTOMATION,
+        ActionType.ASK,
+        ActionType.AI_TASK
     )
 
     const val RECHERCHER = "rechercher_internet"

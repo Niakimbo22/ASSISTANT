@@ -55,7 +55,12 @@ interface TransportHttp {
         }
 
     companion object {
-        val DEFAUT: TransportHttp = object : TransportHttp {
+        val DEFAUT: TransportHttp = Direct(25_000)
+
+        /** Pour une réflexion poussée : rien n'arrive tant que le modèle réfléchit. */
+        val PATIENT: TransportHttp = Direct(80_000)
+
+        private class Direct(private val lectureMs: Int) : TransportHttp {
             override fun post(url: String, entetes: Map<String, String>, corps: String) = appel(url, "POST", entetes, corps)
             override fun get(url: String, entetes: Map<String, String>) = appel(url, "GET", entetes, null)
 
@@ -97,7 +102,7 @@ interface TransportHttp {
             private fun envoyer(cnx: HttpURLConnection, methode: String, entetes: Map<String, String>, corps: String?): Int {
                 cnx.requestMethod = methode
                 cnx.connectTimeout = 5_000
-                cnx.readTimeout = 25_000
+                cnx.readTimeout = lectureMs
                 entetes.forEach { (k, v) -> cnx.setRequestProperty(k, v) }
                 if (corps != null) {
                     cnx.doOutput = true
@@ -122,10 +127,17 @@ class CerveauGemini(
     private val http: TransportHttp = TransportHttp.DEFAUT,
     /** Modèles à essayer, dans l'ordre, quand [modele] est surchargé, épuisé ou retiré. */
     private val secours: List<String> = emptyList(),
-    private val horloge: () -> Long = System::currentTimeMillis
+    private val horloge: () -> Long = System::currentTimeMillis,
+    /** Réflexion poussée : plus lent, bien plus fiable sur une demande compliquée. */
+    private val profond: Boolean = false
 ) : Cerveau {
 
     override val nom = "Gemini"
+
+    /** Les modèles qui réfléchissent d'abord, quel que soit le mode choisi pour la conversation. */
+    override fun approfondi(): Cerveau = CerveauGemini(
+        cle, ModeGemini.MALIN.ordre.first(), if (http === TransportHttp.DEFAUT) TransportHttp.PATIENT else http, ModeGemini.MALIN.ordre, horloge, profond = true
+    )
 
     /** Le modèle qui a répondu en dernier. */
     var dernierModele: String = modele
@@ -147,6 +159,9 @@ class CerveauGemini(
         derniereChauffe = t
         withContext(Dispatchers.IO) { runCatching { http.get("$BASE/models/$modele", mapOf("x-goog-api-key" to cle)) } }
     }
+
+    /** Un modèle peut refuser un niveau de réflexion et accepter l'autre. */
+    private fun cleReflexion(modele: String) = if (profond) "$modele+" else modele
 
     private inner class SessionGemini(
         private val systeme: String,
@@ -183,9 +198,9 @@ class CerveauGemini(
             for (candidat in candidats()) {
                 val flux = FluxGemini()
                 var reponse = demander(candidat, flux, surTexte)
-                if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && candidat !in SANS_REFLEXION) {
+                if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && cleReflexion(candidat) !in SANS_REFLEXION) {
                     // Ce modèle n'accepte pas notre réglage de réflexion : on s'en passe désormais.
-                    SANS_REFLEXION += candidat
+                    SANS_REFLEXION += cleReflexion(candidat)
                     reponse = demander(candidat, flux, surTexte)
                 }
                 val erreur = if (reponse.code !in 200..299) FormatGemini.erreur(reponse.code, reponse.corps, candidat) else flux.erreur
@@ -211,8 +226,8 @@ class CerveauGemini(
         }
 
         private suspend fun demander(modele: String, flux: FluxGemini, surTexte: (String) -> Unit): ReponseHttp {
-            val reflexion = if (modele in SANS_REFLEXION) null else FormatGemini.reflexion(modele)
-            val requete = FormatGemini.requete(systeme, contenus, outils, reflexion)
+            val reflexion = if (cleReflexion(modele) in SANS_REFLEXION) null else FormatGemini.reflexion(modele, profond)
+            val requete = FormatGemini.requete(systeme, contenus, outils, reflexion, profond)
             return try {
                 http.postFlux("$BASE/models/$modele:streamGenerateContent?alt=sse", mapOf("x-goog-api-key" to cle), requete.toString()) { ligne ->
                     val morceau = flux.ajouter(ligne)
@@ -374,7 +389,11 @@ object FormatGemini {
      * À la voix, chaque seconde compte : on réduit la réflexion interne au minimum utile. Les
      * Gemini 3 se règlent par niveau, les 2.5 par budget ; Flash-Lite 2.5 ne réfléchit pas.
      */
-    fun reflexion(modele: String): JsonObject? = when {
+    fun reflexion(modele: String, profond: Boolean = false): JsonObject? = if (profond) when {
+        modele.startsWith("gemini-3") -> buildJsonObject { put("thinkingLevel", "high") }
+        modele.startsWith("gemini-2.5") -> buildJsonObject { put("thinkingBudget", 8192) }
+        else -> null
+    } else when {
         modele.startsWith("gemini-3") -> buildJsonObject { put("thinkingLevel", if ("lite" in modele) "minimal" else "low") }
         modele.startsWith("gemini-2.5-flash") && "lite" !in modele -> buildJsonObject { put("thinkingBudget", 0) }
         else -> null
@@ -418,7 +437,7 @@ object FormatGemini {
         }
     }
 
-    fun requete(systeme: String, contenus: List<JsonObject>, outils: List<OutilIa>, reflexion: JsonObject? = null): JsonObject = buildJsonObject {
+    fun requete(systeme: String, contenus: List<JsonObject>, outils: List<OutilIa>, reflexion: JsonObject? = null, profond: Boolean = false): JsonObject = buildJsonObject {
         putJsonObject("systemInstruction") {
             putJsonArray("parts") { add(buildJsonObject { put("text", systeme) }) }
         }
@@ -431,7 +450,7 @@ object FormatGemini {
         putJsonObject("generationConfig") {
             put("temperature", 0.7)
             // La réflexion compte dans ce plafond : trop bas, la réponse s'arrête en pleine phrase.
-            put("maxOutputTokens", 4096)
+            put("maxOutputTokens", if (profond) 32_768 else 4096)
             reflexion?.let { put("thinkingConfig", it) }
         }
     }

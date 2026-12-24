@@ -57,6 +57,10 @@ enum class ActionType(
     SHOW_TOAST(ActionGlyph.NOTIFICATION),
     RUN_AUTOMATION(ActionGlyph.AUTOMATION),
 
+    // Dans la conversation : poser une question, ou confier une consigne à l'IA
+    ASK(ActionGlyph.QUESTION),
+    AI_TASK(ActionGlyph.TALOS),
+
     // Pilotage de l'écran — ACCESSIBILITY
     TAKE_SCREENSHOT(ActionGlyph.SCREENSHOT),
     GLOBAL_ACTION(ActionGlyph.GESTURE),

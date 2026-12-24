@@ -30,7 +30,17 @@ import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.AiTaskAction
 import com.nico.assistant.core.apprentissage.Habitudes
+import com.nico.assistant.core.creation.Compositeur
+import com.nico.assistant.core.creation.Createur
+import com.nico.assistant.core.creation.Creation
+import com.nico.assistant.core.creation.Demande
+import com.nico.assistant.core.creation.Idee
+import com.nico.assistant.core.recette.Deroule
+import com.nico.assistant.core.recette.Recit
+import com.nico.assistant.core.recette.Reponses
+import com.nico.assistant.core.recette.conversent
 import com.nico.assistant.core.apprentissage.Reformulation
 import com.nico.assistant.core.apprentissage.Repere
 import com.nico.assistant.core.apprentissage.Reperes
@@ -138,7 +148,9 @@ class AssistantPipeline(
     private val verrou: Verrou = Verrou.OUVERT,
     /** Ce que l'utilisateur lui apprend. `null` : il ne retient rien. */
     private val reperes: Reperes? = null,
-    private val habitudes: Habitudes? = null
+    private val habitudes: Habitudes? = null,
+    /** Transforme « quand je te dis…, tu fais… » en raccourci. `null` : seulement dans l'appli. */
+    private val createur: (suspend (Demande) -> Creation)? = null
 ) {
 
     /**
@@ -148,6 +160,14 @@ class AssistantPipeline(
     private data class Attente(val precision: Precision, val conversation: Boolean, val voix: Locuteur?)
 
     private var attente: Attente? = null
+
+    /**
+     * Le raccourci que l'utilisateur est en train d'expliquer. [question] : ce que Talos vient de
+     * lui demander ; `null` : il vient de le redire en entier et attend un « oui ».
+     */
+    private data class Chantier(val idee: Idee, val question: String?, val voix: Locuteur?, val explications: List<String>)
+
+    private var chantier: Chantier? = null
 
     private var pendingConfirmation: CompletableDeferred<Accord>? = null
 
@@ -201,6 +221,8 @@ class AssistantPipeline(
 
         val enAttente = attente
         attente = null
+        val enChantier = chantier.takeIf { followUp }
+        chantier = null
 
         // « Stop », « tais-toi » : l'échange s'arrête là, sans rien répondre.
         if (followUp && Personnalite.estUnStop(heard)) {
@@ -210,11 +232,15 @@ class AssistantPipeline(
             return
         }
 
+        if (enChantier != null) return poursuivre(enChantier, heard, qui)
+
         if (followUp && enAttente != null) {
             (listOf(heard) + alternatives).firstNotNullOfOrNull { runCatching { enAttente.precision.suite(it) }.getOrNull() }
                 ?.let { return agir(it, heard, heriter(qui, enAttente.voix), enAttente.conversation, reponse = true) }
         }
         if (oublierHabitude(heard, qui)) return
+        // « Quand je te dis bonne nuit, coupe le son » : il explique un raccourci, il ne commande rien.
+        if (createur != null && Compositeur.explique(heard) && expliquer(heard, qui)) return
 
         val brain = ia?.takeIf { it.estPrete }
         val outcome = engine.match(heard, alternatives)
@@ -272,6 +298,7 @@ class AssistantPipeline(
     /** Oublie le fil de la conversation avec l'IA (« Nouvelle conversation »). */
     fun forgetConversation() {
         attente = null
+        chantier = null
         ia?.oublierConversation()
     }
 
@@ -322,6 +349,8 @@ class AssistantPipeline(
         var refuse = false
         /** « non, dis-lui plutôt que… » quand seule l'IA peut comprendre la suite. */
         var pourIa: String? = null
+        /** Ce que le raccourci confie à l'IA, une fois tout le reste fait. */
+        val consignes = mutableListOf<String>()
 
         var prive = false
         var question = compris.question
@@ -340,6 +369,10 @@ class AssistantPipeline(
                 refuse = true
                 // Un refus suffit : le reste attendra le même déverrouillage.
                 if (verrou.ferme) break
+                continue
+            }
+            if (commande.type == ActionType.AI_TASK) {
+                consignes += commande.actions.first().params[AiTaskAction.PARAM_CONSIGNE].orEmpty()
                 continue
             }
             if (commande.actions.any(Arbitrage::litDesMessages)) prive = true
@@ -392,6 +425,11 @@ class AssistantPipeline(
             val ok = rapport.succeeded > 0
             val raison = rapport.errorMessage ?: "ça n'a pas marché"
             etapes += LigneAction(commande.libelle, commande.type, ok, if (ok) "" else raison)
+            if (!ok && commande.bloquante) {
+                file.clear()
+                consignes.clear()
+                question = null
+            }
             if (commande.type?.repond == true) {
                 // L'appli a répondu par une phrase : c'est elle qu'on dit.
                 val dit = if (ok) (rapport.outcomes.firstOrNull()?.result as? ActionResult.Success)?.message.orEmpty().ifBlank { commande.reponse } else raison
@@ -411,6 +449,18 @@ class AssistantPipeline(
         }
 
         pourIa?.let { return askAi(ia!!, it, qui, suite = true) }
+        if (consignes.isNotEmpty() && question == null && !refuse && !annule) {
+            val brain = ia?.takeIf { it.estPrete }
+            val deja = aDire.filter { it.isNotBlank() }.joinToString(" ")
+            if (brain != null) {
+                if (deja.isNotEmpty()) speaker.ajouter(deja)
+                if (!prive) reponses.filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotEmpty() }?.let { brain.noter(heard, it, quiParle(qui)) }
+                return askAi(brain, heard, qui, suite = true, consigne = CONSIGNE + consignes.joinToString(" Puis : "))
+            }
+            reponses += SANS_CERVEAU
+            aDire += SANS_CERVEAU
+            toutVaBien = false
+        }
         if (!reponse && !refuse && !annule) retenir(compris.apprend, qui)
         if (toutVaBien && quiParle(qui) != Locuteur.AUTRE) compris.oublie.forEach { reperes?.oublier(it) }
         if (question == null && toutVaBien && !ecranQuitte && etapes.isNotEmpty()) question = redite(heard)
@@ -485,7 +535,7 @@ class AssistantPipeline(
         withTimeoutOrNull(attendre) { it.await() to true }?.let { r -> r.first } ?: if (it.isCompleted) null else Locuteur.INCERTAIN
     }
 
-    private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?, variantes: List<String> = emptyList(), suite: Boolean = false) {
+    private suspend fun askAi(brain: TalosIa, heard: String, qui: Deferred<Locuteur?>?, variantes: List<String> = emptyList(), suite: Boolean = false, consigne: String? = null) {
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
         var cerveau = brain.cerveauProbable.orEmpty()
         val ferme = verrou.ferme
@@ -517,7 +567,7 @@ class AssistantPipeline(
         }
         try {
             val result = brain.traiter(
-                phrase = heard,
+                phrase = consigne ?: heard,
                 suivi = { step ->
                     dit.clear()
                     riche.clear()
@@ -604,15 +654,27 @@ class AssistantPipeline(
         Cartes.vider()
         pendingConfirmation?.complete(Accord.Non)
         attente = null
+        chantier = null
         _state.value = AssistantState.Idle
     }
 
-    private suspend fun execute(result: MatchResult, heard: String, qui: Deferred<Locuteur?>? = null) {
+    /** « Tester maintenant » sur un raccourci qui pose des questions : il faut une vraie conversation. */
+    suspend fun essayer(automation: Automation) {
+        Cartes.vider()
+        arrete = false
+        attente = null
+        chantier = null
+        execute(MatchResult(automation, emptyMap(), 1f), automation.phrases.firstOrNull() ?: automation.name, essai = true)
+    }
+
+    private suspend fun execute(result: MatchResult, heard: String, qui: Deferred<Locuteur?>? = null, essai: Boolean = false) {
         val automation = result.automation
+        val converse = automation.actions.conversent()
         val prive = Arbitrage.litDesMessages(automation, repository::getById)
         if (prive && quiParle(qui) == Locuteur.AUTRE) return repondre(heard, PAS_A_TOI)
         retenuParLeVerrou(Arbitrage.inoffensif(automation, repository::getById), qui)?.let { return repondre(heard, it) }
-        val engagement = Arbitrage.engagement(automation, repository::getById)
+        // Un raccourci qui parle demande son « oui » au moment d'appeler ou d'écrire, pas avant.
+        val engagement = if (converse) null else Arbitrage.engagement(automation, repository::getById)
         val question = engagement?.let { Arbitrage.question(automation, it, result.slots) }
             ?: Question("Je lance « ${automation.name} » ?").takeIf { automation.confirmBeforeRun }
         val accord = question?.let { confirm(heard, it) } ?: Accord.Oui
@@ -624,6 +686,7 @@ class AssistantPipeline(
             }
         }
         if (accord != Accord.Oui) return repondre(heard, ANNULE)
+        if (converse) return derouler(result, heard, qui, essai)
         _state.value = AssistantState.Running(automation.name)
         Log.i(TAG, "Exécution de « ${automation.name} » (score ${result.score})")
 
@@ -637,6 +700,79 @@ class AssistantPipeline(
         report.texteADire().takeIf { it.isNotBlank() }?.let(speaker::speak)
         _state.value = AssistantState.Done(report)
         ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else report.feedbackText(), quiParle(qui))
+    }
+
+    /** Un raccourci qui pose des questions ou confie une consigne à l'IA : il se déroule en parlant. */
+    private suspend fun derouler(result: MatchResult, heard: String, qui: Deferred<Locuteur?>?, essai: Boolean) {
+        val automation = result.automation
+        // À vide : seulement ses conditions, ses mots captés et sa ligne de journal.
+        val garde = executor.run(automation.copy(actions = emptyList()), result.slots, heard, result.score, checkConditions = !essai)
+        if (garde.blockedBy != null) return repondre(heard, garde.feedbackText())
+        if (!essai) runCatching { repository.markRun(automation.id, clock()) }
+        agir(Deroule.comprendre(automation.actions, garde.slots, automation.feedbackText), heard, qui, conversation = false)
+    }
+
+    // --- Un raccourci expliqué à la voix -----------------------------------------
+
+    /** @return faux si ce n'était finalement pas un raccourci : la phrase suit son chemin habituel */
+    private suspend fun expliquer(heard: String, qui: Deferred<Locuteur?>?): Boolean {
+        if (quiParle(qui) == Locuteur.AUTRE) {
+            repondre(heard, PERSONNEL)
+            return true
+        }
+        retenuParLeVerrou(false, qui)?.let {
+            repondre(heard, it)
+            return true
+        }
+        return batir(Demande(heard), heard, quiParle(qui))
+    }
+
+    /** Talos réfléchit à l'explication, puis redit ce qu'il a compris, ou demande ce qui manque. */
+    private suspend fun batir(demande: Demande, heard: String, voix: Locuteur?): Boolean {
+        _state.value = AssistantState.Thinking(heard, ia?.cerveauProbable)
+        if (!Compositeur.estSimple(heard) || demande.actuel != null) speaker.speak(if (demande.actuel == null) "Laisse-moi réfléchir." else "Je reprends.")
+        val creation = createur!!(demande)
+        val avant = demande.actuel
+        val idee = when {
+            avant == null || creation.remplace -> creation.idee
+            else -> avant.copy(phrase = avant.phrase ?: creation.idee.phrase, actions = avant.actions + creation.idee.actions)
+        }
+        if (idee.actions.isEmpty() && idee.question == null) {
+            // « Quand je dis ça, elle râle » : il racontait sa vie.
+            if (avant == null && creation.remarque == null) return false
+            if (avant != null) chantier = Chantier(avant, demande.question, voix, demande.avant)
+            repondre(heard, creation.remarque ?: "Je n'ai pas compris. Redis-moi autrement ?", followUp = avant != null)
+            return true
+        }
+        val question = idee.question ?: if (idee.phrase == null) QUELLE_PHRASE else null
+        chantier = Chantier(idee.copy(question = null), question, voix, demande.avant + demande.texte)
+        val limite = idee.incompris.takeIf { it.isNotEmpty() }?.joinToString(", ", prefix = "Je ne sais pas faire : ", postfix = ". ") { "« $it »" }.orEmpty()
+        repondre(heard, limite + (question ?: "${Recit.raconter(listOfNotNull(idee.phrase), idee.actions, idee.conditions)} $BIEN_CA"), followUp = true)
+        return true
+    }
+
+    private suspend fun poursuivre(avant: Chantier, heard: String, qui: Deferred<Locuteur?>?) {
+        val voix = heriter(qui, avant.voix)?.let { quiParle(it) }
+        if (voix == Locuteur.AUTRE) return repondre(heard, PERSONNEL)
+        if (Reponses.annule(heard)) return repondre(heard, "D'accord, on laisse tomber.")
+        if (avant.question == QUELLE_PHRASE) {
+            val idee = avant.idee.copy(phrase = heard.trim().trimEnd('.', '!').lowercase())
+            chantier = Chantier(idee, null, avant.voix, avant.explications)
+            return repondre(heard, "${Recit.raconter(listOfNotNull(idee.phrase), idee.actions, idee.conditions)} $BIEN_CA", followUp = true)
+        }
+        if (avant.question == null) when (OuiNon.accord(listOf(heard))) {
+            Accord.Oui -> {
+                val phrase = avant.idee.phrase.orEmpty()
+                repository.save(Automation(name = phrase.replaceFirstChar { it.uppercase() }.take(40), phrases = listOf(phrase), conditions = avant.idee.conditions, actions = avant.idee.actions))
+                return repondre(heard, "C'est enregistré. Dis « $phrase » quand tu veux.")
+            }
+            Accord.Non -> {
+                chantier = avant
+                return repondre(heard, "D'accord. Qu'est-ce que je change ?", followUp = true)
+            }
+            else -> Unit
+        }
+        batir(Demande(heard, avant.idee, avant.question, avant.explications), heard, avant.voix)
     }
 
     private fun ask(heard: String, choices: List<MatchResult>, qui: Deferred<Locuteur?>?) {
@@ -716,6 +852,10 @@ class AssistantPipeline(
         private const val TAG = "NICO_MATCH"
         private const val QUI_MS = 700L
         private const val ANNULE = "D'accord, j'annule."
+        private const val BIEN_CA = "C'est bien ça ?"
+        private const val QUELLE_PHRASE = "D'accord. Et qu'est-ce que tu me diras pour le lancer ?"
+        private const val SANS_CERVEAU = "Pour la suite, il me faut Gemini. Ajoute-le dans Réglages, Intelligence."
+        private const val CONSIGNE = "[Je lance un raccourci que j'ai créé. Fais maintenant ce qu'il demande, avec tes outils, sans m'expliquer la consigne. Pose-moi une question seulement si elle est nécessaire.] "
         private const val PAS_A_TOI = "Je ne lis ces messages qu'à leur propriétaire."
         private const val MESSAGES_LUS = EnvironnementAndroid.MESSAGES_LUS
 
@@ -782,7 +922,8 @@ class AssistantPipeline(
                 noms = { Vocabulaire.noms(context) },
                 verrou = VerrouAndroid(context),
                 reperes = Reperes.de(context),
-                habitudes = Habitudes(context)
+                habitudes = Habitudes(context),
+                createur = Createur(context).let { c -> { demande -> c.creer(demande) } }
             )
         }
     }

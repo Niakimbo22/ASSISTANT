@@ -1,5 +1,6 @@
 package com.nico.assistant.core.stt
 
+import com.nico.assistant.core.creation.Compositeur
 import com.nico.assistant.core.matching.TextNormalizer
 
 /** Temps de silence avant de considérer la phrase finie. */
@@ -23,6 +24,7 @@ enum class Reactivite(val titre: String, val silenceMs: Long?) {
 class FinDeParole(private val silenceMs: Long) {
 
     private var texte = ""
+    private var explique = false
     private var dernierMot = 0L
     private var derniereVoix = 0L
     private var plancher = Float.NaN
@@ -37,6 +39,7 @@ class FinDeParole(private val silenceMs: Long) {
     fun partiel(nouveau: String, t: Long) {
         if (nouveau.isNotBlank() && nouveau != texte) {
             texte = nouveau
+            explique = Compositeur.explique(nouveau)
             dernierMot = t
         }
     }
@@ -58,7 +61,8 @@ class FinDeParole(private val silenceMs: Long) {
     fun estFinie(t: Long): Boolean {
         if (texte.isBlank()) return false
         // « Mets un minuteur de… » : il cherche ses mots. On lui laisse le temps de finir.
-        val attendu = if (enSuspens(texte)) silenceMs * 5 / 2 else silenceMs
+        // « Quand je te dis… » : il explique, avec des pauses.
+        val attendu = if (explique || enSuspens(texte)) silenceMs * 5 / 2 else silenceMs
         // Dans le bruit, le niveau ne retombe jamais : les mots seuls finissent par trancher.
         if (t - dernierMot >= maxOf(silenceMs * 5 / 2, attendu * 3 / 2)) return true
         return t - finEstimee >= attendu

@@ -171,6 +171,42 @@ class CapturesEcrans {
         capture("62-creation-comprise-sombre", Appearance.DARK) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
     }
 
+    /** Un raccourci qui pose une question, tel que Talos le redit. */
+    private fun quiParle(): EditorViewModel = EditorViewModel(app).apply {
+        load(null)
+        fun reveil(h: String) = com.nico.assistant.data.model.ActionSpec(type = com.nico.assistant.action.ActionType.SET_ALARM, params = mapOf("time" to h))
+        val question = com.nico.assistant.core.recette.question(
+            "Tu es chez ta mère ou chez ton père ?",
+            listOf(com.nico.assistant.core.recette.Choix(listOf("chez ma mère", "chez maman"), listOf(reveil("07:30"))), com.nico.assistant.core.recette.Choix(listOf("chez mon père", "chez papa"), listOf(reveil("07:00"))))
+        )
+        createur = { com.nico.assistant.core.creation.Creation(com.nico.assistant.core.creation.Idee("demain je vais au boulot", listOf(question))) }
+        description = "x"
+        composer()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun creationQuestionClair() {
+        val vm = quiParle()
+        capture("64-creation-question-clair", Appearance.LIGHT) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
+    }
+
+    @Test
+    fun creationQuestionSombre() {
+        val vm = quiParle()
+        capture("65-creation-question-sombre", Appearance.DARK) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
+    }
+
+    @Test
+    fun creationQuestionFeuille() {
+        val vm = quiParle()
+        capture("66-question-feuille", Appearance.LIGHT) { com.nico.assistant.ui.editor.QuestionSheet(vm.draft.value.actions.single(), emptyList(), { true }, {}, {}) }
+        val vue = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!.window!!.decorView
+        val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
+        vue.draw(android.graphics.Canvas(bitmap))
+        File("build/captures/66-question-feuille.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test
     fun choixAppliMusique() {
         val c = com.nico.assistant.propositions.Situation.CASQUE

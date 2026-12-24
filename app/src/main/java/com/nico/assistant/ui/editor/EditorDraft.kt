@@ -65,7 +65,24 @@ data class EditorDraft(
 
     /** Ce que Talos a compris s'ajoute à ce qui est déjà là. */
     fun avec(idee: Idee): EditorDraft =
-        idee.actions.fold(if (idee.phrase == null) this else addPhrase(idee.phrase)) { d, a -> d.addAction(a) }.nomme()
+        idee.conditions.fold(idee.actions.fold(if (idee.phrase == null) this else addPhrase(idee.phrase)) { d, a -> d.addAction(a) }) { d, c -> d.addCondition(c) }.nomme()
+
+    /** Le raccourci tel qu'il est, pour le compléter ou le corriger en parlant. `null` s'il est vide. */
+    fun enIdee(): Idee? = if (vide) null else Idee(phrases.firstOrNull { it.isNotBlank() }, actions, conditions = conditions)
+
+    /** Talos rend le raccourci entier, corrigé : [idee] prend la place de ce qui était là. */
+    fun corrigePar(idee: Idee): EditorDraft {
+        val avant = phrases.firstOrNull { it.isNotBlank() }
+        val change = idee.phrase != null && (avant == null || TextNormalizer.normalize(avant) != TextNormalizer.normalize(idee.phrase))
+        // Le nom suit la phrase, sauf s'il a été choisi à la main.
+        val nomSuivi = avant != null && name == copy(automation = automation.copy(name = "")).nomAuto
+        val a = automation.copy(
+            phrases = if (change) (listOf(idee.phrase!!) + phrases.filterNot { it == avant }) else phrases,
+            name = if (change && nomSuivi) "" else name,
+            actions = idee.actions.ifEmpty { actions }, conditions = idee.conditions
+        )
+        return copy(automation = a).nomme()
+    }
 
     fun withName(value: String) = copy(automation = automation.copy(name = value))
 

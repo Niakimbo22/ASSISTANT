@@ -20,7 +20,8 @@ import org.junit.Test
 class CatalogueOutilsTest {
 
     private val exclus = setOf(
-        ActionType.SPEAK, ActionType.SHOW_TOAST, ActionType.WAIT, ActionType.SEND_INTENT, ActionType.RUN_AUTOMATION
+        ActionType.SPEAK, ActionType.SHOW_TOAST, ActionType.WAIT, ActionType.SEND_INTENT, ActionType.RUN_AUTOMATION,
+        ActionType.ASK, ActionType.AI_TASK
     )
 
     private fun outils(raccourcis: List<String> = emptyList(), memoire: Boolean = false) =

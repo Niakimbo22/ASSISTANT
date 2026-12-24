@@ -8,6 +8,7 @@ import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.core.pipeline.AssistantPipeline
 import com.nico.assistant.core.pipeline.AssistantState
+import com.nico.assistant.data.model.Automation
 import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
@@ -123,24 +124,13 @@ object AssistantSession {
         job = scope.launch {
             val ticket = MicArbiter.borrow()
             try {
-                var coupe = echange(discret = fromWakeWord, parEcouteurs = ecouteurs, bip = !fromWakeWord)
-                var current = pipeline.state.value
+                val coupe = echange(discret = fromWakeWord, parEcouteurs = ecouteurs, bip = !fromWakeWord)
+                val current = pipeline.state.value
                 if (fromWakeWord && current is AssistantState.Idle) JournalReveils.pourRien(Prefs(appContext))
                 if (fromWakeWord && current is AssistantState.Choosing) {
                     answerByVoice(current)
                 }
-                // Conversation suivie : une fois la réponse dite (ou coupée), le micro se rouvre
-                // pour la suite. Un silence la termine sans bruit.
-                var derniere = current as? AssistantState.Answered
-                while (coupe || (current as? AssistantState.Answered)?.followUp == true) {
-                    // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
-                    if (!coupe) delay(TEMPS_MORT_MS)
-                    coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply, parEcouteurs = ecouteurs, bip = true)
-                    current = pipeline.state.value
-                    (current as? AssistantState.Answered)?.let { derniere = it }
-                }
-                // Personne n'a rien ajouté : on lui laisse regarder les images.
-                if (current is AssistantState.Idle && !pipeline.arrete && Cartes.flux.value.isNotEmpty()) derniere?.let(pipeline::remontrer)
+                poursuivre(coupe, ecouteurs)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -152,6 +142,54 @@ object AssistantSession {
                 MicArbiter.giveBack(ticket)
             }
             // À part : pendant ces quelques secondes, Talos peut déjà être rappelé.
+            scope.launch { rangerReponse() }
+        }
+    }
+
+    /**
+     * Conversation suivie : une fois la réponse dite (ou coupée), le micro se rouvre pour la
+     * suite. Un silence la termine sans bruit.
+     */
+    private suspend fun poursuivre(dejaCoupe: Boolean = false, ecouteurs: Boolean = false) {
+        var coupe = dejaCoupe
+        var current = pipeline.state.value
+        var derniere = current as? AssistantState.Answered
+        while (coupe || (current as? AssistantState.Answered)?.followUp == true) {
+            // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
+            if (!coupe) delay(TEMPS_MORT_MS)
+            coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply, parEcouteurs = ecouteurs, bip = true)
+            current = pipeline.state.value
+            (current as? AssistantState.Answered)?.let { derniere = it }
+        }
+        // Personne n'a rien ajouté : on lui laisse regarder les images.
+        if (current is AssistantState.Idle && !pipeline.arrete && Cartes.flux.value.isNotEmpty()) derniere?.let(pipeline::remontrer)
+    }
+
+    /** Lance un raccourci sans qu'on l'ait dit : il peut poser ses questions et écouter les réponses. */
+    fun essayer(context: Context, automation: Automation) {
+        init(context)
+        sansPhrase { pipeline.essayer(automation) }
+    }
+
+    /** Ce qui part d'un toucher et peut finir en conversation. */
+    private fun sansPhrase(faire: suspend () -> Unit) {
+        job?.cancel()
+        val tts = TtsManager.shared(appContext)
+        tts.stop()
+        tts.warmUp()
+        job = scope.launch {
+            val ticket = MicArbiter.borrow()
+            try {
+                faire()
+                if ((pipeline.state.value as? AssistantState.Answered)?.followUp == true) tts.awaitSilence(timeoutMs = 120_000)
+                poursuivre()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                pipeline.souci(e)
+            } finally {
+                MicArbiter.giveBack(ticket)
+            }
             scope.launch { rangerReponse() }
         }
     }
@@ -271,18 +309,7 @@ object AssistantSession {
         }
     }
 
-    fun choose(result: MatchResult, heard: String) {
-        job?.cancel()
-        job = scope.launch {
-            try {
-                pipeline.confirm(result, heard)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                pipeline.souci(e)
-            }
-        }
-    }
+    fun choose(result: MatchResult, heard: String) = sansPhrase { pipeline.confirm(result, heard) }
 
     fun cancel() {
         job?.cancel()

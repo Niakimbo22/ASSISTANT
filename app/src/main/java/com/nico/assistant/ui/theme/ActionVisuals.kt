@@ -64,6 +64,8 @@ val ActionGlyph.icon: ImageVector
         ActionGlyph.TOUCH -> Symbols.TouchAppFilled
         ActionGlyph.KEYBOARD -> Symbols.Keyboard
         ActionGlyph.WEATHER -> Symbols.WbSunnyFilled
+        ActionGlyph.QUESTION -> Symbols.Help
+        ActionGlyph.TALOS -> Symbols.AutoAwesomeFilled
     }
 
 /** Couleur iOS de chaque catégorie : le carré de l'icône prend cette teinte. */

@@ -51,7 +51,7 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 
 - Ils sont générés depuis l'`ActionRegistry` : nom `action_<type>`, description, et paramètres tirés du `paramsSchema`. Une nouvelle action du catalogue devient donc utilisable par l'IA sans rien écrire.
 - Ne sont proposées que les actions dont le moyen d'agir est disponible (Shizuku, accessibilité), ou qui ont un repli.
-- Exclues : SPEAK, SHOW_TOAST, WAIT, SEND_INTENT, RUN_AUTOMATION. Les raccourcis passent par `lancer_raccourci`, avec leurs vrais noms.
+- Exclues : SPEAK, SHOW_TOAST, WAIT, SEND_INTENT, RUN_AUTOMATION, ASK, AI_TASK. Les raccourcis passent par `lancer_raccourci`, avec leurs vrais noms.
 - `memoriser` et `oublier` alimentent la mémoire.
 - **Confirmation** (choix de Nico) : les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Tout appel ou message aussi (choix de Nico) ; un SMS est relu, puis envoyé sans ouvrir d'appli. Toucher ou écrire à l'écran d'une autre appli demande aussi un « oui ».
 - **Jamais deux fois** : si le cerveau lâche après une action, l'action n'est pas refaite ; Talos dit ce qui est fait.
@@ -212,9 +212,20 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 ## Créer un raccourci en une phrase (`core/creation/`)
 
 - « Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h » : `Compositeur` découpe et traduit sur le téléphone, avec le moteur interne. Sans ponctuation (dictée), il cherche où la suite devient une demande comprise.
-- Ce qui reste incompris part à l'IA (`CompositeurIa`), qui rend du JSON : type, clés et choix sont vérifiés, le reste est jeté. Commandes système et intents bruts exclus.
-- Rien n'est créé sans que l'utilisateur ait vu le résultat et touché « Créer ».
+- Dès qu'il y a un choix, une condition, une question ou une longue explication (`Compositeur.estSimple`), tout part à l'IA **en réflexion poussée** (`Cerveau.approfondi` : modèles Flash d'abord, `thinkingLevel: high`, 90 s au plus). Corriger un raccourci existant passe toujours par elle.
+- `CompositeurIa` rend du JSON, vérifié étape par étape ; le reste est jeté. Commandes système et intents bruts exclus : l'IA ne voit pas leur contenu, elle peut seulement les garder.
+- S'il manque une information, elle pose UNE question au lieu d'inventer.
+- **Talos redit ce qu'il a compris** (`core/recette/Recit.kt`), d'après les vraies actions et jamais d'après le texte de l'IA. L'utilisateur valide, ou corrige en parlant.
+- À la voix aussi : « Talos, quand je te dis bonne nuit, coupe le son » (`Compositeur.explique`, puis `AssistantPipeline.batir`). Le micro attend plus longtemps pendant une explication (`FinDeParole`).
+- Sans IA, une demande compliquée est refusée franchement : pas de faux raccourci.
 - « Quand je branche mon casque… » n'est pas un raccourci vocal : renvoyé vers Propositions.
+
+### Un raccourci qui parle (`core/recette/`)
+
+- `ASK` : une question et ses réponses, chacune avec ses actions, imbriquables. `Reponses` reconnaît la réponse sur le téléphone, sans Internet (« chez papa » vaut « chez mon père »). Pas compris : il redemande une fois, puis ne fait rien.
+- `AI_TASK` : une consigne en français, suivie par l'IA au lancement, avec ses outils (météo, recherche, calcul). C'est la sortie pour tout ce que les actions fixes ne savent pas faire.
+- `Deroule` les traduit pour la conversation. L'executor seul les refuse : il ne sait ni écouter ni réfléchir. « Tester maintenant » ouvre donc la carte de Talos (`AssistantSession.essayer`).
+- Appels et messages demandent leur « oui » au moment de partir.
 
 ## Premier lancement (`ui/accueil/`, `ui/ia/AccueilIaScreen.kt`)
 

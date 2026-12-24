@@ -16,7 +16,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** @param remarque à montrer à l'utilisateur : ce qui manque, ou où aller à la place */
-data class Creation(val idee: Idee, val remarque: String? = null)
+data class Creation(
+    val idee: Idee, val remarque: String? = null,
+    /** [idee] est le raccourci entier, mis à jour : elle remplace ce qui était là. */
+    val remplace: Boolean = false
+)
 
 /** Traduit une phrase en raccourci sur ce téléphone : les règles d'abord, l'IA pour le reste. */
 class Createur(context: Context) {
@@ -39,33 +43,51 @@ class Createur(context: Context) {
             ?.takeIf { it.question == null && it.apprend.isEmpty() && it.oublie.isEmpty() }?.commandes
     }
 
-    suspend fun creer(texte: String): Creation = withContext(Dispatchers.Default) {
-        if (Compositeur.estUnMoment(texte)) return@withContext Creation(Idee(null, emptyList()), MOMENT)
-        val local = compositeur().composer(texte)
-        if (local.complete) return@withContext Creation(ranger(local))
+    /**
+     * Ce qui est tout simple se fait sur le téléphone, tout de suite. Dès qu'il y a un choix, une
+     * condition ou une explication, le cerveau de Talos prend le temps d'y réfléchir.
+     */
+    suspend fun creer(demande: Demande): Creation = withContext(Dispatchers.Default) {
         val cerveaux = EnvironnementAndroid.cerveaux(app, ReglagesIa(app))
+        val local = if (Compositeur.estUnMoment(demande.texte)) null else compositeur().composer(demande.texte)
+        val simple = local != null && local.complete && Compositeur.estSimple(demande.texte)
+        // Corriger demande de comprendre ce qui est déjà là : « plutôt 7 h 15 » n'est pas un réveil de plus.
+        if (simple && ((demande.actuel == null && demande.question == null) || cerveaux.isEmpty())) return@withContext Creation(ranger(local!!))
+        if (cerveaux.isEmpty()) return@withContext sansIa(demande.texte, local)
+
         val installees = ClientNcos.installees(app)
         val possibles = ActionRegistry.all.filter {
             (it.backend != Backend.SHIZUKU || it.hasFallback) && (it.backend != Backend.ACCESSIBILITY || MusicAccessibilityService.isEnabled(app)) &&
                 (it !is NcosAction || it.app in installees)
         }
-        val ia = CompositeurIa(cerveaux, possibles).composer(texte)
-        // L'IA ne remplace ce qui est déjà compris que si elle en trouve au moins autant.
-        val idee = if (ia == null || ia.actions.size < local.actions.size) local else ia.copy(phrase = local.phrase ?: ia.phrase)
-        Creation(ranger(idee), remarque(idee, cerveaux.isEmpty()))
+        val ia = CompositeurIa(cerveaux, possibles).composer(demande)
+            ?: return@withContext if (simple) Creation(ranger(local!!)) else Creation(Idee(null, emptyList()), INJOIGNABLE)
+        if (ia.incompris == listOf(MOMENT)) return@withContext Creation(Idee(null, emptyList()), MOMENT)
+        Creation(ia, remarque(ia), remplace = demande.actuel != null)
     }
+
+    suspend fun creer(texte: String): Creation = creer(Demande(texte))
 
     /** Une action qui rate n'empêche pas les suivantes. */
     private fun ranger(idee: Idee) = idee.copy(actions = idee.actions.map { it.copy(critical = false) })
 
+    /** Les règles du téléphone seules : plutôt dire qu'il n'a pas compris que faire un faux raccourci. */
+    private fun sansIa(texte: String, local: Idee?): Creation = when {
+        local == null -> Creation(Idee(null, emptyList()), MOMENT)
+        Compositeur.estSimple(texte) && local.actions.isNotEmpty() -> Creation(ranger(local), remarque(local) + AVEC_GEMINI)
+        else -> Creation(Idee(null, emptyList()), "Là, il faut que je réfléchisse, et je n'ai pas encore de cerveau pour ça.$AVEC_GEMINI")
+    }
+
     internal companion object {
         const val MOMENT = "Un raccourci part quand tu me parles. Pour que j'agisse au bon moment (casque, batterie, mode avion, nuit), va dans Réglages, Propositions."
+        const val INJOIGNABLE = "Je n'arrive pas à réfléchir pour l'instant : Gemini ne répond pas. Ta phrase est gardée, réessaie dans un moment."
+        private const val AVEC_GEMINI = " Ajoute Gemini, c'est gratuit : Réglages, Intelligence."
 
-        fun remarque(idee: Idee, sansIa: Boolean): String? {
+        fun remarque(idee: Idee): String? {
             if (idee.complete) return null
             val quoi = idee.incompris.joinToString(", ") { "« $it »" }
-            return (if (quoi.isEmpty()) "Dis-moi aussi ce que je dois faire." else "Je n'ai pas compris $quoi.") +
-                if (sansIa && quoi.isNotEmpty()) " Avec Gemini (Réglages, Intelligence), je comprends presque tout." else ""
+            idee.question?.let { return if (quoi.isEmpty()) it else "Je ne sais pas faire : $quoi. $it" }
+            return if (quoi.isEmpty()) "Dis-moi aussi ce que je dois faire." else "Je ne sais pas faire : $quoi."
         }
     }
 }
