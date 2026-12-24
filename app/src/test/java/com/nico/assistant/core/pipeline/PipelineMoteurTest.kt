@@ -454,6 +454,22 @@ class PipelineMoteurTest {
     }
 
     @Test
+    fun `cree un reflexe, il repond tout de suite et ecoute l explication`() = runTest {
+        val demandes = mutableListOf<Demande>()
+        val p = pipeline { d -> demandes += d; Creation(Idee("dodo", listOf(reveil("06:00")))) }
+        p.handle("on peut créer un raccourci")
+        assertTrue("rien à réfléchir", demandes.isEmpty())
+        assertTrue(dit.last().startsWith("Vas-y, explique-moi."))
+        assertTrue(reponse(p).followUp)
+        p.handle("je te dis dodo et tu mets un réveil à 6 h", followUp = true)
+        assertTrue(demandes.single().vite)
+        assertEquals(null, demandes.single().actuel)
+        assertEquals(null, demandes.single().question)
+        p.handle("oui", followUp = true)
+        assertEquals("Dodo", repository.enabledAutomations().single().name)
+    }
+
+    @Test
     fun `il manque une info, il la demande sans oublier l explication`() = runTest {
         val demandes = mutableListOf<Demande>()
         val p = pipeline { d ->

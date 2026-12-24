@@ -72,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -198,7 +199,7 @@ class AssistantPipeline(
      */
     suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false, avant: ShortArray = ShortArray(0)) {
         _state.value = AssistantState.Listening(lastReply = lastReply)
-        speech.listen(avant = avant).collect { event ->
+        speech.listen(avant = avant, explication = followUp && chantier?.question != null).collect { event ->
             when (event) {
                 is SpeechEvent.Ready -> _state.value = AssistantState.Listening(lastReply = lastReply)
                 is SpeechEvent.Level -> updateLevel(event.rms)
@@ -730,17 +731,30 @@ class AssistantPipeline(
             repondre(heard, it)
             return true
         }
-        return batir(Demande(heard), heard, quiParle(qui))
+        if (Compositeur.annonce(heard)) {
+            // Rien à réfléchir : il va expliquer.
+            chantier = Chantier(Idee(null, emptyList()), VAS_Y, quiParle(qui), emptyList())
+            repondre(heard, VAS_Y, followUp = true)
+            return true
+        }
+        return batir(Demande(heard, vite = true), heard, quiParle(qui))
     }
 
     /** Talos réfléchit à l'explication, puis redit ce qu'il a compris, ou demande ce qui manque. */
     private suspend fun batir(demande: Demande, heard: String, voix: Locuteur?): Boolean {
         _state.value = AssistantState.Thinking(heard, ia?.cerveauProbable)
-        if (!Compositeur.estSimple(heard) || demande.actuel != null) speaker.speak(if (demande.actuel == null) "Laisse-moi réfléchir." else "Je reprends.")
         val phase = MutableStateFlow(Phase.REFLEXION)
         val creation = coroutineScope {
             val attente = launch { Avancement.de(demande, phase).flux().collect { _state.value = AssistantState.Thinking(heard, ia?.cerveauProbable, it) } }
-            createur!!(demande.copy(suivi = { phase.value = it })).also { attente.cancel() }
+            // Rapide, il répond directement. Sinon, il prévient au lieu de laisser un blanc.
+            val prevenir = launch {
+                delay(SILENCE_MAX_MS)
+                speaker.speak("Laisse-moi réfléchir.")
+            }
+            createur!!(demande.copy(suivi = { phase.value = it })).also {
+                attente.cancel()
+                prevenir.cancel()
+            }
         }
         val avant = demande.actuel
         val idee = when {
@@ -782,7 +796,8 @@ class AssistantPipeline(
             }
             else -> Unit
         }
-        batir(Demande(heard, avant.idee, avant.question, avant.explications), heard, avant.voix)
+        val commence = avant.idee.takeIf { it.actions.isNotEmpty() || it.phrase != null }
+        batir(Demande(heard, commence, avant.question.takeIf { it != VAS_Y }, avant.explications, vite = true), heard, avant.voix)
     }
 
     private fun ask(heard: String, choices: List<MatchResult>, qui: Deferred<Locuteur?>?) {
@@ -862,10 +877,14 @@ class AssistantPipeline(
         private const val TAG = "NICO_MATCH"
         private const val QUI_MS = 700L
         private const val ANNULE = "D'accord, j'annule."
+        private const val VAS_Y = "Vas-y, explique-moi. Qu'est-ce que tu me diras, et qu'est-ce que je dois faire ?"
+
+        /** Au-delà, un blanc ferait croire qu'il n'a pas entendu. */
+        private const val SILENCE_MAX_MS = 2_800L
         private const val BIEN_CA = "C'est bien ça ?"
         private const val QUELLE_PHRASE = "D'accord. Et qu'est-ce que tu me diras pour le lancer ?"
         private const val SANS_CERVEAU = "Pour la suite, il me faut Gemini. Ajoute-le dans Réglages, Intelligence."
-        private const val CONSIGNE = "[Je lance un raccourci que j'ai créé. Fais maintenant ce qu'il demande, avec tes outils, sans m'expliquer la consigne. Pose-moi une question seulement si elle est nécessaire.] "
+        private const val CONSIGNE = "[Je lance un réflexe que j'ai créé. Fais maintenant ce qu'il demande, avec tes outils, sans m'expliquer la consigne. Pose-moi une question seulement si elle est nécessaire.] "
         private const val PAS_A_TOI = "Je ne lis ces messages qu'à leur propriétaire."
         private const val MESSAGES_LUS = EnvironnementAndroid.MESSAGES_LUS
 

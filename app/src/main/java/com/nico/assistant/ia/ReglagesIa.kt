@@ -8,7 +8,7 @@ enum class ChoixCerveau(val titre: String, val detail: String) {
     LES_DEUX("Les deux", "Gemini quand il y a Internet, sinon celle du téléphone"),
     GEMINI("Gemini", "La plus maligne et la plus rapide. Il faut Internet"),
     LOCAL("Sur le téléphone", "Privée et sans Internet, mais plus lente"),
-    AUCUN("Désactivée", "Seulement les demandes simples et tes raccourcis")
+    AUCUN("Désactivée", "Seulement les demandes simples et tes réflexes")
 }
 
 /**

@@ -208,7 +208,7 @@ class ActionExecutorTest {
         val report = executor.run(automation(ActionSpec(type = ActionType.SEND_SMS, params = mapOf("message" to "Je suis à {lieu}"))))
 
         assertFalse(appele)
-        assertEquals("Il me manque « lieu » : ce raccourci s'essaie à la voix.", report.errorMessage)
+        assertEquals("Il me manque « lieu » : ce réflexe s'essaie à la voix.", report.errorMessage)
     }
 
     @Test

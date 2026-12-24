@@ -14,6 +14,9 @@ interface Cerveau {
     /** Le même, quand la réponse compte plus que la vitesse : il prend le temps de réfléchir. */
     fun approfondi(): Cerveau = this
 
+    /** Le même, quand quelqu'un attend la réponse à voix haute : le plus rapide, avec un peu de réflexion. */
+    fun vif(): Cerveau = this
+
     /** Prépare ce qui peut l'être pendant que l'utilisateur parle (connexion…). Ne lève jamais. */
     suspend fun prechauffer() = Unit
 }

@@ -52,8 +52,8 @@ fun ReglagesIaScreen(onBack: () -> Unit, onDiscuter: () -> Unit) {
                 TalosOrb(size = 84.dp, idle = cerveau == ChoixCerveau.AUCUN)
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    if (cerveau == ChoixCerveau.AUCUN) "L'IA est coupée : Talos ne connaît que tes raccourcis."
-                    else "Quand aucun raccourci ne correspond, Talos réfléchit, agit et te répond.",
+                    if (cerveau == ChoixCerveau.AUCUN) "L'IA est coupée : Talos ne connaît que tes réflexes."
+                    else "Quand aucun réflexe ne correspond, Talos réfléchit, agit et te répond.",
                     style = IosType.subheadline,
                     color = colors.secondaryLabel,
                     textAlign = TextAlign.Center

@@ -83,7 +83,7 @@ fun LogsScreen(viewModel: LogsViewModel, onBack: () -> Unit) {
                 }
             }
             item(key = "pied") {
-                IosSectionNote("$failures sur ${rows.size} n'ont pas abouti. Une phrase mal comprise ? Ajoute-la telle quelle au raccourci.")
+                IosSectionNote("$failures sur ${rows.size} n'ont pas abouti. Une phrase mal comprise ? Ajoute-la telle quelle au réflexe.")
                 IosSectionGap()
             }
         }

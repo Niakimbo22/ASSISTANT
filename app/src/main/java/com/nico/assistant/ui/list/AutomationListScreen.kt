@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,7 +111,7 @@ fun AutomationListScreen(
     }
 
     IosScreen(
-        title = "Raccourcis",
+        title = "Réflexes",
         trailing = {
             IosBarButton(icon = Symbols.Settings, onClick = onOpenSettings, contentDescription = "Réglages")
         },
@@ -124,6 +126,8 @@ fun AutomationListScreen(
             )
         }
     ) {
+        item(key = "creer") { BoutonCreer(onCreate) }
+
         item(key = "maj") { topBanner() }
 
         item(key = "talos") {
@@ -146,7 +150,7 @@ fun AutomationListScreen(
                 IosSearchField(
                     query = query,
                     onQueryChange = viewModel::setQuery,
-                    placeholder = "Rechercher un raccourci",
+                    placeholder = "Rechercher un réflexe",
                     modifier = Modifier.padding(horizontal = IosMetrics.ScreenPadding).padding(bottom = 20.dp)
                 )
             }
@@ -156,14 +160,14 @@ fun AutomationListScreen(
             item(key = "suggestions") {
                 Suggestions(
                     wakeWord = wakeWord, ajoutees = ajoutees, onAdd = viewModel::createFromTemplate,
-                    onFini = viewModel::finirAjout, onCreate = onCreate
+                    onFini = viewModel::finirAjout
                 )
             }
         } else if (nombre != null) {
             item(key = "liste") {
                 IosSection(
-                    header = if (query.isBlank()) "Mes raccourcis" else "Résultats",
-                    footer = if (query.isBlank()) "Touche un raccourci pour le modifier. Appui long pour le désactiver ou le supprimer." else null,
+                    header = if (query.isBlank()) "Mes réflexes" else "Résultats",
+                    footer = if (query.isBlank()) "Touche un réflexe pour le modifier. Appui long pour le désactiver ou le supprimer." else null,
                     separatorInset = 60.dp
                 ) {
                     automations.forEach { automation ->
@@ -179,13 +183,10 @@ fun AutomationListScreen(
                             )
                         }
                     }
-                    if (query.isBlank()) {
-                        row { IosButtonRow("Ajouter un raccourci", onClick = onCreate, icon = Symbols.Add) }
-                    }
                 }
                 if (automations.isEmpty() && query.isNotBlank()) {
                     Text(
-                        "Aucun raccourci ne correspond à « $query ».",
+                        "Aucun réflexe ne correspond à « $query ».",
                         style = IosType.subheadline,
                         color = Ios.colors.secondaryLabel,
                         textAlign = TextAlign.Center,
@@ -330,7 +331,7 @@ internal fun humanize(phrase: String): String =
 
 /** Écran vide : des raccourcis prêts à l'emploi, ajoutés d'un geste. */
 @Composable
-private fun Suggestions(wakeWord: String, ajoutees: Set<String>, onAdd: (Automation) -> Unit, onFini: () -> Unit, onCreate: () -> Unit) {
+private fun Suggestions(wakeWord: String, ajoutees: Set<String>, onAdd: (Automation) -> Unit, onFini: () -> Unit) {
     val templates = remember { AutomationTemplates.all() }
     IosSection(
         header = "Suggestions",
@@ -353,10 +354,40 @@ private fun Suggestions(wakeWord: String, ajoutees: Set<String>, onAdd: (Automat
             }
         }
     }
-    IosSectionGap(24.dp)
-    IosSection {
-        if (ajoutees.isNotEmpty()) row { IosButtonRow("Voir mes raccourcis", onClick = onFini, icon = Symbols.Check) }
-        row { IosButtonRow("Créer mon propre raccourci", onClick = onCreate, icon = Symbols.Add) }
+    if (ajoutees.isNotEmpty()) {
+        IosSectionGap(24.dp)
+        IosSection { row { IosButtonRow("Voir mes réflexes", onClick = onFini, icon = Symbols.Check) } }
+    }
+}
+
+/** Ce qu'on vient faire ici : apprendre quelque chose à Talos. Le plus gros bouton de l'écran, tout en haut. */
+@Composable
+private fun BoutonCreer(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) IosMotion.PressedScale else 1f, IosMotion.bouncy(), label = "créer")
+    val forme = RoundedCornerShape(24.dp)
+    Row(
+        Modifier
+            .padding(horizontal = IosMetrics.ScreenPadding)
+            .padding(top = 4.dp, bottom = 22.dp)
+            .fillMaxWidth()
+            .scale(scale)
+            .shadow(14.dp, forme, ambientColor = OrbColors.Violet, spotColor = OrbColors.Violet)
+            .clip(forme)
+            .background(Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 22.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+            Icon(Symbols.Add, null, tint = Color.White, modifier = Modifier.size(32.dp))
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Créer un réflexe", style = IosType.title2, color = Color.White)
+            Text("Explique-moi, je m'occupe du reste", style = IosType.subheadline, color = Color.White.copy(alpha = 0.88f))
+        }
     }
 }
 

@@ -108,7 +108,7 @@ fun SystemSettingsScreen(
 
     IosScreen(
         title = "Réglages",
-        leading = { IosBackButton("Raccourcis", onBack) },
+        leading = { IosBackButton("Réflexes", onBack) },
         overlay = { IosToast(message = transferMessage) }
     ) {
         item(key = "talos") {
@@ -241,17 +241,17 @@ fun SystemSettingsScreen(
         }
 
         item(key = "sauvegarde") {
-            IosSection(header = "Sauvegarde", footer = "Un fichier avec tous tes raccourcis, pour les garder ou les partager.", separatorInset = 60.dp) {
+            IosSection(header = "Sauvegarde", footer = "Un fichier avec tous tes réflexes, pour les garder ou les partager.", separatorInset = 60.dp) {
                 row {
                     IosRow(
-                        title = "Exporter mes raccourcis",
+                        title = "Exporter mes réflexes",
                         icon = { IosIconTile(Symbols.Upload, colors.blue) },
-                        onClick = { exporter.launch("raccourcis-talos.json") }
+                        onClick = { exporter.launch("reflexes-talos.json") }
                     )
                 }
                 row {
                     IosRow(
-                        title = "Importer des raccourcis",
+                        title = "Importer des réflexes",
                         icon = { IosIconTile(Symbols.Download, colors.teal) },
                         onClick = { importer.launch(arrayOf("application/json", "*/*")) }
                     )

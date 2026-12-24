@@ -102,10 +102,10 @@ object CatalogueOutils {
             add(
                 OutilIa(
                     nom = RACCOURCI,
-                    description = "Lance un des raccourcis que l'utilisateur a créés lui-même dans l'app. " +
+                    description = "Lance un des réflexes (raccourcis) que l'utilisateur a créés lui-même dans l'app. " +
                         "Préfère-le à une action quand son nom correspond à la demande.",
-                    parametres = listOf(ParamIa("nom", "Nom exact du raccourci", TypeParam.CHOIX, true, raccourcis.distinct())),
-                    libelle = "Raccourci"
+                    parametres = listOf(ParamIa("nom", "Nom exact du réflexe", TypeParam.CHOIX, true, raccourcis.distinct())),
+                    libelle = "Réflexe"
                 )
             )
         }

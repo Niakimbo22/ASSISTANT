@@ -89,6 +89,7 @@ Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `c
 
 - **Fin de parole** (`core/stt/FinDeParole`) : plus de mot nouveau et micro retombé au bruit de fond pendant 0,7 s (réglable) → on conclut, sans attendre la marge d'Android. Phrase en suspens (« envoie un message à… ») : 2,5 fois plus de temps.
 - **Gemini en flux** (`streamGenerateContent`, SSE) : `DecoupeurPhrases` sort chaque phrase dès qu'elle est complète, et la voix la dit pendant que la suite s'écrit. Réflexion interne au minimum (`thinkingConfig`), avec repli si le modèle le refuse.
+- **Deux modèles en course** (`CerveauGemini.courir`) : si le premier n'a pas dit un mot au bout de 1,8 s (modèle gratuit surchargé), la même question part au suivant. Le premier qui commence à répondre gagne, l'autre est coupé, et le lent est évité 90 s.
 - **Connexion** : gardée ouverte d'une question à l'autre, et ouverte dès que l'écoute commence.
 - **Voix** : première phrase en 5 étapes, les suivantes en 8.
 - **Repli sur Gemma** : après une panne, Gemini est redemandé au bout de 30 s (5 min pour un quota), avec les derniers échanges en rappel. Avant, Gemma restait en place jusqu'à la fin de la conversation.
@@ -209,7 +210,9 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 - `AppliMusique` : celle choisie dans Réglages, ou la seule installée ; sinon la carte demande « Avec quelle appli ? » et retient.
 - Le lien Deezer vient de forums d'utilisateurs, pas d'une doc officielle : à vérifier sur un vrai téléphone.
 
-## Créer un raccourci en une phrase (`core/creation/`)
+## Créer un réflexe en une phrase (`core/creation/`)
+
+« Réflexe » est le mot montré et dit depuis le 24/12/2026 (choix de Nico). Dans le code et ce document, c'est toujours un raccourci (`Automation`).
 
 - « Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h » : `Compositeur` découpe et traduit sur le téléphone, avec le moteur interne. Sans ponctuation (dictée), il cherche où la suite devient une demande comprise.
 - Dès qu'il y a un choix, une condition, une question ou une longue explication (`Compositeur.estSimple`), tout part à l'IA **en réflexion poussée** (`Cerveau.approfondi` : modèles Flash d'abord, `thinkingLevel: high`, 90 s au plus). Corriger un raccourci existant passe toujours par elle.
@@ -218,6 +221,8 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 - S'il manque une information, elle pose UNE question au lieu d'inventer.
 - **Talos redit ce qu'il a compris** (`core/recette/Recit.kt`), d'après les vraies actions et jamais d'après le texte de l'IA. L'utilisateur valide, ou corrige en parlant.
 - À la voix aussi : « Talos, quand je te dis bonne nuit, coupe le son » (`Compositeur.explique`, puis `AssistantPipeline.batir`). Le micro attend plus longtemps pendant une explication (`FinDeParole`).
+- **À la voix, il doit être rapide** : `Cerveau.vif` d'abord (modèle le plus rapide, réflexion légère, 9 s au plus). Son plan est contrôlé (`CompositeurIa.sansOubli` : rien d'incompris, chaque heure citée s'y retrouve) ; sinon seulement, réflexion poussée. Dans l'appli, c'est toujours la réflexion poussée.
+- « On peut créer un réflexe ? » (`Compositeur.annonce`) : réponse immédiate, sans IA, puis il écoute l'explication avec 2 s de patience.
 - Sans IA, une demande compliquée est refusée franchement : pas de faux raccourci.
 - « Quand je branche mon casque… » n'est pas un raccourci vocal : renvoyé vers Propositions.
 

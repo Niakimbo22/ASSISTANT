@@ -28,7 +28,7 @@ class AskAction : Action {
     companion object {
         const val PARAM_QUESTION = "question"
         const val PARAM_CHOIX = "choix"
-        internal const val A_LA_VOIX = "Ce raccourci a besoin de te parler : lance-le directement, pas depuis un autre."
+        internal const val A_LA_VOIX = "Ce réflexe a besoin de te parler : lance-le directement, pas depuis un autre."
     }
 }
 

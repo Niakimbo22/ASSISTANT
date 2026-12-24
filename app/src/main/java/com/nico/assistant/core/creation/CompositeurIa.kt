@@ -8,7 +8,9 @@ import com.nico.assistant.action.impl.SetAlarmAction
 import com.nico.assistant.core.condition.Condition
 import com.nico.assistant.core.condition.ConditionRules
 import com.nico.assistant.core.condition.ConditionSpecs
+import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.recette.Choix
+import com.nico.assistant.core.recette.Recit
 import com.nico.assistant.core.recette.choix
 import com.nico.assistant.core.recette.question
 import com.nico.assistant.data.db.ConditionType
@@ -38,10 +40,12 @@ import kotlinx.serialization.json.putJsonObject
  * @param actuel le raccourci déjà commencé, à compléter ou à corriger
  * @param question ce que Talos venait de lui demander
  * @param avant ce qu'il a déjà expliqué, dans l'ordre
+ * @param vite il attend à voix haute : le modèle rapide d'abord, la réflexion poussée seulement si besoin
  * @param suivi prévenu à chaque vraie étape du cerveau, pour l'écran d'attente
  */
 data class Demande(
     val texte: String, val actuel: Idee? = null, val question: String? = null, val avant: List<String> = emptyList(),
+    val vite: Boolean = false,
     val suivi: (Phase) -> Unit = {}
 )
 
@@ -55,10 +59,18 @@ class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: Li
     suspend fun composer(demande: Demande): Idee? {
         val permises = actions.filter { it.type !in EXCLUES }
         val existantes = Existantes(demande.actuel?.actions.orEmpty())
+        if (demande.vite) {
+            demander(cerveaux.take(1).map { it.vif() }, VITE_MS, demande, permises, existantes)?.takeIf { sansOubli(it, demande) }?.let { return it }
+            demande.suivi(Phase.APPROFONDIR)
+        }
+        return demander(cerveaux.map { it.approfondi() }, DELAI_MS, demande, permises, existantes)
+    }
+
+    private suspend fun demander(cerveaux: List<Cerveau>, delai: Long, demande: Demande, permises: List<Action>, existantes: Existantes): Idee? {
         for (cerveau in cerveaux) {
             try {
-                withTimeout(DELAI_MS) {
-                    cerveau.approfondi().ouvrir(consigne(permises), emptyList()).use { session ->
+                withTimeout(delai) {
+                    cerveau.ouvrir(consigne(permises), emptyList()).use { session ->
                         suspend fun essayer(texte: String, phase: Phase): Idee? {
                             val reponse = session.envoyer(texte) { demande.suivi(phase) }.texte
                             demande.suivi(Phase.VERIFICATION)
@@ -93,6 +105,18 @@ class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: Li
         /** Une réflexion poussée prend couramment dix à trente secondes. */
         private const val DELAI_MS = 90_000L
 
+        /** Le temps qu'on accepte d'attendre un assistant qui parle. Ensuite, on lui laisse le temps de bien faire. */
+        private const val VITE_MS = 9_000L
+
+        /** Un plan écrit vite se vérifie : tout y est compris, et chaque heure citée s'y retrouve. */
+        internal fun sansOubli(idee: Idee, demande: Demande): Boolean {
+            if (idee.question != null) return true
+            if (idee.actions.isEmpty() || idee.phrase == null) return idee.incompris == listOf(Createur.MOMENT)
+            if (demande.actuel != null) return idee.incompris.isEmpty()
+            val recit = Recit.raconter(listOf(idee.phrase), idee.actions, idee.conditions)
+            return idee.incompris.isEmpty() && (demande.avant + demande.texte).flatMap { Avancement.heures(Phrase.normer(it)) }.all { it in recit }
+        }
+
         /** Au-delà, personne ne suivrait la conversation. */
         private const val PROFONDEUR_MAX = 4
         private const val EVENEMENT = "evenement"
@@ -105,7 +129,7 @@ class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: Li
         internal fun consigne(actions: List<Action>): String = buildString {
             append(
                 """
-                Tu es Talos, un assistant vocal sur téléphone. L'utilisateur t'explique à l'oral un raccourci qu'il veut : une phrase qu'il te dira, et ce que tu feras alors. Son texte vient de la dictée : sans ponctuation, avec des hésitations et des mots mal transcrits. Ton travail est de comprendre ce qu'il VEUT, puis de l'écrire en étapes.
+                Tu es Talos, un assistant vocal sur téléphone. L'utilisateur t'explique à l'oral un réflexe qu'il veut te donner : une phrase qu'il te dira, et ce que tu feras alors. Son texte vient de la dictée : sans ponctuation, avec des hésitations et des mots mal transcrits. Ton travail est de comprendre ce qu'il VEUT, puis de l'écrire en étapes.
 
                 Prends le temps de réfléchir avant d'écrire :
                 1. Où s'arrête la phrase à dire, où commence l'explication ? La phrase est courte et naturelle, comme il la dira un matin pressé (« demain je vais au boulot »), sans « que », « tu dois », ni rien de ce que tu dois faire. S'il n'en donne aucune : null.
@@ -154,7 +178,7 @@ class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: Li
         internal fun message(demande: Demande, existantes: Existantes): String = buildString {
             demande.avant.forEach { append("Il t'a expliqué : « ").append(it.trim()).append(" »\n") }
             demande.actuel?.takeIf { it.phrase != null || it.actions.isNotEmpty() }?.let { a ->
-                append("Raccourci actuel :\n")
+                append("Réflexe actuel :\n")
                 append(buildJsonObject {
                     put("phrase", a.phrase)
                     putJsonArray("etapes") { a.actions.forEach { ecrire(it, existantes) } }

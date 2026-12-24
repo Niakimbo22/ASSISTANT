@@ -502,7 +502,7 @@ private fun AppRoot(
     aRemplacer?.let { phrase ->
         IosAlert(
             title = "Remplacer le brouillon ?",
-            message = "Le raccourci en cours de modification n'est pas enregistré.",
+            message = "Le réflexe en cours de modification n'est pas enregistré.",
             buttons = listOf(
                 IosAlertButton("Le garder", bold = true) { aRemplacer = null },
                 IosAlertButton("Remplacer", destructive = true) {

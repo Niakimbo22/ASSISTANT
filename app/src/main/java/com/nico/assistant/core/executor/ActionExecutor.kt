@@ -176,7 +176,7 @@ class ActionExecutor(
         // « {contact} » resté tel quel partirait dans un message ou une recherche. Une commande peut en contenir.
         if (action.type != ActionType.RUN_SHELL && action.type != ActionType.SEND_INTENT) {
             resolved.values.firstNotNullOfOrNull(SlotResolver::manquant)?.let {
-                return ActionResult.Failure("Il me manque « $it » : ce raccourci s'essaie à la voix.")
+                return ActionResult.Failure("Il me manque « $it » : ce réflexe s'essaie à la voix.")
             }
         }
 
@@ -206,11 +206,11 @@ class ActionExecutor(
             return SubRunOutcome(false, "Composition trop profonde (max $MAX_DEPTH)")
         }
         if (automationId in ctx.visited) {
-            return SubRunOutcome(false, "Boucle détectée sur cette automatisation")
+            return SubRunOutcome(false, "Boucle détectée sur ce réflexe")
         }
         val repo = repository ?: return SubRunOutcome(false, "Base indisponible")
         val target = repo.getById(automationId)
-            ?: return SubRunOutcome(false, "Automatisation introuvable")
+            ?: return SubRunOutcome(false, "Réflexe introuvable")
 
         val report = run(
             automation = target,
