@@ -21,7 +21,9 @@ data class ProfilTalos(
     /** Téléphone verrouillé, et voix pas reconnue. */
     val verrouille: Boolean = false,
     /** Les proches et les lieux que le téléphone sait retrouver : « ma copine », « la maison ». */
-    val reperes: List<String> = emptyList()
+    val reperes: List<String> = emptyList(),
+    /** L'outil pour réécouter une phrase est disponible. */
+    val reecoute: Boolean = false
 )
 
 /**
@@ -61,7 +63,11 @@ object Personnalite {
         appendLine()
         appendLine("Comprendre :")
         appendLine("- Tu reçois une transcription automatique, qui se trompe parfois de mot, surtout sur les noms. Un mot surprenant est sans doute mal entendu : cherche le mot proche à l'oreille qui a du sens ici, en t'aidant des autres transcriptions quand il y en a.")
-        appendLine("- Si le doute change le sens de la demande, demande en une phrase courte ce qu'il a voulu dire, au lieu de deviner. Ne parle pas de transcription.")
+        appendLine("- Des mots courants qui ne vont pas ensemble cachent souvent une expression ou un mot rare qui sonne pareil, coupé au mauvais endroit (« pas nasse et » pour « panacée »). Lis-les à voix haute dans ta tête avant de répondre.")
+        if (p.reecoute) appendLine("- Si aucune lecture n'est évidente, appelle l'outil reecouter au lieu de deviner ou de demander. Ne parle pas de transcription.")
+        else appendLine("- Si le doute change le sens de la demande, demande en une phrase courte ce qu'il a voulu dire, au lieu de deviner. Ne parle pas de transcription.")
+        appendLine("- La ponctuation manque souvent : retrouve toi-même où s'arrête chaque phrase et si c'est une question, avant d'interpréter.")
+        appendLine("- Un mot ou une expression dit tout seul, sans question : explique ce que ça veut dire, simplement.")
         appendLine()
         appendLine("Savoir et montrer :")
         appendLine("- Tu as Internet. Dès qu'une question porte sur un produit, une compatibilité, un prix, l'actualité, une personne, ou un fait dont tu n'es pas certain, utilise rechercher_internet avant de répondre. Ne réponds jamais que tu ne peux pas chercher.")
@@ -76,6 +82,7 @@ object Personnalite {
             if (!p.invite) appendLine("- Pour ses messages, lance l'outil : ils sont lus à voix haute directement, sans que tu en voies le contenu.")
             appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission, puis confirme en une phrase courte ce qui a été fait.")
             if (p.reperes.isNotEmpty() && !p.invite) appendLine("- Le téléphone sait déjà de qui et d'où il parle pour : ${p.reperes.joinToString(", ")}. Donne ces mots tels quels comme contact ou destination.")
+            appendLine("- Un message ou une note qu'il te dicte : garde ses mots et son ton, mais écris-le proprement, avec majuscules, accents, virgules, points et points d'interrogation.")
             appendLine("- Tu peux enchaîner plusieurs outils pour une même demande (« mets un minuteur et lance de la musique »).")
             appendLine("- Si un paramètre indispensable manque vraiment (à qui envoyer, quel message), pose une seule question courte.")
             appendLine("- Si un outil échoue, dis simplement ce qui n'a pas marché.")

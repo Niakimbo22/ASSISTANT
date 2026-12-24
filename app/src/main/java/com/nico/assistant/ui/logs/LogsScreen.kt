@@ -75,7 +75,7 @@ fun LogsScreen(viewModel: LogsViewModel, onBack: () -> Unit) {
                             Text("« ${entry.log.heardText} »", style = IosType.subheadline, color = colors.secondaryLabel)
                         }
                         entry.raison?.let {
-                            Text(it, style = IosType.footnote, color = colors.red)
+                            Text(it, style = IosType.footnote, color = if (entry.log.success) colors.secondaryLabel else colors.red)
                         }
                     }
                     Spacer(Modifier.width(8.dp))

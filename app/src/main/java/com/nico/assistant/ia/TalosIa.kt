@@ -31,7 +31,9 @@ data class ResultatIa(
     /** La réponse avec ses mots importants et ses puces, pour l'écran. Vide : pareille que [texte]. */
     val riche: String = "",
     /** Les outils lancés, dans l'ordre, pour apprendre ses habitudes. */
-    val lances: List<Lance> = emptyList()
+    val lances: List<Lance> = emptyList(),
+    /** Talos vient de lui demander de redire sa phrase. */
+    val aRedire: Boolean = false
 )
 
 /** Un outil que l'IA a lancé, et ce que ça a donné. */
@@ -170,6 +172,7 @@ class TalosIa(
      * @param parole reçoit les phrases de la réponse au fil de l'eau
      * @param variantes ce que le moteur vocal a aussi cru entendre, pour retrouver un mot écorché
      * @param verrouille téléphone verrouillé et voix pas reconnue
+     * @param reecouter rend ce qui a vraiment été dit ; `null` s'il faut le lui faire redire
      */
     suspend fun traiter(
         phrase: String,
@@ -178,7 +181,8 @@ class TalosIa(
         parole: Parole = Parole.MUETTE,
         qui: Locuteur? = null,
         variantes: List<String> = emptyList(),
-        verrouille: Boolean = false
+        verrouille: Boolean = false,
+        reecouter: (suspend () -> String?)? = null
     ): ResultatIa {
         val candidats = env.cerveaux()
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
@@ -212,7 +216,7 @@ class TalosIa(
         var derniere: ErreurCerveau? = null
         for (cerveau in ordre) {
             try {
-                return tenter(cerveau, phrase, variantes, suivi, confirmateur, parole)
+                return tenter(cerveau, phrase, variantes, suivi, confirmateur, parole, reecouter)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ErreurCerveau) {
@@ -226,7 +230,7 @@ class TalosIa(
                 val repare = env.reparer(cerveau, e)
                 if (repare != null) {
                     try {
-                        return tenter(repare, phrase, variantes, suivi, confirmateur, parole)
+                        return tenter(repare, phrase, variantes, suivi, confirmateur, parole, reecouter)
                     } catch (e2: ErreurCerveau) {
                         derniere = e2
                         parole.annuler()
@@ -241,9 +245,10 @@ class TalosIa(
 
     /** Une réponse illisible ou un pépin du moteur local ne doit pas fermer l'appli : un autre cerveau essaie. */
     private suspend fun tenter(
-        cerveau: Cerveau, phrase: String, variantes: List<String>, suivi: (EtapeIa) -> Unit, confirmateur: Confirmateur, parole: Parole
+        cerveau: Cerveau, phrase: String, variantes: List<String>, suivi: (EtapeIa) -> Unit, confirmateur: Confirmateur, parole: Parole,
+        reecouter: (suspend () -> String?)?
     ): ResultatIa = try {
-        dialoguer(cerveau, phrase, variantes, suivi, confirmateur, parole)
+        dialoguer(cerveau, phrase, variantes, suivi, confirmateur, parole, reecouter)
     } catch (e: CancellationException) {
         throw e
     } catch (e: ErreurCerveau) {
@@ -259,7 +264,8 @@ class TalosIa(
         variantes: List<String>,
         suivi: (EtapeIa) -> Unit,
         confirmateur: Confirmateur,
-        parole: Parole
+        parole: Parole,
+        reecouter: (suspend () -> String?)?
     ): ResultatIa {
         suivi(EtapeIa.Reflechit(cerveau.nom))
         val s = session?.takeIf { cerveauSession === cerveau } ?: run {
@@ -293,10 +299,27 @@ class TalosIa(
         val pourLeFil = mutableListOf<String>()
         var fini = false
         var perdue = false
+        var aRedire = false
+        /** Ce qu'il a vraiment dit, si la phrase a été réécoutée. */
+        var vraie = phrase
         while (reponse.appels.isNotEmpty() && tours < MAX_TOURS) {
             tours++
-            val resultats = reponse.appels.map { appel -> lancer(appel, phrase, suivi, confirmateur, lignes, lances) }
-            resultats.filter { it.aDire != null }.forEach {
+            val reecoute = reponse.appels.firstOrNull { it.nom == CatalogueOutils.REECOUTER }
+            val juste = if (reecoute == null) null else {
+                suivi(EtapeIa.Agit("Je réécoute ta phrase", null, surPlace = true))
+                reecouter?.invoke()?.also { vraie = it }
+            }
+            aRedire = reecoute != null && juste == null
+            val resultats = reponse.appels.map { appel ->
+                when {
+                    reecoute == null -> lancer(appel, phrase, suivi, confirmateur, lignes, lances)
+                    // Ce qu'il voulait lancer partait d'une phrase mal entendue : rien ne se fait.
+                    appel !== reecoute -> ResultatOutil(appel, false, "Pas lancé : la phrase était mal entendue.", aDire = "".takeIf { aRedire })
+                    juste != null -> ResultatOutil(appel, true, "Il a vraiment dit : « $juste ». Réponds à cette phrase, sans parler de l'erreur.")
+                    else -> ResultatOutil(appel, true, REDIS, aDire = REDIS)
+                }
+            }
+            resultats.filter { !it.aDire.isNullOrEmpty() }.forEach {
                 direct += it.aDire.orEmpty()
                 pourLeFil += it.message
             }
@@ -331,7 +354,7 @@ class TalosIa(
         if (curiosite != null && !fini && texte.trimEnd().endsWith("?")) env.curiositeSatisfaite()
         faits.clear()
         recents.forEach { fil.addLast(it.phrase to it.resultat) }
-        fil.addLast(phrase to connu)
+        fil.addLast(vraie to connu)
         while (fil.size > MAX_FIL) fil.removeFirst()
         if (fini || perdue) {
             session?.close()
@@ -342,14 +365,15 @@ class TalosIa(
             texte = texte,
             actions = lignes,
             cerveau = cerveau.nom,
-            relancer = env.conversationSuivie && !Personnalite.estUneFin(phrase) &&
+            relancer = aRedire || env.conversationSuivie && !Personnalite.estUneFin(phrase) &&
                 // Une appli vient de s'ouvrir ou de la musique de partir : rouvrir le micro
                 // capterait le son de l'appli, et l'utilisateur est passé à autre chose.
                 lignes.none { it.ok && it.type in QUITTENT_L_ECRAN },
             dejaDit = dit.isNotBlank() || direct.isNotEmpty(),
             surTelephone = direct.isNotEmpty(),
             riche = if (direct.isEmpty()) reponse.texte.trim() else "",
-            lances = lances
+            lances = lances,
+            aRedire = aRedire
         )
     }
 
@@ -432,6 +456,7 @@ class TalosIa(
     companion object {
         private const val TAG = "NICO_IA"
         const val NOM_GEMINI = "Gemini"
+        const val REDIS = "Je n'ai pas bien entendu. Tu peux redire ?"
 
         /** Le fil de la conversation se perd après ce délai sans parler. */
         const val FIL_MS = 5 * 60_000L

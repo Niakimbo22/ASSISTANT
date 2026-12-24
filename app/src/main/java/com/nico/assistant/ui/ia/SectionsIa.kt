@@ -40,7 +40,9 @@ import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.stt.Reactivite
 import com.nico.assistant.core.voix.PartageMicro
+import com.nico.assistant.core.noms.Reentendus
 import com.nico.assistant.ia.ChoixCerveau
+import com.nico.assistant.ia.ChoixReecoute
 import com.nico.assistant.ia.ErreurCerveau
 import com.nico.assistant.ia.Longueur
 import com.nico.assistant.ia.MemoireTalos
@@ -497,17 +499,38 @@ fun SectionEcoute() {
     val context = LocalContext.current
     val prefs = remember { Prefs(context) }
     var precise by remember { mutableStateOf(prefs.ecoutePrecise) }
+    val reglages = remember { ReglagesIa(context) }
+    var reecoute by remember { mutableStateOf(reglages.reecoute == ChoixReecoute.OUI) }
+    val memoire = remember { Reentendus.de(context) }
+    val appris by memoire.tous.collectAsState()
     IosSection(
         header = "Compréhension",
-        footer = if (precise) "Le son de tes demandes part au moteur vocal de ton téléphone (Google le plus souvent). Sans Internet, j'écoute sur le téléphone."
-        else "J'écoute sur ton téléphone quand son moteur vocal le permet. Si je comprends mal certains mots, essaie l'écoute précise : le son de tes demandes passe alors par Internet."
+        footer = (if (reecoute) "Quand je ne suis pas sûr d'un mot, Gemini réécoute ta phrase. Ta voix part alors chez Google, qui peut s'en servir avec une clé gratuite. "
+        else "") + if (precise) "Avec l'écoute précise, le son de toutes tes demandes passe par Internet (Google le plus souvent)."
+        else "Le reste du temps, j'écoute sur ton téléphone quand son moteur vocal le permet."
     ) {
+        row {
+            IosRow(
+                title = "Réécouter en cas de doute",
+                subtitle = "Pour les mots rares, avec Gemini",
+                icon = { IosIconTile(Symbols.MicFilled, Ios.colors.purple) },
+                accessory = IosAccessory.Switch(reecoute) { reecoute = it; reglages.reecoute = if (it) ChoixReecoute.OUI else ChoixReecoute.NON }
+            )
+        }
         row {
             IosRow(
                 title = "Écoute précise",
                 subtitle = "Comprend mieux, avec Internet",
                 icon = { IosIconTile(Symbols.GraphicEq, Ios.colors.blue) },
                 accessory = IosAccessory.Switch(precise) { precise = it; prefs.ecoutePrecise = it }
+            )
+        }
+        if (appris.isNotEmpty()) row {
+            IosRow(
+                title = "Oublier mes corrections",
+                subtitle = if (appris.size == 1) "1 phrase mieux entendue" else "${appris.size} phrases mieux entendues",
+                icon = { IosIconTile(Symbols.Check, Ios.colors.green) },
+                onClick = { memoire.toutOublier() }
             )
         }
     }

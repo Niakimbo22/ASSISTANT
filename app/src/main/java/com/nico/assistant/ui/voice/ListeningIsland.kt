@@ -195,7 +195,7 @@ fun BoxScope.ListeningIsland(
                     )
                     is AssistantState.Answered -> Answer(current, cartes, hauteur, onStop)
                     is AssistantState.Confirming -> {
-                        Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, onStop = onStop)
+                        Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, lignesLegende = 5, onStop = onStop)
                         Spacer(Modifier.height(12.dp))
                         Row {
                             Pill("Non", primary = false, onClick = { onConfirm(false) }, modifier = Modifier.weight(1f))
@@ -265,7 +265,8 @@ private fun Line(
     onStop: () -> Unit,
     secondary: Boolean = false,
     caption: String? = null,
-    lignes: Int = 8
+    lignes: Int = 8,
+    lignesLegende: Int = 1
 ) {
     val colors = Ios.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -280,7 +281,7 @@ private fun Line(
                 overflow = TextOverflow.Ellipsis
             )
             if (caption != null) {
-                Text(caption, style = IosType.footnote, color = colors.secondaryLabel, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                Text(caption, style = IosType.footnote, color = colors.secondaryLabel, maxLines = lignesLegende, modifier = Modifier.padding(top = 2.dp))
             }
         }
         IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Arrêter")

@@ -67,11 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
+    Nouveaute("👂", "Je t'entends mieux", "Un doute sur un mot ? Gemini peut réécouter ta phrase, si tu es d'accord"),
+    Nouveaute("✍️", "Je mets la ponctuation", "Je te comprends mieux, et tes messages sont propres"),
     Nouveaute("📤", "Envoie-moi à tes amis", "Le fichier directement, par WhatsApp ou Quick Share. Réglages, Partager"),
-    Nouveaute("⚡", "Je réponds plus vite à la voix", "Si une IA traîne, je demande aussitôt à une autre"),
     Nouveaute("🧠", "Les raccourcis deviennent des réflexes", "Tu me dis une phrase, je sais quoi faire. Le bouton est tout en haut"),
-    Nouveaute("🎙️", "« Talos, crée un réflexe »", "Tu m'expliques, je te redis ce que j'ai compris, tu valides"),
-    Nouveaute("❓", "Des réflexes qui te posent une question", "« Tu travailles demain ? », et j'agis selon ta réponse")
+    Nouveaute("🎙️", "« Talos, crée un réflexe »", "Tu m'expliques, je te redis ce que j'ai compris, tu valides")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

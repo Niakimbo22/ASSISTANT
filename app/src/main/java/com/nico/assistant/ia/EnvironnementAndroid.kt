@@ -99,14 +99,19 @@ class EnvironnementAndroid(
             memoire = reglages.memoire && !invite,
             souvenirs = if (reglages.memoire && !invite) memoire.souvenirs.value.map { it.texte } else emptyList(),
             maintenant = horloge(),
-            compact = compact
+            compact = compact,
+            reecoute = reecoutable(invite, verrouille)
         )
     )
+
+    /** Sa voix à lui seulement : celle de quelqu'un d'autre n'a pas donné son accord. */
+    private fun reecoutable(invite: Boolean, verrouille: Boolean) =
+        !invite && !verrouille && reglages.geminiPossible && reglages.reecoute != ChoixReecoute.NON
 
     override suspend fun outils(invite: Boolean, verrouille: Boolean): List<OutilIa> {
         val memoire = reglages.memoire && !invite
         if (!reglages.piloter) {
-            return CatalogueOutils.construire(emptyList(), emptyList(), memoire, savoir = true, schemas = reglages.geminiPossible, meteo = true)
+            return CatalogueOutils.construire(emptyList(), emptyList(), memoire, savoir = true, schemas = reglages.geminiPossible, meteo = true, reecoute = reecoutable(invite, verrouille))
         }
         // Une appli pas encore raccordée est proposée aussi : Talos dira comment faire.
         val installees = ClientNcos.installees(app)
@@ -118,7 +123,8 @@ class EnvironnementAndroid(
         val raccourcis = runCatching { raccourcis(invite, verrouille).map { it.name } }.getOrDefault(emptyList())
         return CatalogueOutils.construire(
             actions, raccourcis, memoire,
-            savoir = true, schemas = reglages.geminiPossible, meteo = com.nico.assistant.ncos.AppNcos.BRUME !in installees
+            savoir = true, schemas = reglages.geminiPossible, meteo = com.nico.assistant.ncos.AppNcos.BRUME !in installees,
+            reecoute = reecoutable(invite, verrouille)
         )
     }
 

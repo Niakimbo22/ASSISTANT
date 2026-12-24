@@ -399,6 +399,16 @@ class CapturesEcrans {
         }
     }
 
+    @Test
+    fun accordReecoute() = capture("46-accord-reecoute", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {
+            ListeningIsland(
+                state = AssistantState.Confirming("bouquet misère", com.nico.assistant.core.pipeline.AssistantPipeline.DEMANDE_REECOUTE, com.nico.assistant.core.pipeline.AssistantPipeline.DETAIL_REECOUTE),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
     /** Un tableau de la présentation, à plusieurs instants : un film se relit image par image. */
     private fun tableau(tableau: com.nico.assistant.ui.accueil.Tableau, vararg instants: Int, clair: Boolean = false) {
         val instant = androidx.compose.runtime.mutableFloatStateOf(instants.first().toFloat())
@@ -623,6 +633,8 @@ class CapturesEcrans {
     @Test
     fun maVoix() = capture("36-ma-voix-sombre", Appearance.DARK) {
         com.nico.assistant.ia.ReglagesIa(app).prenom = "Nico"
+        com.nico.assistant.ia.ReglagesIa(app).reecoute = com.nico.assistant.ia.ChoixReecoute.OUI
+        com.nico.assistant.core.noms.Reentendus.de(app).retenir("bouquet misère", "Bouc émissaire")
         com.nico.assistant.ui.theme.IosBackground {
             androidx.compose.foundation.layout.Column(Modifier.padding(top = 40.dp)) {
                 com.nico.assistant.ui.ia.SectionMaVoix(apprise = false) {}

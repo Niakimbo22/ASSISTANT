@@ -27,6 +27,7 @@ import com.nico.assistant.core.apprentissage.Lieux
 import com.nico.assistant.core.apprentissage.Repere
 import com.nico.assistant.core.apprentissage.Sorte
 import com.nico.assistant.core.matching.TextNormalizer
+import com.nico.assistant.core.stt.Ponctuation
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.ncos.AppNcos
 import java.util.Calendar
@@ -69,6 +70,8 @@ data class Precision(
     val question: String,
     val prive: Boolean = false,
     val inoffensive: Boolean = false,
+    /** Il va dicter un texte à garder tel quel : la ponctuation compte. */
+    val dictee: Boolean = false,
     val sinon: ((String) -> Comprehension?)? = null,
     val suite: (String) -> Comprehension?
 )
@@ -750,7 +753,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 if (texte.norme.startsWith("et a ")) return null
                 if (rapporte && RETOURNER.containsMatchIn(texte.norme)) return null
                 if (Politesse.sansFin(texte).vide) {
-                    return destinataire(nom, "À qui") { c -> Comprehension(Precision("Je lui écris quoi ?") { dit -> envoyer(c, dit.trim(), whatsapp) }) }
+                    return destinataire(nom, "À qui") { c -> Comprehension(Precision("Je lui écris quoi ?", dictee = true) { dit -> envoyer(c, dit.trim(), whatsapp) }) }
                 }
                 return destinataire(nom, "À qui") { envoyer(it, texte.brut(ponctuation = true), whatsapp) }
             }
@@ -763,7 +766,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         private fun envoyer(contact: ContactTel, texte: String, whatsapp: Boolean): Comprehension? {
             if (texte.isBlank()) return null
-            val message = texte.replaceFirstChar { it.uppercase() }
+            val message = Ponctuation.mettre(texte)
             // « non, dis-lui que j'arrive » change le message ; « non, à Luca », la personne.
             val corriger = { dit: String ->
                 val p = Phrase.de(dit)
@@ -796,13 +799,13 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         private fun note(p: Phrase): Comprehension? {
             fun noter(texte: String) = Comprehension(
-                Commande("Note", listOf(ActionSpec(type = ActionType.CREATE_NOTE, params = mapOf(CreateNoteAction.PARAM_TEXT to texte.replaceFirstChar { it.uppercase() }), critical = true)), "Choisis où ranger la note.")
+                Commande("Note", listOf(ActionSpec(type = ActionType.CREATE_NOTE, params = mapOf(CreateNoteAction.PARAM_TEXT to Ponctuation.mettre(texte)), critical = true)), "Choisis où ranger la note.")
             )
             val m = NOTE.find(p.norme) ?: return null
             val texte = p.depuis(m.range.last + 1)
             if (Politesse.sansFin(texte).vide) {
                 // « note » tout seul, ou « note ça », ne dit pas quoi noter.
-                return if (m.value.trim() == "note") null else Comprehension(Precision("Je note quoi ?") { dit -> dit.trim().takeIf { it.isNotEmpty() }?.let(::noter) })
+                return if (m.value.trim() == "note") null else Comprehension(Precision("Je note quoi ?", dictee = true) { dit -> dit.trim().takeIf { it.isNotEmpty() }?.let(::noter) })
             }
             if (Regex("^(?:bien )?(?:ca|cela|ceci|moi|sur|le devoir|mon|ce que|de|du|des|d)\\b").containsMatchIn(texte.norme)) return null
             return noter(texte.brut(ponctuation = true))

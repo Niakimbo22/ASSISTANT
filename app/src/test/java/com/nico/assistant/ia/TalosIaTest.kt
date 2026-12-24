@@ -79,6 +79,29 @@ class TalosIaTest {
         }
     }
 
+    private val reecouter = Reponse("", listOf(AppelOutil(CatalogueOutils.REECOUTER)))
+
+    @Test
+    fun `l IA trouve la phrase bizarre et la fait reecouter`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(reecouter, Reponse("C'est celui qu'on accuse à la place des autres.")))
+        val r = TalosIa(FauxEnv(listOf(gemini))).traiter("bouquet misère", reecouter = { "Bouc émissaire" })
+        assertTrue("Bouc émissaire" in gemini.rendus.single().single().message)
+        assertEquals("C'est celui qu'on accuse à la place des autres.", r.texte)
+        assertFalse(r.aRedire)
+        assertTrue("pas une action à montrer", r.actions.isEmpty())
+    }
+
+    @Test
+    fun `sans le son, elle la fait redire, et rien d autre ne se lance`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(Reponse("", listOf(AppelOutil(CatalogueOutils.REECOUTER), MINUTEUR))))
+        val env = FauxEnv(listOf(gemini), conversationSuivie = false)
+        val r = TalosIa(env).traiter("bouquet misère", reecouter = { null })
+        assertEquals(TalosIa.REDIS, r.texte)
+        assertTrue(r.aRedire)
+        assertTrue("le micro doit se rouvrir", r.relancer)
+        assertTrue(env.executes.isEmpty())
+    }
+
     @Test
     fun `une action faite ne se refait pas si le cerveau lache ensuite`() = runTest {
         val gemini = FauxCerveau("Gemini", listOf(Reponse("", listOf(MINUTEUR)), ErreurCerveau("réseau", ErreurCerveau.Type.RESEAU)))
