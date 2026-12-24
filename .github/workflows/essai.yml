@@ -7,7 +7,7 @@ on:
       partie:
         description: "Quoi essayer"
         type: choice
-        options: [commandes et verrou, tout, commandes, verrou, ecrans, voix, maj, film, cle, cle9, cle13]
+        options: [commandes et verrou, tout, commandes, verrou, ecrans, voix, maj, film, signature]
   push:
     branches: ["essai-telephone"]
 
@@ -28,6 +28,7 @@ jobs:
         run: |
           case "$PARTIE" in
             tout) P='["commandes","verrou","ecrans","voix","maj","film","cle","cle9","cle13"]' ;;
+            signature) P='["cle","cle9","cle13"]' ;;
             commandes\ et\ verrou) P='["commandes","verrou"]' ;;
             *) P="[\"$PARTIE\"]" ;;
           esac

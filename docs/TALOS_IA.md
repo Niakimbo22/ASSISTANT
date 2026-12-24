@@ -228,6 +228,7 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 
 - L'APK publié est la version `release` (non débogable), re-signée par `outils/cle/signer.sh` avec la clé du secret GitHub `TALOS_CLE`. `debug.keystore` est public : il ne sert qu'aux essais et à prouver le passage à la nouvelle clé (`outils/cle/lignee`).
 - Un APK signé avec l'ancienne clé est refusé par-dessus la nouvelle. Android 9 au minimum : avant, Android ne connaît pas les lignées.
+- La lignée garde à l'ancienne clé le droit « permission » : sans lui, Android refuse la mise à jour (la permission interne d'AndroidX change de propriétaire).
 - NC.OS reconnaît Talos par `hasSigningCertificate`, qui accepte les anciennes clés d'une lignée : rien à y changer.
 - Sans `TALOS_CLE`, rien ne se publie. Clé perdue : plus aucune mise à jour possible. Nico en a une copie.
 - « Talos.apk » est le nom pour les gens ; « nicoassistant-debug.apk » est le même fichier, gardé pour les versions installées avant le build 120.
