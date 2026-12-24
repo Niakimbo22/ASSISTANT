@@ -97,6 +97,7 @@ fun TalosSetupScreen(
         item(key = "interrupteur") {
             val line = when (val s = status) {
                 is TalosStatus.Problem -> s.problem.message
+                is TalosStatus.Pause -> s.raison.texte
                 is TalosStatus.Listening -> "En écoute"
                 is TalosStatus.Awake -> "Je t'écoute…"
                 TalosStatus.Starting -> "Démarrage…"

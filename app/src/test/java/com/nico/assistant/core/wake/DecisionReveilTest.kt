@@ -27,6 +27,19 @@ class DecisionReveilTest {
     }
 
     @Test
+    fun `mal entendu, puis repete, il se reveille`() {
+        val faible = listOf(0f, 0.3f, 0.5f, 0.45f, 0f)
+        fun d() = DecisionReveil(0.85f, repetition = true)
+        assertEquals("une seule fois ne suffit pas", 0, reveils(d(), faible + List(80) { 0f }))
+        assertEquals(1, reveils(d(), faible + List(15) { 0f } + faible))
+        assertEquals("trop tard pour être une répétition", 0, reveils(d(), faible + List(80) { 0f } + faible))
+        assertEquals("un mot qui traîne n'est pas deux appels", 0, reveils(d(), listOf(0f) + List(9) { 0.5f } + 0f))
+        assertEquals("sans la règle", 0, reveils(DecisionReveil(0.85f), faible + List(15) { 0f } + faible))
+        // Réveillé du premier coup : sa répétition ne le réveille pas une seconde fois pendant qu'il écoute.
+        assertEquals(1, reveils(d(), listOf(0.9f, 0.9f, 0.9f, 0f) + List(5) { 0f } + faible))
+    }
+
+    @Test
     fun `apres deux secondes on peut le rappeler`() {
         val mot = listOf(0.9f, 0.9f, 0.9f)
         assertEquals(2, reveils(DecisionReveil(0.5f), mot + List(30) { 0f } + mot))

@@ -2,6 +2,7 @@ package com.nico.assistant.core.stt
 
 import com.nico.assistant.core.creation.Compositeur
 import com.nico.assistant.core.matching.TextNormalizer
+import com.nico.assistant.core.moteur.Oreille
 import com.nico.assistant.core.moteur.Phrase
 
 /** Temps de silence avant de considérer la phrase finie. */
@@ -101,6 +102,8 @@ class FinDeParole(private val silenceMs: Long) {
         internal fun enSuspens(texte: String): Boolean {
             val dernier = texte.lowercase().split(Regex("[^\\p{L}\\d]+")).lastOrNull { it.isNotEmpty() } ?: return false
             if (dernier in LIENS) return true
+            // « Talos… » : la demande arrive.
+            if (Oreille.estTalos(texte.trim().trimEnd('.', '!', '?', ',', ' ').lowercase())) return true
             val n = TextNormalizer.stripAccents(texte.lowercase()).replace(Regex("[^a-z0-9]+"), " ").trim()
             return INCOMPLETS.matches(n.replace(DEBUT, ""))
         }

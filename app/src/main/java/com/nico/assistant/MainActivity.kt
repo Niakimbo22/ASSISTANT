@@ -127,11 +127,7 @@ class MainActivity : ComponentActivity() {
         PiloteMiseAJour.verifier(this)
         PiloteMiseAJour.reprendre(this)
         // L'app est visible : c'est le moment où Android autorise à rouvrir le micro.
-        if (Prefs(this).wakeEnabled && TalosService.status.value is TalosStatus.Off &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        ) {
-            TalosService.start(this)
-        }
+        TalosService.reparer(this)
     }
 
     override fun onStart() {

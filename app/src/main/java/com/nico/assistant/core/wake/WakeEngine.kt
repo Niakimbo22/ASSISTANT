@@ -23,6 +23,11 @@ sealed interface WakeProblem {
         override val message = "Le micro est indisponible (autorisation refusée, ou une autre appli l'utilise)."
     }
 
+    /** Micro ouvert, mais Android n'y met que du silence : seul un geste dans l'appli le débloque. */
+    data object MicMuet : WakeProblem {
+        override val message = "Android a coupé mon micro. Touche pour que je t'entende de nouveau."
+    }
+
     data class Other(override val message: String) : WakeProblem
 }
 
@@ -73,7 +78,7 @@ class WakeEngine(private val context: Context) {
      * fil principal). [onWake] est appelé sur le fil audio : à rebasculer soi-même.
      * Renvoie le problème rencontré, ou `null` si tout tourne.
      */
-    fun start(onWake: (Float) -> Unit, onRefus: (Float) -> Unit = {}, ecouteurs: Boolean = false, onMuet: () -> Unit = {}, onError: (WakeProblem) -> Unit): WakeProblem? {
+    fun start(onWake: (Float) -> Unit, onRefus: (Float) -> Unit = {}, ecouteurs: Boolean = false, onMuet: () -> Unit = {}, onSon: () -> Unit = {}, onError: (WakeProblem) -> Unit): WakeProblem? {
         stop()
         val depart = synchronized(verrou) { arrets }
         val prefs = Prefs(context)
@@ -99,8 +104,9 @@ class WakeEngine(private val context: Context) {
         val worker = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ShortArray(WakePipeline.CHUNK)
-            val decision = decision(context, word, prefs, avecVoix = !ecouteurs)
+            val decision = decision(context, word, prefs, avecVoix = !ecouteurs, repetition = word == WakeWord.TALOS)
             var muets = 0
+            var entendu = false
             try {
                 record.startRecording()
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -119,7 +125,11 @@ class WakeEngine(private val context: Context) {
                     }
                     if (!b.active) break
                     // Que des zéros : le micro est ouvert mais Android ne nous donne plus rien.
-                    muets = if (chunk.all { it.toInt() == 0 }) muets + 1 else 0
+                    if (chunk.all { it.toInt() == 0 }) muets++ else {
+                        if (!entendu) onSon()
+                        entendu = true
+                        muets = 0
+                    }
                     if (muets == MUET) {
                         Log.w(TAG, "Le micro ne donne plus aucun son")
                         onMuet()
@@ -202,14 +212,14 @@ class WakeEngine(private val context: Context) {
         private const val TAG = "NICO_WAKE"
         const val SAMPLE_RATE = 16_000
 
-        /** Quinze secondes sans le moindre souffle : même une pièce vide en a un. */
-        private const val MUET = 15 * SAMPLE_RATE / WakePipeline.CHUNK
+        /** Cinq secondes sans le moindre souffle : même une pièce vide en a un. */
+        private const val MUET = 5 * SAMPLE_RATE / WakePipeline.CHUNK
 
         /** La règle de réveil avec les réglages du moment : mot, confiance, voix apprise. */
-        fun decision(context: Context, word: WakeWord, prefs: Prefs, avecVoix: Boolean = true): DecisionReveil {
+        fun decision(context: Context, word: WakeWord, prefs: Prefs, avecVoix: Boolean = true, repetition: Boolean = false): DecisionReveil {
             // La voix a été apprise avec le micro du téléphone : aux écouteurs, elle sonne autrement.
             val signature = if (prefs.wakeMyVoice && avecVoix) VoixApprise.charger(context, word) else null
-            return DecisionReveil(seuil(prefs.wakeConfiance, word), signature)
+            return DecisionReveil(seuil(prefs.wakeConfiance, word), signature, repetition)
         }
 
         /**
