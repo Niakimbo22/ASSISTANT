@@ -7,7 +7,7 @@ import com.nico.assistant.maj.URL_RELEASE
 /** Envoyer Talos à quelqu'un : le lien de l'APK lui-même, toujours la dernière version publiée. */
 object Partage {
 
-    const val LIEN = "$URL_RELEASE/nicoassistant-debug.apk"
+    const val LIEN = "$URL_RELEASE/Talos.apk"
     const val MESSAGE = "Talos, un assistant vocal pour Android. Télécharge et installe : $LIEN"
 
     fun intention(): Intent = Intent(Intent.ACTION_SEND)

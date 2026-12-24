@@ -343,6 +343,17 @@ fun SystemSettingsScreen(
             IosSectionGap()
         }
 
+        item(key = "merci") {
+            // Les modèles de réveil demandent d'être cités, et interdisent la vente.
+            IosSection(
+                header = "Avec l'aide de",
+                footer = "openWakeWord pour entendre « Talos » (CC BY-NC-SA 4.0), Supertonic pour la voix (OpenRAIL-M), 3D-Speaker et Silero pour te reconnaître, Gemma et Gemini de Google, ONNX Runtime de Microsoft, la police Inter, Wikipédia et Wikimedia Commons. Talos est gratuit, et n'est lié à aucun d'eux."
+            ) {
+                row { IosRow(title = "Des projets libres et ouverts", icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.pink) }) }
+            }
+            IosSectionGap()
+        }
+
         item(key = "avance") {
             IosSection(header = "Pour les curieux", separatorInset = 60.dp) {
                 row {

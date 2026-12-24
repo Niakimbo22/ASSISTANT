@@ -180,8 +180,9 @@ internal suspend fun empreinteSha256(fichier: File): String = withContext(Dispat
  *
  * - même appli, et bien le build annoncé par la release (sinon, la release
  *   est probablement en train d'être republiée : APK et numéro décalés) ;
- * - même clé de signature que l'appli installée : sans quoi Android
- *   refuserait la mise à jour, et mieux vaut le dire clairement.
+ * - même clé de signature que l'appli installée, ou une clé qui prouve lui
+ *   succéder : sans quoi Android refuserait la mise à jour, et mieux vaut
+ *   le dire clairement.
  */
 @Suppress("DEPRECATION") // Variantes à `Int` : les seules disponibles avant l'API 33.
 internal fun verifierApk(contexte: Context, apk: File, numeroAttendu: Long): String? {
@@ -200,12 +201,18 @@ internal fun verifierApk(contexte: Context, apk: File, numeroAttendu: Long): Str
     } catch (erreur: PackageManager.NameNotFoundException) {
         return "Version installée illisible."
     }
-    val signatairesApk = signataires(archive)
-    if (signatairesApk.isEmpty() || signatairesApk != signataires(installe)) {
+    if (!cleAcceptee(signataires(installe), signataires(archive), clesPassees(archive))) {
         return "Cet APK n'est pas signé avec la même clé que Talos installé : Android refuserait la mise à jour."
     }
     return null
 }
+
+/** [passees] : les clés que l'APK prouve avoir eues avant la sienne. Le dernier mot reste à Android. */
+internal fun <T> cleAcceptee(installees: Set<T>, nouvelles: Set<T>, passees: Set<T>): Boolean =
+    installees.isNotEmpty() && nouvelles.isNotEmpty() && (nouvelles == installees || passees.containsAll(installees))
+
+private fun clesPassees(archive: PackageInfo): Set<Signature> =
+    archive.signingInfo?.takeIf { it.hasPastSigningCertificates() }?.signingCertificateHistory.orEmpty().toSet()
 
 /** `signingInfo` n'existe que depuis Android 9. L'ancien drapeau reste demandé : certaines versions ne remplissent que lui pour un fichier APK. */
 @Suppress("DEPRECATION")
