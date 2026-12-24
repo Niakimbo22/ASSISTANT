@@ -461,6 +461,30 @@ class MoteurInterneTest {
         "allume la lampe, coupe le son" to "TOGGLE_TORCH on | SET_VOLUME music mute"
     )
 
+    /** Le 24/12, dit à 20 h 53 : « Dans 21 heures 15 : jusqu. » */
+    @Test
+    fun `un minuteur jusqu a une heure`() {
+        fun dit(phrase: String, heure: Int = 20, minute: Int = 53) = moteur.comprendre(phrase, emptyList(), a(heure, minute))?.commandes?.single()
+            ?.let { "${it.actions.single().params["seconds"]!!.toInt() / 60} ${it.actions.single().params["message"]}".trim() to it.reponse }
+        assertEquals("22" to "Minuteur jusqu'à 21 h 15, dans 22 minutes.", dit("Mets-moi un minuteur jusqu'à 21h15"))
+        for (t in listOf(
+            "mets un minuteur jusqu'à 9h15", "minuteur qui sonne à 21h15", "mets-moi un minuteur qui atteindrait 21h15", "un minuteur à 21h15",
+            "mets un minuteur pour 21h15", "lance un chrono jusqu'à vingt et une heures quinze", "mets un minuteur pour qu'il sonne à 21h15",
+            "mets un minuteur jusqu'à neuf heures et quart"
+        )) assertEquals(t, "22", dit(t)?.first)
+        assertEquals("22 les pâtes", dit("mets un minuteur pour les pâtes jusqu'à 21h15")?.first)
+        assertEquals("22 les pâtes", dit("mets un minuteur jusqu'à 21h15 pour les pâtes")?.first)
+        assertEquals("187" to "Minuteur jusqu'à minuit, dans 3 heures 7.", dit("minuteur jusqu'à minuit"))
+        assertEquals("Le matin est précisé.", "742", dit("minuteur jusqu'à 9h15 du matin")?.first)
+        assertEquals("L'heure est déjà passée : demain.", "1427", dit("minuteur jusqu'à 20h40")?.first)
+        assertEquals("70", dit("minuteur jusqu'à 16 heures", 14, 50)?.first)
+        // Une vraie durée reste une durée.
+        verifier(
+            "mets un minuteur de 1h30" to "SET_TIMER 5400", "mets le minuteur à 1h30" to "SET_TIMER 5400", "minuteur pour 2 heures" to "SET_TIMER 7200",
+            "mets un minuteur à 10 minutes" to "SET_TIMER 600", "minuteur pour 10 minutes" to "SET_TIMER 600"
+        )
+    }
+
     @Test
     fun `minuteurs dits autrement`() = verifier(
         "mets 10 minutes" to "SET_TIMER 600",

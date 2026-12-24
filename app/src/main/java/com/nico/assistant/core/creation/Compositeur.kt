@@ -105,6 +105,8 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
     }
 
     private fun traduire(c: Commande): List<ActionSpec>? = when {
+        // « un minuteur jusqu'à 21 h » : la durée dépend du jour où il le dira.
+        c.duMoment -> null
         c.actions.isNotEmpty() -> c.actions.map(::fixer)
         // La réponse est celle de maintenant ; dans un raccourci, elle doit se recalculer.
         c.libelle == "Heure" -> listOf(parler("Il est {heure}"))

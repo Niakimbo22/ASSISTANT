@@ -248,7 +248,8 @@ private fun CarteHorloge(carte: Carte.Horloge) {
 private fun ChiffresPoints(texte: String, hauteur: Dp, modifier: Modifier) {
     val glyphes = texte.mapNotNull { POINTS[it] }
     val colonnes = glyphes.sumOf { it.first().length } + (glyphes.size - 1).coerceAtLeast(0)
-    Canvas(modifier.height(hauteur).width(hauteur * (colonnes / 7f))) {
+    // « 21:15:00 » ne tient pas à pleine taille : les chiffres rétrécissent au lieu d'être coupés.
+    Canvas(modifier.widthIn(max = hauteur * (colonnes / 7f)).fillMaxWidth().aspectRatio(colonnes / 7f)) {
         val pas = size.height / 7f
         var x = 0
         glyphes.forEach { g ->

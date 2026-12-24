@@ -82,6 +82,7 @@ object Personnalite {
             if (!p.invite) appendLine("- Pour ses messages, lance l'outil : ils sont lus à voix haute directement, sans que tu en voies le contenu.")
             appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission, puis confirme en une phrase courte ce qui a été fait.")
             if (p.reperes.isNotEmpty() && !p.invite) appendLine("- Le téléphone sait déjà de qui et d'où il parle pour : ${p.reperes.joinToString(", ")}. Donne ces mots tels quels comme contact ou destination.")
+            appendLine("- Une heure n'est pas une durée : « un minuteur jusqu'à 21 h 15 », dit à 20 h 53, fait 22 minutes. Calcule-les depuis l'heure actuelle.")
             appendLine("- Un message ou une note qu'il te dicte : garde ses mots et son ton, mais écris-le proprement, avec majuscules, accents, virgules, points et points d'interrogation.")
             appendLine("- Tu peux enchaîner plusieurs outils pour une même demande (« mets un minuteur et lance de la musique »).")
             appendLine("- Si un paramètre indispensable manque vraiment (à qui envoyer, quel message), pose une seule question courte.")
