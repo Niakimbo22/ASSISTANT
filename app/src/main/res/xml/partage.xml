@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seulement la copie de l'appli à envoyer : rien d'autre ne sort de Talos. -->
+<paths>
+    <cache-path name="partage" path="partage/" />
+</paths>

@@ -326,9 +326,27 @@ class PipelineMoteurTest {
 
     @Test
     fun `le lien partage est celui de l appli, pas du depot`() {
-        val i = Partage.intention()
+        val i = Partage.intentionLien()
         assertEquals("text/plain", i.type)
         assertTrue(i.getStringExtra(android.content.Intent.EXTRA_TEXT)!!.endsWith("/Talos.apk"))
+    }
+
+    @Test
+    fun `envoyer l appli donne un fichier Talos lisible par l autre appli`() {
+        val dossier = java.io.File(context.cacheDir, "partage").apply { deleteRecursively() }
+        val installe = java.io.File(context.cacheDir, "base.apk").apply { writeText("version 1") }
+        val copie = Partage.copier(installe, dossier)
+        assertEquals("Talos.apk" to "version 1", copie.name to copie.readText())
+        // Après une mise à jour, c'est la nouvelle version qui part.
+        installe.writeText("version 22")
+        assertEquals("version 22", Partage.copier(installe, dossier).readText())
+
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.partage", copie)
+        val i = Partage.intentionFichier(uri)
+        assertEquals("application/vnd.android.package-archive", i.type)
+        assertTrue(i.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(uri, i.clipData!!.getItemAt(0).uri)
+        assertEquals("version 22", context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
     }
 
     @Test

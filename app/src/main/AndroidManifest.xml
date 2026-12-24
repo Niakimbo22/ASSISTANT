@@ -92,6 +92,17 @@
             android:authorities="${applicationId}.onnxruntime_telemetry_initializer"
             tools:node="remove" />
 
+        <!-- « Envoyer l'appli » : donne à lire la copie de Talos, le temps du partage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.partage"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/partage" />
+        </provider>
+
         <!-- Activité unique. launchMode=singleTask pour que le double-appui
              power (qui pointe vers cette appli) réutilise l'instance existante. -->
         <activity

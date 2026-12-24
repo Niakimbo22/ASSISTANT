@@ -67,6 +67,7 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
+    Nouveaute("📤", "Envoie-moi à tes amis", "Le fichier directement, par WhatsApp ou Quick Share. Réglages, Partager"),
     Nouveaute("⚡", "Je réponds plus vite à la voix", "Si une IA traîne, je demande aussitôt à une autre"),
     Nouveaute("🧠", "Les raccourcis deviennent des réflexes", "Tu me dis une phrase, je sais quoi faire. Le bouton est tout en haut"),
     Nouveaute("🎙️", "« Talos, crée un réflexe »", "Tu m'expliques, je te redis ce que j'ai compris, tu valides"),
