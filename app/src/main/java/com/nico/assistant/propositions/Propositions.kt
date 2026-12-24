@@ -9,10 +9,13 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
 import android.util.Log
+import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.wake.GardeMicro
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.musique.AppliMusique
+import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.ui.propositions.FenetreProposition
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +52,14 @@ sealed interface Carte {
     data class ToutSeul(override val situation: Situation, val retour: Boolean) : Carte
 
     /** Compte rendu, qui s'efface de lui-même. [annulable] quand Talos a agi sans demander. */
-    data class Fait(override val situation: Situation, val titre: String, val texte: String, val annulable: Boolean = false) : Carte
+    data class Fait(
+        override val situation: Situation, val titre: String, val texte: String, val annulable: Boolean = false,
+        /** Quelque chose a raté : le temps de lire quoi faire. */
+        val souci: Boolean = false
+    ) : Carte
+
+    /** « Avec quelle appli ? » Demandé une fois, puis retenu ; [suite] est ce qu'il a accepté. */
+    data class ChoixAppli(override val situation: Situation, val applis: List<AppEntry>, val suite: Demande, val gestes: Set<Geste>, val details: Details) : Carte
 }
 
 /**
@@ -66,6 +76,7 @@ object Propositions {
     /** Le temps que la situation se stabilise (écouteurs qui se connectent, bascule par erreur). */
     private const val STABLE_MS = 1_200L
     private const val VISIBLE_MS = 12_000L
+    private const val MAX_APPLIS = 4
     private const val VISIBLE_VOIX_MS = 20_000L
 
     /** Téléphone verrouillé : la carte attend le déverrouillage, mais pas toute la journée. */
@@ -206,7 +217,7 @@ object Propositions {
                 reglages.noterVue(s, maintenant())
                 val bilan = appliquer(s, seuls, demande.details)
                 val (titre, texte) = Phrases.bilan(bilan.faits, bilan.ecran, bilan.rates)
-                rendreCompte(Carte.Fait(s, titre, texte, annulable = bilan.faits.any { it.reversible }))
+                rendreCompte(Carte.Fait(s, titre, texte, annulable = bilan.faits.any { it.reversible }, souci = !bilan.complet))
                 return
             }
             demande
@@ -309,12 +320,15 @@ object Propositions {
 
     private suspend fun vivre(carte: Carte) {
         if (carte is Carte.Fait) {
-            delay(if (carte.annulable) 6_000 else 2_200)
+            delay(if (carte.annulable || carte.souci) 6_000 else 2_200)
             fermer()
             return
         }
         val annonce = reglages.annonce
-        if (annonce == Annonce.MUET) {
+        if (carte is Carte.ChoixAppli) {
+            // Il vient de dire oui : pas de question à voix haute, juste le temps de choisir.
+            delay(VISIBLE_VOIX_MS)
+        } else if (annonce == Annonce.MUET) {
             vibrer()
             delay(VISIBLE_MS)
         } else {
@@ -350,6 +364,7 @@ object Propositions {
         is Carte.Retour -> "${carte.situation.fin}. ${Phrases.retour(carte.gestes)}"
         is Carte.ToutSeul -> "Je le fais tout seul la prochaine fois ?"
         is Carte.Fait -> carte.titre
+        is Carte.ChoixAppli -> "Avec quelle appli ?"
     }
 
     /** La carte est agrandie : elle reste tant qu'on n'a pas répondu, et le micro se tait. */
@@ -393,6 +408,23 @@ object Propositions {
         }
     }
 
+    /** L'appli de musique touchée sur la carte : retenue, et la proposition reprend où elle en était. */
+    fun choisirAppli(paquet: String) {
+        val carte = _carte.value as? Carte.ChoixAppli ?: return
+        if (_enCours.value) return
+        Prefs(app).musicPackage = paquet
+        _enCours.value = true
+        vie?.cancel()
+        vie = null
+        scope.launch {
+            try {
+                traiter(carte.suite, true, carte.gestes, carte.details)
+            } finally {
+                _enCours.value = false
+            }
+        }
+    }
+
     /** Réponse aux boutons de la notification, carte jamais montrée. */
     suspend fun repondreNotification(context: Context, s: Situation, retour: Boolean, oui: Boolean) {
         init(context)
@@ -412,6 +444,16 @@ object Propositions {
                     return
                 }
                 val reglage = details ?: carte.details
+                if (Geste.MUSIQUE in choisis && AppliMusique.trouver(app) == null) {
+                    val applis = AppliMusique.candidates(app)
+                    val choix = Carte.ChoixAppli(carte.situation, applis.take(MAX_APPLIS), carte, choisis.toSet(), reglage)
+                    conclure(
+                        if (applis.isNotEmpty() && peutMontrer()) choix
+                        else Carte.Fait(carte.situation, "Je ne connais pas ton appli de musique", "Choisis-la dans Réglages, Musique.", souci = true),
+                        aDire = true
+                    )
+                    return
+                }
                 reglages.regler(carte.situation, reglage)
                 val bilan = appliquer(carte.situation, choisis, reglage)
                 // Ce qui était déjà fait n'était pas sur la carte : ce n'est pas un choix de l'enlever.
@@ -420,10 +462,11 @@ object Propositions {
                 val (titre, texte) = Phrases.bilan(bilan.faits, bilan.ecran, bilan.rates)
                 conclure(
                     if (proposerAuto && bilan.complet) Carte.ToutSeul(carte.situation, retour = false)
-                    else Carte.Fait(carte.situation, titre, texte),
+                    else Carte.Fait(carte.situation, titre, texte, souci = !bilan.complet),
                     aDire = !bilan.complet
                 )
             }
+            is Carte.ChoixAppli -> clore(carte.situation)
             is Carte.Retour -> {
                 val auto = reglages.repondre(carte.situation, retour = true, oui = oui)
                 if (!oui) {

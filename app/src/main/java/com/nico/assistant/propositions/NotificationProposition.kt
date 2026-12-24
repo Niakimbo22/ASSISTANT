@@ -30,7 +30,7 @@ object NotificationProposition {
             is Carte.Demande -> carte.situation.debut to Phrases.question(carte.gestes.filter { it in carte.coches }, carte.details)
             is Carte.Retour -> carte.situation.fin to Phrases.retour(carte.gestes)
             is Carte.Fait -> return compteRendu(context, carte)
-            is Carte.ToutSeul -> return
+            is Carte.ToutSeul, is Carte.ChoixAppli -> return
         }
         poster(context, numero(carte.situation, retour), titre, texte, discrete) {
             // Toucher le corps ne l'efface pas : si la carte ne peut pas s'ouvrir, la question reste là.

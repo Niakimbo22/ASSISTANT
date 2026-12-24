@@ -11,7 +11,7 @@ import com.nico.assistant.core.matching.FuzzyMatcher
 import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
-import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.musique.AppliMusique
 import com.nico.assistant.util.ContactResolver
 
 data class ContactTel(val nom: String, val numero: String) {
@@ -63,7 +63,7 @@ class RepertoireAndroid(context: Context) : Repertoire {
 
     override fun dernierAppel(recu: Boolean, manque: Boolean): AppelPasse? = JournalAppels.dernier(app, recu, manque)
 
-    override fun musique(): String? = Prefs(app).musicPackage?.takeIf { it.isNotBlank() }
+    override fun musique(): String? = AppliMusique.trouver(app)
 
     /** Lire les noms de toutes les applis prend du temps : gardés quelques minutes. */
     override fun applis(): List<AppEntry> {

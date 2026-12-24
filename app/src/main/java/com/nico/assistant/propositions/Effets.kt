@@ -16,13 +16,17 @@ import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
-import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.SetAlarmAction
 import com.nico.assistant.action.impl.SetBrightnessAction
 import com.nico.assistant.action.impl.SetVolumeAction
+import com.nico.assistant.action.impl.launch
 import com.nico.assistant.action.impl.peutOuvrirDepuisLeFond
 import com.nico.assistant.core.executor.ExecutionContext
 import com.nico.assistant.core.executor.Speaker
+import com.nico.assistant.musique.AppliMusique
+import com.nico.assistant.musique.LanceurMusique
+import com.nico.assistant.musique.Lancement
+import com.nico.assistant.musique.TelephoneAndroid
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -59,7 +63,7 @@ class Effets(context: Context) {
         Geste.BLUETOOTH -> context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled != true
         Geste.WIFI -> !context.getSystemService(WifiManager::class.java).isWifiEnabled
         Geste.VOLUME -> abs(volume(AudioManager.STREAM_MUSIC) - details.volume) < 5
-        Geste.MUSIQUE -> audio.isMusicActive
+        Geste.MUSIQUE -> TelephoneAndroid.joue(audio)
         Geste.REVEIL -> prochainReveil() != null
         Geste.MODE_AVION -> avion(context)
     }
@@ -69,7 +73,9 @@ class Effets(context: Context) {
         Geste.SILENCIEUX, Geste.NE_PAS_DERANGER -> notifications.isNotificationPolicyAccessGranted || shizuku.isReady()
         Geste.LUMINOSITE -> Settings.System.canWrite(context) || shizuku.isReady()
         Geste.ECONOMISEUR, Geste.BLUETOOTH, Geste.WIFI, Geste.MODE_AVION -> shizuku.isReady()
-        Geste.VOLUME, Geste.MUSIQUE, Geste.REVEIL -> true
+        // Sans appli connue, il faut d'abord lui demander laquelle.
+        Geste.MUSIQUE -> AppliMusique.trouver(context) != null
+        Geste.VOLUME, Geste.REVEIL -> true
     }
 
     /** Talos peut l'enchaîner avec d'autres : seul, ou en touchant l'interrupteur puis en revenant. */
@@ -163,8 +169,10 @@ class Effets(context: Context) {
     /** Vrai si [geste] tient encore : sinon il n'y a plus rien à remettre. */
     fun tientEncore(geste: Geste, details: Details): Boolean = runCatching { dejaFait(geste, details) }.getOrDefault(false)
 
+    private fun contexte() = ExecutionContext(context, emptyMap(), Speaker.SILENT, shizuku, peutOuvrir = { peutOuvrirDepuisLeFond(context) })
+
     private suspend fun action(type: ActionType, vararg params: Pair<String, String>): ActionResult? {
-        val ctx = ExecutionContext(context, emptyMap(), Speaker.SILENT, shizuku, peutOuvrir = { peutOuvrirDepuisLeFond(context) })
+        val ctx = contexte()
         val resultat = withTimeoutOrNull(DELAI_MS) {
             runCatching { ActionRegistry.get(type).execute(ctx, params.toMap()) }
                 .onFailure { Log.w(TAG, "$type a échoué", it) }
@@ -210,13 +218,15 @@ class Effets(context: Context) {
         if (Settings.System.canWrite(context)) runCatching { Settings.System.putInt(context.contentResolver, cle, valeur) }.getOrDefault(false)
         else shizuku.isReady() && shizuku.exec("settings put system $cle $valeur").isSuccess
 
-    /** « Lecture » réveille la dernière appli musique ; si rien ne part, on ouvre la sienne d'abord. */
     private suspend fun musique(): Issue {
-        val resultat = action(ActionType.MEDIA_CONTROL, MediaControlAction.PARAM_COMMAND to MediaControlAction.COMMAND_PLAY)
-        return when {
-            resultat is ActionResult.Success -> Issue.FAIT
-            (resultat as? ActionResult.Failure)?.reason == MediaControlAction.APPLI_OUVERTE -> Issue.ECRAN
-            else -> Issue.RATE
+        val lanceur = LanceurMusique(TelephoneAndroid(context) { contexte().launch(it) })
+        // L'appli choisie d'abord : le dernier lecteur utilisé peut être une vidéo.
+        val issue = lanceur.lancer(AppliMusique.trouver(context), reprendre = false)
+        if (issue != Lancement.Joue) Log.w(TAG, "Musique : $issue")
+        return when (issue) {
+            Lancement.Joue -> Issue.FAIT
+            Lancement.Ouverte -> Issue.ECRAN
+            Lancement.SansAppli, is Lancement.Bloque -> Issue.RATE
         }
     }
 

@@ -1,6 +1,7 @@
 package com.nico.assistant.ui.editor
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.creation.Idee
 import com.nico.assistant.core.condition.Condition
 import com.nico.assistant.data.db.ConditionType
 import com.nico.assistant.data.db.MatchMode
@@ -20,8 +21,17 @@ class EditorDraftTest {
         val draft = EditorDraft.blank()
 
         assertFalse(draft.isValid)
-        assertEquals("Donne un nom à cette automatisation", draft.validationMessage)
+        assertEquals("Ajoute au moins une phrase déclenchante", draft.validationMessage)
         assertTrue(draft.isNew)
+    }
+
+    @Test
+    fun `sans nom, le raccourci prend celui de sa phrase`() {
+        val draft = EditorDraft.blank().avec(Idee("bonne nuit", listOf(ActionSpec(type = ActionType.SPEAK))))
+        assertTrue(draft.isValid)
+        assertEquals("Bonne nuit", draft.nomme().name)
+        assertEquals("Dodo", draft.withName("Dodo").nomme().name)
+        assertEquals(2, draft.avec(Idee(null, listOf(ActionSpec(type = ActionType.WAIT)))).actions.size)
     }
 
     @Test

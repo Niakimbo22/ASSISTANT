@@ -1,5 +1,6 @@
 package com.nico.assistant.ui.editor
 
+import com.nico.assistant.core.creation.Idee
 import com.nico.assistant.core.executor.SystemSlots
 import com.nico.assistant.core.matching.MatchEngine
 import com.nico.assistant.core.matching.SlotExtractor
@@ -28,15 +29,13 @@ data class EditorDraft(
     val conditions: List<Condition> get() = automation.conditions
     val matchMode: MatchMode get() = automation.matchMode
 
-    /** Un nom et au moins une phrase et une action : en-dessous, rien ne pourrait se déclencher. */
+    /** Au moins une phrase et une action : en-dessous, rien ne pourrait se déclencher. Le nom, lui, se trouve seul. */
     val isValid: Boolean
-        get() = automation.name.isNotBlank() &&
-            automation.phrases.any { it.isNotBlank() } &&
+        get() = automation.phrases.any { it.isNotBlank() } &&
             automation.actions.isNotEmpty()
 
     val validationMessage: String?
         get() = when {
-            automation.name.isBlank() -> "Donne un nom à cette automatisation"
             automation.phrases.none { it.isNotBlank() } -> "Ajoute au moins une phrase déclenchante"
             automation.actions.isEmpty() -> "Ajoute au moins une action"
             else -> null
@@ -52,6 +51,21 @@ data class EditorDraft(
             val fromPhrases = automation.phrases.flatMap { SlotExtractor.slotNames(it) }
             return (fromPhrases + SYSTEM_SLOTS).distinct()
         }
+
+    /** Rien n'a encore été dit ni choisi. */
+    val vide: Boolean get() = automation.phrases.isEmpty() && automation.actions.isEmpty()
+
+    /** Le nom donné, sinon celui de la première phrase : « bonne nuit » → « Bonne nuit ». */
+    val nomAuto: String
+        get() = automation.name.trim().ifBlank {
+            automation.phrases.firstOrNull { it.isNotBlank() }?.replace(Regex("\\{[^}]*\\}"), "…")?.trim()?.replaceFirstChar { it.uppercase() }?.take(40).orEmpty()
+        }
+
+    fun nomme() = withName(nomAuto)
+
+    /** Ce que Talos a compris s'ajoute à ce qui est déjà là. */
+    fun avec(idee: Idee): EditorDraft =
+        idee.actions.fold(if (idee.phrase == null) this else addPhrase(idee.phrase)) { d, a -> d.addAction(a) }.nomme()
 
     fun withName(value: String) = copy(automation = automation.copy(name = value))
 

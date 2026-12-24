@@ -183,6 +183,7 @@ class FenetreProposition(private val context: Context) {
                         ecoute = ecoute,
                         enCours = enCours,
                         onAgrandir = ::agrandir,
+                        onChoisirAppli = Propositions::choisirAppli,
                         onRepondre = { oui, gestes, details -> Propositions.repondre(oui, gestes, details) },
                         modifier = Modifier
                             .offset { IntOffset(0, (position.value * hauteur + glisse.value).roundToInt()) }

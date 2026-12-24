@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import com.nico.assistant.core.session.MicArbiter
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.nico.assistant.core.creation.Createur
+import com.nico.assistant.core.creation.Creation
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.executor.ExecutionReport
 import com.nico.assistant.core.executor.Speaker
@@ -71,13 +73,53 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var charge = false
         private set
 
-    val modifie: Boolean get() = _draft.value.automation != origine.automation || saisie.isNotBlank()
+    val modifie: Boolean get() = _draft.value.automation != origine.automation || saisie.isNotBlank() || description.isNotBlank()
+
+    // --- « Dis-moi ce que tu veux » --------------------------------------------
+
+    /** La demande en une phrase, tapée ou dictée. */
+    var description by mutableStateOf("")
+
+    /** Talos traduit la demande en raccourci. */
+    var reflechit by mutableStateOf(false)
+        private set
+
+    /** Ce qu'il n'a pas compris, ou ce qu'il faut faire à la place. */
+    var remarque by mutableStateOf<String?>(null)
+        private set
+
+    private var composition: Job? = null
+
+    /** Traduit une demande. Remplacé dans les tests. */
+    internal var createur: suspend (String) -> Creation = { Createur(getApplication()).creer(it) }
+
+    fun composer() {
+        val texte = description.trim()
+        if (texte.isEmpty() || reflechit) return
+        stopDictation()
+        remarque = null
+        reflechit = true
+        composition = viewModelScope.launch {
+            try {
+                val creation = createur(texte)
+                update { it.avec(creation.idee) }
+                remarque = creation.remarque
+                // Rien compris : la phrase reste là, à corriger.
+                if (creation.idee.actions.isNotEmpty() || creation.idee.phrase != null) description = ""
+            } finally {
+                reflechit = false
+            }
+        }
+    }
 
     private fun ouvrir(brouillon: EditorDraft) {
         stopDictation()
         _saved.value = false
         _testReport.value = null
         saisie = ""
+        composition?.cancel()
+        description = ""
+        remarque = null
         charge = true
         _draft.value = brouillon
         origine = brouillon
@@ -128,7 +170,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         val draft = _draft.value
         if (!draft.isValid) return
         viewModelScope.launch {
-            repository.save(draft.automation)
+            repository.save(draft.nomme().automation)
             _saved.value = true
         }
     }
@@ -165,7 +207,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun toggleDictation() {
+    /** @param idee dicte la demande entière, pas une phrase à dire */
+    fun toggleDictation(idee: Boolean = false) {
         if (dictationJob?.isActive == true) {
             stopDictation()
             return
@@ -174,7 +217,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         dictationJob = viewModelScope.launch {
             // La précédente doit avoir rendu le micro avant qu'on le reprenne.
             precedente?.join()
-            _dictation.value = Dictation()
+            _dictation.value = Dictation(idee = idee)
             // L'écoute permanente lâche le micro le temps de la dictée.
             val ticket = MicArbiter.borrow()
             try {
@@ -183,10 +226,13 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                         is SpeechEvent.Level -> _dictation.value = _dictation.value?.copy(level = event.rms)
                         is SpeechEvent.Partial -> _dictation.value = _dictation.value?.copy(partial = event.text)
                         is SpeechEvent.Final -> {
-                            addPhrase(event.best)
                             _dictation.value = null
+                            if (idee) {
+                                description = event.best
+                                composer()
+                            } else addPhrase(event.best)
                         }
-                        is SpeechEvent.Failed -> _dictation.value = Dictation(error = event.message)
+                        is SpeechEvent.Failed -> _dictation.value = Dictation(error = event.message, idee = idee)
                         SpeechEvent.Ready -> Unit
                     }
                 }
@@ -220,5 +266,6 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
 data class Dictation(
     val partial: String = "",
     val level: Float = 0f,
+    val idee: Boolean = false,
     val error: String? = null
 )

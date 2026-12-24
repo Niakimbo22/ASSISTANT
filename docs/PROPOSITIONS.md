@@ -10,6 +10,10 @@ Demande de Nico (21/12/2026) : « je mets le mode avion, il me propose de couper
 4. `Effets` applique par les mêmes actions que les raccourcis, et garde l'état d'avant.
 5. Situation terminée : « Je remets le son ? ». Ce que Nico a retouché entre-temps n'est pas défait.
 
+## Musique
+
+Voir « Lancer sa musique » dans `TALOS_IA.md`. Sans appli connue, « Oui » ouvre la carte `ChoixAppli`.
+
 ## Règles
 
 - **Verrouillé, en appel, ou sans autorisation d'affichage** : notification avec Oui et Non ; la carte s'ouvre au déverrouillage (5 min, 1 h pour un retour).

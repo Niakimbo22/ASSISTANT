@@ -613,7 +613,7 @@ fun IosTextField(
             val centered = style.textAlign == TextAlign.Center
             Box(Modifier.fillMaxWidth(), contentAlignment = if (centered) Alignment.Center else Alignment.CenterStart) {
                 if (value.isEmpty()) {
-                    Text(placeholder, style = style, color = colors.tertiaryLabel, maxLines = 1, modifier = Modifier.fillMaxWidth())
+                    Text(placeholder, style = style, color = colors.tertiaryLabel, maxLines = if (singleLine) 1 else 3, modifier = Modifier.fillMaxWidth())
                 }
                 inner()
             }
