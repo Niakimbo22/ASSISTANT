@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.Action
 import com.nico.assistant.action.ActionCategory
 import com.nico.assistant.action.ActionRegistry
+import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.Backend
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.data.model.ActionSpec
@@ -89,11 +90,15 @@ fun ActionPickerSheet(
                 TypeStep(
                     isBackendAvailable = isBackendAvailable,
                     onPick = { picked ->
-                        chosen = picked
-                        draft = ActionSpec(
+                        val prete = ActionSpec(
                             type = picked.type,
                             params = picked.paramsSchema.mapNotNull { p -> p.default?.let { p.key to it } }.toMap()
                         )
+                        // Rien à régler : inutile de montrer un écran vide.
+                        if (picked.paramsSchema.isEmpty()) onConfirm(prete) else {
+                            chosen = picked
+                            draft = prete
+                        }
                     }
                 )
             } else {
@@ -127,6 +132,8 @@ private fun requirementOf(backend: Backend): String = when (backend) {
 @Composable
 private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) -> Unit) {
     var search by remember { mutableStateOf("") }
+    var toutes by remember { mutableStateOf(false) }
+    val courtes = !toutes && search.isBlank()
     val grouped: Map<ActionCategory, List<Action>> = remember(search) {
         val needle = TextNormalizer.normalize(search)
         ActionRegistry.byCategory()
@@ -148,25 +155,21 @@ private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) 
             modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp)
         )
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            grouped.forEach { (category, actions) ->
+            if (courtes) {
+                item(key = "utiles") {
+                    IosSection(header = "Les plus utiles", separatorInset = 60.dp) {
+                        ESSENTIELLES.mapNotNull(ActionRegistry::find).forEach { action -> row { LigneAction(action, isBackendAvailable, onPick) } }
+                    }
+                    IosSectionGap(24.dp)
+                    IosSection {
+                        row { IosRow(title = "Toutes les actions", value = "${ActionRegistry.all.size}", accessory = IosAccessory.Chevron, onClick = { toutes = true }) }
+                    }
+                    IosSectionGap(24.dp)
+                }
+            } else grouped.forEach { (category, actions) ->
                 item(key = category.name) {
                     IosSection(header = category.label, separatorInset = 60.dp) {
-                        actions.forEach { action ->
-                            row {
-                                val availability = availabilityOf(action, isBackendAvailable)
-                                IosRow(
-                                    title = action.label,
-                                    subtitle = when (availability) {
-                                        Availability.BLOCKED -> requirementOf(action.backend)
-                                        else -> action.description.ifBlank { null }
-                                    },
-                                    icon = { ActionIconTile(action.type, dimmed = availability == Availability.BLOCKED) },
-                                    enabled = availability != Availability.BLOCKED,
-                                    accessory = IosAccessory.Chevron,
-                                    onClick = { onPick(action) }
-                                )
-                            }
-                        }
+                        actions.forEach { action -> row { LigneAction(action, isBackendAvailable, onPick) } }
                     }
                     IosSectionGap(24.dp)
                 }
@@ -185,6 +188,28 @@ private fun TypeStep(isBackendAvailable: (Backend) -> Boolean, onPick: (Action) 
     }
 }
 
+/** Ce qu'on met le plus souvent dans un raccourci. Le reste est derrière « Toutes les actions » et la recherche. */
+private val ESSENTIELLES = listOf(
+    ActionType.LAUNCH_APP, ActionType.MEDIA_CONTROL, ActionType.SET_VOLUME, ActionType.SET_ALARM, ActionType.SET_TIMER,
+    ActionType.TOGGLE_DND, ActionType.TOGGLE_TORCH, ActionType.SET_BRIGHTNESS, ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.SPEAK
+)
+
+@Composable
+private fun LigneAction(action: Action, isBackendAvailable: (Backend) -> Boolean, onPick: (Action) -> Unit) {
+    val availability = availabilityOf(action, isBackendAvailable)
+    IosRow(
+        title = action.label,
+        subtitle = when (availability) {
+            Availability.BLOCKED -> requirementOf(action.backend)
+            else -> action.description.ifBlank { null }
+        },
+        icon = { ActionIconTile(action.type, dimmed = availability == Availability.BLOCKED) },
+        enabled = availability != Availability.BLOCKED,
+        accessory = IosAccessory.Chevron,
+        onClick = { onPick(action) }
+    )
+}
+
 @Composable
 private fun ParamsStep(
     action: Action,
@@ -192,7 +217,13 @@ private fun ParamsStep(
     availableSlots: List<String>,
     onChange: (ActionSpec) -> Unit
 ) {
-    var advanced by remember { mutableStateOf(spec.critical || spec.delayMsBefore > 0) }
+    var advanced by remember { 
+        // Déjà réglé : on le montre.
+        mutableStateOf(
+            spec.critical || spec.delayMsBefore > 0 ||
+                action.paramsSchema.any { p -> !p.required && spec.params[p.key].orEmpty().let { it.isNotBlank() && it != p.default } }
+        )
+     }
     Column(
         Modifier
             .fillMaxSize()
@@ -209,10 +240,10 @@ private fun ParamsStep(
             )
         }
 
-        if (action.paramsSchema.isEmpty()) {
-            IosSection(footer = "Cette action n'a rien à régler : touche « Ajouter ».") {}
-        }
-        action.paramsSchema.forEach { param ->
+        // L'indispensable d'abord. Une action qui n'a que du facultatif (un appel : contact ou numéro) montre tout.
+        val indispensables = action.paramsSchema.filter { it.required }.ifEmpty { action.paramsSchema }
+        val visibles = if (advanced) action.paramsSchema else indispensables
+        visibles.forEach { param ->
             ParamField(
                 spec = param,
                 value = spec.params[param.key] ?: param.default.orEmpty(),
@@ -222,7 +253,7 @@ private fun ParamsStep(
             IosSectionGap(24.dp)
         }
 
-        IosSection(header = "Options") {
+        IosSection {
             row {
                 IosRow(
                     title = "Plus d'options",

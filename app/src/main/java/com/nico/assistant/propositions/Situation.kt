@@ -111,6 +111,10 @@ object Phrases {
 
     /** Titre et détail du compte rendu : « C'est fait » seulement pour ce que le téléphone confirme. */
     fun bilan(faits: List<Geste>, ecran: List<Geste>, rates: List<Geste>): Pair<String, String> = when {
+        // Un seul raté : autant dire quoi faire.
+        ecran == listOf(Geste.MUSIQUE) && rates.isEmpty() -> "Ton appli est ouverte" to "Elle n'a rien lancé toute seule : touche lecture."
+        rates == listOf(Geste.MUSIQUE) && faits.isEmpty() && ecran.isEmpty() ->
+            "Je n'ai pas pu lancer la musique" to "Vérifie « Affichage par-dessus les applis » dans Réglages, Autorisations."
         ecran.isNotEmpty() -> "Je t'ai ouvert l'écran" to
             titres(ecran) + if (rates.isEmpty()) "" else ". Pas pu : ${titres(rates)}"
         rates.isNotEmpty() -> (if (faits.isEmpty()) "Je n'ai pas pu" else "Fait, sauf") to titres(rates)

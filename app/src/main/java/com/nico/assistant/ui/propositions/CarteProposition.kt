@@ -57,6 +57,7 @@ import com.nico.assistant.propositions.Details
 import com.nico.assistant.propositions.Geste
 import com.nico.assistant.propositions.Phrases
 import com.nico.assistant.propositions.Situation
+import com.nico.assistant.ui.theme.AppIcon
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosIconTile
 import com.nico.assistant.ui.theme.IosMotion
@@ -120,7 +121,8 @@ fun CarteProposition(
     enCours: Boolean,
     onAgrandir: () -> Unit,
     onRepondre: (oui: Boolean, gestes: Set<Geste>?, details: Details?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onChoisirAppli: (String) -> Unit = {}
 ) {
     val colors = Ios.colors
     val forme = RoundedCornerShape(28.dp)
@@ -148,6 +150,7 @@ fun CarteProposition(
                 is Carte.Demande -> Demande(c, agrandie, ecoute, enCours, agrandissable, onRepondre)
                 is Carte.Retour -> Question(c, c.situation.fin, Phrases.retour(c.gestes), ecoute, enCours) { onRepondre(it, null, null) }
                 is Carte.ToutSeul -> Question(c, "Ça fait trois fois", "Je le fais tout seul la prochaine fois ?", ecoute, enCours) { onRepondre(it, null, null) }
+                is Carte.ChoixAppli -> ChoixAppli(c, enCours, onChoisirAppli)
                 is Carte.Fait -> Resultat(c) { onRepondre(true, null, null) }
             }
         }
@@ -197,7 +200,7 @@ private fun Demande(
     val choisis = carte.gestes.filter { it in coches }
     Column(Modifier.animateContentSize(IosMotion.standard()).padding(16.dp)) {
         Entete(
-            carte.situation, carte.situation.debut,
+            carte.situation, if (enCours) "Un instant, je m'en occupe…" else carte.situation.debut,
             if (choisis.isEmpty()) "Je ne fais rien, alors ?" else Phrases.question(choisis, details),
             ecoute, fleche
         )
@@ -221,6 +224,32 @@ private fun Demande(
             if (agrandie) "Pas maintenant" else "Non", if (agrandie) "C'est parti" else "Oui", enCours, choisis.isNotEmpty(),
             { onRepondre(false, null, null) }, { onRepondre(true, coches, details) }
         )
+    }
+}
+
+/** Ses applis de musique, en grand : on en touche une et ça part. */
+@Composable
+private fun ChoixAppli(carte: Carte.ChoixAppli, enCours: Boolean, onChoisir: (String) -> Unit) {
+    val colors = Ios.colors
+    Column(Modifier.padding(16.dp)) {
+        Entete(carte.situation, if (enCours) "Un instant, je m'en occupe…" else "Je m'en souviendrai", "Avec quelle appli ?", ecoute = false)
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth().alpha(if (enCours) 0.45f else 1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+            carte.applis.forEach { appli ->
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable(enabled = !enCours, role = Role.Button) { onChoisir(appli.packageName) }
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AppIcon(appli.packageName, size = 52.dp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(appli.label, style = IosType.footnote, color = colors.label, textAlign = TextAlign.Center, maxLines = 2)
+                }
+            }
+        }
     }
 }
 

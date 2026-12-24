@@ -25,10 +25,14 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
+import com.nico.assistant.action.ActionType
 import com.nico.assistant.core.condition.ConditionSpecs
+import com.nico.assistant.core.creation.Creation
+import com.nico.assistant.core.creation.Idee
 import com.nico.assistant.core.session.MicArbiter
 import com.nico.assistant.core.wake.WakeEngine
 import com.nico.assistant.data.db.ExecutionLogEntity
+import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.ia.Cerveau
 import com.nico.assistant.ia.OutilIa
 import com.nico.assistant.ia.ReglagesIa
@@ -38,6 +42,7 @@ import com.nico.assistant.ia.SessionCerveau
 import com.nico.assistant.ui.assist.AssistActivity
 import com.nico.assistant.ui.connaissance.ConnaissanceViewModel
 import com.nico.assistant.ui.connaissance.EtapeConnaissance
+import com.nico.assistant.ui.editor.EditorScreen
 import com.nico.assistant.ui.editor.EditorViewModel
 import com.nico.assistant.ui.ia.SectionGemini
 import com.nico.assistant.ui.list.AutomationListViewModel
@@ -159,6 +164,28 @@ class InterfaceTest {
         assertFalse(editeur.modifie)
         editeur.setName("Nuit")
         assertTrue(editeur.modifie)
+    }
+
+    @Test
+    fun `une phrase suffit a remplir le raccourci`() {
+        val editeur = EditorViewModel(app)
+        editeur.load(null)
+        editeur.createur = { Creation(Idee("bonne nuit", listOf(ActionSpec(type = ActionType.SET_VOLUME))), "Je n'ai pas compris « le café ».") }
+        compose.setContent { NicoAssistantTheme { EditorScreen(viewModel = editeur, wakeWord = "Talos", onBack = {}) } }
+        // L'orbe tourne sans fin : l'horloge avance à la main.
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Dis-moi ce que tu veux").assertExists()
+        compose.runOnUiThread {
+            editeur.description = "quand je dis bonne nuit coupe le son et le café"
+            editeur.composer()
+        }
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeBy(1_000)
+        assertEquals(listOf("bonne nuit"), editeur.draft.value.phrases)
+        assertEquals("", editeur.description)
+        compose.onNodeWithText("« bonne nuit »").assertExists()
+        compose.onNodeWithText("Je n'ai pas compris « le café ».").assertExists()
+        compose.onNodeWithText("Créer").assertExists()
     }
 
     @Test

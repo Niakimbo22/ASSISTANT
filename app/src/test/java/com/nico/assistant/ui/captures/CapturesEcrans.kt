@@ -148,6 +148,38 @@ class CapturesEcrans {
     }
 
     @Test
+    fun creationSombre() {
+        val vm = EditorViewModel(app).apply { load(null) }
+        capture("60-creation-sombre", Appearance.DARK) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
+    }
+
+    @Test
+    fun creationEcrite() {
+        val vm = EditorViewModel(app).apply { load(null); description = "Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h" }
+        capture("61-creation-ecrite-clair", Appearance.LIGHT) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
+    }
+
+    /** Le vrai traducteur, sans IA : un exemple de l'écran d'accueil devient un raccourci. */
+    @Test
+    fun creationComprise() {
+        val vm = EditorViewModel(app).apply { load(null) }
+        val creation = runBlocking { com.nico.assistant.core.creation.Createur(app).creer("Quand je dis cinéma, active Ne pas déranger et baisse la luminosité et prépare un café") }
+        vm.createur = { creation }
+        vm.description = "x"
+        vm.composer()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        capture("62-creation-comprise-sombre", Appearance.DARK) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
+    }
+
+    @Test
+    fun choixAppliMusique() {
+        val c = com.nico.assistant.propositions.Situation.CASQUE
+        val d = demande(c)
+        val applis = listOf("Deezer", "YouTube Music", "Spotify").map { com.nico.assistant.apps.AppEntry(it, app.packageName) }
+        proposition("63-prop-choix-appli-sombre", Appearance.DARK, com.nico.assistant.propositions.Carte.ChoixAppli(c, applis, d, d.coches, d.details))
+    }
+
+    @Test
     fun reglagesTalos() = capture("05-talos-sombre", Appearance.DARK) {
         TalosSetupScreen(onBack = {}, onRequestPermission = {})
     }

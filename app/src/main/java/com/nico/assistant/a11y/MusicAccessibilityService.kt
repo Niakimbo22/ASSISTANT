@@ -98,6 +98,21 @@ class MusicAccessibilityService : AccessibilityService() {
         return clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
+    /** Touche le bouton « lecture » de [paquet]. */
+    private fun doToucherLecture(paquet: String): Boolean {
+        val root = racine { it == paquet } ?: return false
+        val boutons = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
+        traverse(root) { node ->
+            val rang = rangLecture(node.text?.toString(), node.contentDescription?.toString())
+            if (rang != null && node.isVisibleToUser) boutons.add(rang to node)
+        }
+        // À rang égal, le plus bas : le mini-lecteur, qui reprend où on en était.
+        val choisi = boutons.reversed().minByOrNull { it.first }?.second ?: return false
+        val clickable = climbToClickable(choisi) ?: return false
+        Log.i(TAG, "Lecture -> ${describe(clickable)}")
+        return clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
     /** Écrit [text] dans le champ ayant le focus de saisie, sinon dans le premier champ éditable. */
     private fun doTypeText(text: String, submit: Boolean): Boolean {
         val field = champDeSaisie() ?: return false
@@ -416,6 +431,23 @@ class MusicAccessibilityService : AccessibilityService() {
         /** Touche l'élément affichant [text] ; `false` si introuvable ou service non connecté. */
         fun tapText(text: String): Boolean =
             runCatching { instance?.doTapText(text) }.getOrNull() ?: false
+
+        /** Touche le bouton « lecture » de [paquet] ; `false` si introuvable ou service non connecté. */
+        fun toucherLecture(paquet: String): Boolean =
+            runCatching { instance?.doToucherLecture(paquet) }.getOrNull() ?: false
+
+        private val LECTURE = setOf("lecture", "lire", "play", "ecouter", "reprendre", "lancer la lecture", "reprendre la lecture", "resume")
+        private val DEBUTS_LECTURE = listOf("lire ", "play ", "ecouter ", "lancer ", "lecture aleatoire", "shuffle")
+
+        /** 0 : le bouton lecture lui-même ; 1 : un bouton qui lance quelque chose ; `null` : autre chose. */
+        internal fun rangLecture(texte: String?, description: String?): Int? {
+            val dit = NicoText.normalize(texte?.takeIf { it.isNotBlank() } ?: description.orEmpty())
+            return when {
+                dit in LECTURE -> 0
+                dit.length <= 40 && DEBUTS_LECTURE.any { dit.startsWith(it) } -> 1
+                else -> null
+            }
+        }
 
         /** Écrit [text] dans le champ actif ; `false` si aucun champ ou service non connecté. */
         fun typeText(text: String, submit: Boolean): Boolean =

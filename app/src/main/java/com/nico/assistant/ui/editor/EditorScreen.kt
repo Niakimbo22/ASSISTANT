@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -61,6 +62,7 @@ import com.nico.assistant.ui.theme.IosAlertButton
 import com.nico.assistant.ui.theme.IosBackButton
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosButtonRow
+import com.nico.assistant.ui.theme.IosFilledButton
 import com.nico.assistant.ui.theme.IosIconTile
 import com.nico.assistant.ui.theme.IosMetrics
 import com.nico.assistant.ui.theme.IosPressableRow
@@ -77,9 +79,9 @@ import com.nico.assistant.ui.theme.rememberHaptics
 import kotlinx.coroutines.launch
 
 /**
- * Éditeur d'un raccourci, en trois blocs simples : le nom, ce qu'on dit, ce qui se passe.
- * Tout le reste (conditions, réponse vocale, confirmation…) est rangé dans « Options
- * avancées », fermé par défaut : un débutant n'a jamais à y aller.
+ * Éditeur d'un raccourci. Un nouveau commence par une seule question : « Dis-moi ce que tu veux ».
+ * Talos traduit la phrase, et l'écran montre ce qu'il a compris : ce qu'on dit, ce qui se passe.
+ * Tout le reste est rangé dans « Plus de réglages », fermé : un débutant n'a jamais à y aller.
  */
 @Composable
 fun EditorScreen(
@@ -111,7 +113,7 @@ fun EditorScreen(
     var advanced by rememberSaveable(automation.id) {
         mutableStateOf(
             automation.conditions.isNotEmpty() || automation.feedbackText != null ||
-                automation.confirmBeforeRun || automation.matchMode != MatchMode.FUZZY
+                automation.confirmBeforeRun || !automation.enabled || automation.matchMode != MatchMode.FUZZY
         )
     }
 
@@ -139,19 +141,30 @@ fun EditorScreen(
         }
     }
 
+    // Tant que rien n'est là, une seule question à l'écran.
+    var aLaMain by rememberSaveable(automation.id) { mutableStateOf(false) }
+    val accueil = draft.isNew && draft.vide && !aLaMain
+
     fun quitter() {
-        if (viewModel.modifie) confirmerAbandon = true else onBack()
+        if (viewModel.modifie && !accueil) confirmerAbandon = true else onBack()
     }
-    BackHandler(enabled = viewModel.modifie && !carteOuverte) { confirmerAbandon = true }
+    BackHandler(enabled = viewModel.modifie && !accueil && !carteOuverte) { confirmerAbandon = true }
     // Appli quittée ou éditeur fermé : la dictée rend le micro.
     SuivrePresence(surArrierePlan = viewModel::stopDictation)
 
     IosScreen(
-        title = draft.name.ifBlank { if (draft.isNew) "Nouveau raccourci" else "Raccourci" },
+        title = draft.nomAuto.ifBlank { if (draft.isNew) "Nouveau raccourci" else "Raccourci" },
         largeTitle = false,
         leading = { IosBackButton("Raccourcis", ::quitter) },
-        trailing = { IosBarButton(text = "OK", bold = true, onClick = ::trySave) }
+        trailing = { if (!accueil) IosBarButton(text = if (draft.isNew) "Créer" else "OK", bold = true, onClick = ::trySave) }
     ) {
+        if (accueil) {
+            item(key = "accueil") {
+                AccueilCreation(viewModel, wakeWord, dictation, onALaMain = { aLaMain = true })
+            }
+            return@IosScreen
+        }
+
         // En-tête : l'icône du raccourci et son nom, au centre, comme dans Raccourcis.
         item(key = "entete") {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -161,16 +174,20 @@ fun EditorScreen(
                 IosTextField(
                     value = draft.name,
                     onValueChange = viewModel::setName,
-                    placeholder = "Nom du raccourci",
+                    placeholder = draft.nomAuto.ifBlank { "Nom du raccourci" },
                     style = IosType.title2.copy(textAlign = TextAlign.Center),
                     modifier = Modifier
                         .padding(horizontal = 40.dp)
                         .fillMaxWidth()
                         .graphicsLayer { translationX = shake.value * density }
                 )
-                if (showErrors && draft.name.isBlank()) {
-                    Text("Donne-lui un nom", style = IosType.footnote, color = Ios.colors.red, modifier = Modifier.padding(top = 4.dp))
-                }
+            }
+        }
+
+        viewModel.remarque?.let { remarque ->
+            item(key = "remarque") {
+                Remarque(remarque)
+                IosSectionGap(24.dp)
             }
         }
 
@@ -178,9 +195,9 @@ fun EditorScreen(
             IosSection(
                 header = "Quand je dis",
                 footer = when {
-                    dictation?.error != null -> dictation?.error
+                    dictation?.error != null && dictation?.idee == false -> dictation?.error
                     showErrors && draft.phrases.none { it.isNotBlank() } -> "Ajoute au moins une phrase."
-                    else -> "Dis « $wakeWord », attends le petit son, puis l'une de ces phrases. Plusieurs façons de dire la même chose aident Talos à comprendre."
+                    else -> "Dis « $wakeWord », puis l'une de ces phrases."
                 }
             ) {
                 draft.phrases.forEachIndexed { index, phrase ->
@@ -201,7 +218,7 @@ fun EditorScreen(
                     IosPressableRow(onClick = null) {
                         AddDot()
                         Spacer(Modifier.width(12.dp))
-                        val listening = dictation
+                        val listening = dictation?.takeIf { !it.idee }
                         if (listening != null && listening.error == null) {
                             Text(
                                 listening.partial.ifBlank { "Je t'écoute…" },
@@ -226,7 +243,7 @@ fun EditorScreen(
                         if (listening != null && listening.error == null) {
                             Box(
                                 Modifier
-                                    .clickable(role = Role.Button, onClick = viewModel::toggleDictation)
+                                    .clickable(role = Role.Button, onClick = { viewModel.toggleDictation() })
                                     .semantics { contentDescription = "Arrêter la dictée" }
                             ) {
                                 TalosOrb(size = 30.dp, active = true, level = listening.level)
@@ -238,7 +255,7 @@ fun EditorScreen(
                                 tint = Ios.colors.accent,
                                 modifier = Modifier
                                     .size(26.dp)
-                                    .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = viewModel::toggleDictation)
+                                    .clickable(interactionSource = null, indication = null, role = Role.Button, onClick = { viewModel.toggleDictation() })
                             )
                         }
                     }
@@ -250,7 +267,7 @@ fun EditorScreen(
         item(key = "actions") {
             IosSection(
                 header = "Alors",
-                footer = if (showErrors && draft.actions.isEmpty()) "Ajoute au moins une action." else if (draft.actions.size > 1) "Les actions s'enchaînent de haut en bas. Appui long pour les déplacer." else null,
+                footer = if (showErrors && draft.actions.isEmpty()) "Ajoute au moins une action." else if (draft.actions.size > 1) "De haut en bas. Appui long pour déplacer ou supprimer." else null,
                 separatorInset = 60.dp
             ) {
                 draft.actions.forEachIndexed { index, spec ->
@@ -269,9 +286,10 @@ fun EditorScreen(
                         )
                     }
                 }
+                row { LigneDemande(viewModel, dictation, if (draft.actions.isEmpty()) "Dis ce que je dois faire" else "Et aussi…") }
                 row {
                     IosButtonRow(
-                        text = "Ajouter une action",
+                        text = "Choisir dans la liste",
                         icon = Symbols.Add,
                         onClick = {
                             editingIndex = null
@@ -296,14 +314,7 @@ fun EditorScreen(
                 }
                 row {
                     IosRow(
-                        title = "Activé",
-                        icon = { IosIconTile(Symbols.BoltFilled, Ios.colors.orange) },
-                        accessory = IosAccessory.Switch(automation.enabled, viewModel::setEnabled)
-                    )
-                }
-                row {
-                    IosRow(
-                        title = "Options avancées",
+                        title = "Plus de réglages",
                         icon = { IosIconTile(Symbols.Tune, Ios.colors.gray) },
                         accessory = IosAccessory.Switch(advanced) { advanced = it }
                     )
@@ -313,6 +324,12 @@ fun EditorScreen(
         }
 
         if (advanced) {
+            item(key = "actif") {
+                IosSection {
+                    row { IosRow(title = "Raccourci activé", accessory = IosAccessory.Switch(automation.enabled, viewModel::setEnabled)) }
+                }
+                IosSectionGap()
+            }
             item(key = "conditions") {
                 IosSection(
                     header = "Seulement si",
@@ -477,6 +494,139 @@ private fun ActionRow(
             }
         }
         Icon(Symbols.ChevronRight, null, tint = Ios.colors.tertiaryLabel, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** Trois phrases qui marchent sans Internet, à toucher pour essayer. */
+private val EXEMPLES = listOf(
+    "Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h",
+    "Quand je dis je pars, coupe le Wi-Fi et active le Bluetooth",
+    "Quand je dis cinéma, active Ne pas déranger et baisse la luminosité"
+)
+
+/** L'écran d'un nouveau raccourci : une question, un micro, un champ. Rien d'autre à comprendre. */
+@Composable
+private fun AccueilCreation(viewModel: EditorViewModel, wakeWord: String, dictee: Dictation?, onALaMain: () -> Unit) {
+    val colors = Ios.colors
+    val ecoute = dictee?.takeIf { it.error == null }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(20.dp))
+        Box(
+            Modifier
+                .clip(CircleShape)
+                .clickable(enabled = !viewModel.reflechit, role = Role.Button) { viewModel.toggleDictation(idee = true) }
+                .semantics { contentDescription = if (ecoute != null) "Arrêter la dictée" else "Dicter le raccourci" },
+            contentAlignment = Alignment.Center
+        ) {
+            TalosOrb(size = 104.dp, active = ecoute != null || viewModel.reflechit, level = ecoute?.level ?: 0f)
+            if (ecoute == null && !viewModel.reflechit) Icon(Symbols.MicFilled, null, tint = Color.White, modifier = Modifier.size(38.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            when {
+                viewModel.reflechit -> "Je prépare ton raccourci…"
+                ecoute != null -> ecoute.partial.ifBlank { "Je t'écoute…" }
+                else -> "Dis-moi ce que tu veux"
+            },
+            style = IosType.title2, color = colors.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp)
+        )
+        Text(
+            "Ce que tu diras à $wakeWord, et ce que je dois faire.",
+            style = IosType.subheadline, color = colors.secondaryLabel, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 28.dp).padding(top = 6.dp, bottom = 22.dp)
+        )
+        IosSection {
+            row { ChampDemande(viewModel, "Touche le micro, ou écris ici") }
+        }
+        AnimatedVisibility(viewModel.description.isNotBlank() && ecoute == null) {
+            IosFilledButton(
+                if (viewModel.reflechit) "Un instant…" else "Préparer le raccourci", viewModel::composer,
+                Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp), enabled = !viewModel.reflechit
+            )
+        }
+        (dictee?.error ?: viewModel.remarque)?.let {
+            Spacer(Modifier.height(16.dp))
+            Remarque(it)
+        }
+        IosSectionGap()
+        IosSection(header = "Par exemple") {
+            EXEMPLES.forEach { exemple ->
+                row {
+                    IosPressableRow(onClick = {
+                        viewModel.description = exemple
+                        viewModel.composer()
+                    }) {
+                        Text("« $exemple »", style = IosType.callout, color = colors.label, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Icon(Symbols.ArrowForward, null, tint = colors.accent, modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+        IosSectionGap(24.dp)
+        IosBarButton(text = "Tout choisir moi-même", onClick = onALaMain)
+    }
+}
+
+/** Le champ où l'on décrit la demande : sur plusieurs lignes, le clavier valide. */
+@Composable
+private fun RowScope.TexteDemande(viewModel: EditorViewModel, invite: String) {
+    IosTextField(
+        value = viewModel.description,
+        // La touche « Entrée » valide, elle n'ajoute pas de ligne.
+        onValueChange = { if ('\n' in it) viewModel.composer() else viewModel.description = it },
+        placeholder = invite,
+        singleLine = false,
+        imeAction = ImeAction.Send,
+        onSubmit = viewModel::composer,
+        modifier = Modifier.weight(1f)
+    )
+}
+
+@Composable
+private fun ChampDemande(viewModel: EditorViewModel, invite: String) {
+    IosPressableRow(onClick = null) { TexteDemande(viewModel, invite) }
+}
+
+/** « Et aussi… » : ajouter une action en la disant, sans passer par la liste. */
+@Composable
+private fun LigneDemande(viewModel: EditorViewModel, dictee: Dictation?, invite: String) {
+    val colors = Ios.colors
+    val ecoute = dictee?.takeIf { it.idee && it.error == null }
+    IosPressableRow(onClick = null) {
+        TalosOrb(size = 28.dp, active = ecoute != null || viewModel.reflechit, level = ecoute?.level ?: 0f)
+        Spacer(Modifier.width(14.dp))
+        when {
+            viewModel.reflechit -> Text("Un instant…", style = IosType.body, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
+            ecoute != null -> Text(ecoute.partial.ifBlank { "Je t'écoute…" }, style = IosType.body, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
+            else -> TexteDemande(viewModel, invite)
+        }
+        Spacer(Modifier.width(8.dp))
+        val envoyer = viewModel.description.isNotBlank() && ecoute == null
+        Icon(
+            if (ecoute != null) Symbols.StopFilled else if (envoyer) Symbols.ArrowForward else Symbols.MicFilled,
+            contentDescription = if (ecoute != null) "Arrêter la dictée" else if (envoyer) "Ajouter" else "Dicter une action",
+            tint = colors.accent,
+            modifier = Modifier
+                .size(26.dp)
+                .clickable(enabled = !viewModel.reflechit, interactionSource = null, indication = null, role = Role.Button) {
+                    if (envoyer) viewModel.composer() else viewModel.toggleDictation(idee = true)
+                }
+        )
+    }
+}
+
+/** Ce que Talos n'a pas compris, dit simplement. */
+@Composable
+private fun Remarque(texte: String) {
+    IosSection {
+        row {
+            IosPressableRow(onClick = null) {
+                Icon(Symbols.Info, null, tint = Ios.colors.orange, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(texte, style = IosType.subheadline, color = Ios.colors.label, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+            }
+        }
     }
 }
 

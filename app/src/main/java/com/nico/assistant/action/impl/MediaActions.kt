@@ -17,8 +17,10 @@ import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.apps.AppRepository
 import com.nico.assistant.core.executor.ExecutionContext
-import com.nico.assistant.prefs.Prefs
-import kotlinx.coroutines.delay
+import com.nico.assistant.musique.AppliMusique
+import com.nico.assistant.musique.LanceurMusique
+import com.nico.assistant.musique.Lancement
+import com.nico.assistant.musique.TelephoneAndroid
 
 /**
  * Stratégie A de la V1 : demander à l'app musique de chercher, par intent.
@@ -31,12 +33,12 @@ class PlayMusicSearchAction : Action {
 
     override val type = ActionType.PLAY_MUSIC_SEARCH
     override val backend = Backend.INTENT
-    override val label = "Lancer une recherche musicale"
+    override val label = "Mettre un titre ou un artiste"
     override val category = ActionCategory.MEDIA
-    override val description = "Stratégie par intent, sans accessibilité"
+    override val description = "Dans ton appli de musique"
 
     override val paramsSchema = listOf(
-        ParamSpec(key = PARAM_APP, label = "Application musique", type = ParamType.APP_PICKER),
+        ParamSpec(key = PARAM_APP, label = "Application musique", type = ParamType.APP_PICKER, required = false),
         ParamSpec(
             key = PARAM_QUERY,
             label = "Titre ou artiste",
@@ -66,7 +68,7 @@ class PlayMusicSearchAction : Action {
          * un nom de paquet, l'APK RVX étant sideloadé.
          */
         internal fun resolvePackage(ctx: ExecutionContext, params: Map<String, String>): String? {
-            val wanted = params.required(PARAM_APP) ?: return null
+            val wanted = params.required(PARAM_APP) ?: return AppliMusique.trouver(ctx.context)
             val apps = AppRepository(ctx.context)
             if (apps.launchIntentFor(wanted) != null) return wanted
             return apps.findBestMatch(wanted)?.packageName
@@ -103,7 +105,7 @@ class PlayMusicUiAction : Action {
     override val description = "Repli : tape la recherche dans l'interface"
 
     override val paramsSchema = listOf(
-        ParamSpec(key = PlayMusicSearchAction.PARAM_APP, label = "Application musique", type = ParamType.APP_PICKER),
+        ParamSpec(key = PlayMusicSearchAction.PARAM_APP, label = "Application musique", type = ParamType.APP_PICKER, required = false),
         ParamSpec(key = PlayMusicSearchAction.PARAM_QUERY, label = "Titre ou artiste", type = ParamType.TEXT)
     )
 
@@ -133,8 +135,9 @@ class MediaControlAction : Action {
 
     override val type = ActionType.MEDIA_CONTROL
     override val backend = Backend.INTERNAL
-    override val label = "Contrôler la lecture"
+    override val label = "Musique : lecture, pause, suivant"
     override val category = ActionCategory.MEDIA
+    override val description = "Lecture lance ta musique"
 
     override val paramsSchema = listOf(
         ParamSpec(
@@ -154,7 +157,7 @@ class MediaControlAction : Action {
     )
 
     /** Relancer peut demander d'ouvrir l'appli musique et d'attendre qu'elle démarre. */
-    override fun timeoutMs(params: Map<String, String>): Long = 15_000L
+    override fun timeoutMs(params: Map<String, String>): Long = LanceurMusique.DELAI_MS
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val command = params[PARAM_COMMAND]?.trim()?.lowercase() ?: COMMAND_PLAY_PAUSE
@@ -164,21 +167,19 @@ class MediaControlAction : Action {
         val audio = ctx.context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ActionResult.Failure("Service audio indisponible")
 
-        if (command == COMMAND_PLAY && !audio.isMusicActive) return relancer(ctx, audio)
+        if (command == COMMAND_PLAY) return relancer(ctx)
         appuyer(audio, keyCode)
         return ActionResult.Success()
     }
 
-    /** La touche « lecture » part dans le vide quand aucun lecteur n'attend : on ouvre alors l'appli musique. */
-    private suspend fun relancer(ctx: ExecutionContext, audio: AudioManager): ActionResult {
-        appuyer(audio, KeyEvent.KEYCODE_MEDIA_PLAY)
-        if (demarre(audio)) return ActionResult.Success()
-        val appli = Prefs(ctx.context).musicPackage?.let { AppRepository(ctx.context).launchIntentFor(it) }
-            ?: return ActionResult.Failure("Il n'y a pas de musique en attente. Dis-moi quoi mettre.")
-        ctx.launch(appli).let { if (it is ActionResult.Failure) return it }
-        delay(2_500)
-        if (!audio.isMusicActive) appuyer(audio, KeyEvent.KEYCODE_MEDIA_PLAY)
-        return if (demarre(audio)) ActionResult.Success() else ActionResult.Failure(APPLI_OUVERTE)
+    private suspend fun relancer(ctx: ExecutionContext): ActionResult {
+        val lanceur = LanceurMusique(TelephoneAndroid(ctx.context) { ctx.launch(it) })
+        return when (val r = lanceur.lancer(AppliMusique.trouver(ctx.context), reprendre = true)) {
+            Lancement.Joue -> ActionResult.Success()
+            Lancement.Ouverte -> ActionResult.Failure("J'ai ouvert ton appli de musique, mais rien ne s'est lancé.")
+            Lancement.SansAppli -> ActionResult.Failure("Je ne sais pas quelle appli de musique ouvrir. Choisis-la dans Réglages, Musique.")
+            is Lancement.Bloque -> ActionResult.Failure(r.raison)
+        }
     }
 
     private fun appuyer(audio: AudioManager, touche: Int) {
@@ -186,16 +187,7 @@ class MediaControlAction : Action {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, touche))
     }
 
-    private suspend fun demarre(audio: AudioManager): Boolean {
-        repeat(8) {
-            if (audio.isMusicActive) return true
-            delay(250)
-        }
-        return audio.isMusicActive
-    }
-
     companion object {
-        const val APPLI_OUVERTE = "J'ai ouvert ton appli de musique, mais rien ne s'est lancé."
         const val PARAM_COMMAND = "command"
         const val COMMAND_PLAY_PAUSE = "playpause"
         const val COMMAND_PLAY = "play"
