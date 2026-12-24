@@ -215,3 +215,11 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 - Ce qui reste incompris part à l'IA (`CompositeurIa`), qui rend du JSON : type, clés et choix sont vérifiés, le reste est jeté. Commandes système et intents bruts exclus.
 - Rien n'est créé sans que l'utilisateur ait vu le résultat et touché « Créer ».
 - « Quand je branche mon casque… » n'est pas un raccourci vocal : renvoyé vers Propositions.
+
+## Premier lancement (`ui/accueil/`, `ui/ia/AccueilIaScreen.kt`)
+
+- Trois temps : six tableaux animés (`Tableau`), l'indispensable (accord, comment l'appeler, prénom, intelligence), puis « Régler le reste » pour qui veut.
+- « Passer » saute les tableaux, puis les réglages. Android ne demande rien avant la fin des tableaux.
+- Chaque scène est une fonction du temps (`Temps`) : à la milliseconde donnée, l'image est toujours la même. `LocalInstantFige` montre un instant précis dans les captures (`CapturesEcrans.film1` à `film6`, images dans `app/build/captures/film/`).
+- Animations coupées dans Android : chaque tableau montre son instant de `repos`, immobile.
+- Les phrases montrées en exemple (`DEMOS`) sont testées : le moteur interne doit les comprendre.

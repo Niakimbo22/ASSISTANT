@@ -36,7 +36,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -139,7 +138,7 @@ private val TALENTS: List<Pair<ImageVector, @Composable () -> Color>> = listOf(
     Symbols.WbSunnyFilled to { Ios.colors.yellow }, Symbols.SmsFilled to { Ios.colors.blue }, Symbols.FlashlightOnFilled to { Ios.colors.indigo }
 )
 
-/** Une ronde vue de biais : ce qui passe derrière est plus petit, plus sombre, et caché par l'orbe. */
+/** Une ronde vue de biais : ce qui passe derrière est plus petit, et caché par l'orbe. */
 @Composable
 private fun BoxScope.Satellites(t: Temps, devant: Boolean) {
     TALENTS.forEachIndexed { i, (icone, teinte) ->
@@ -152,11 +151,10 @@ private fun BoxScope.Satellites(t: Temps, devant: Boolean) {
                 val ouverture = rebond(entree, 1.2f)
                 translationX = cos(angle) * 138.dp.toPx() * ouverture
                 translationY = (fond * 46.dp.toPx() - cos(angle) * 26.dp.toPx()) * ouverture
-                scaleX = (0.78f + 0.22f * fond) * pose(entree)
+                scaleX = (0.76f + 0.24f * fond) * pose(entree)
                 scaleY = scaleX
-                compositingStrategy = CompositingStrategy.ModulateAlpha
-                // Pas de demi-teinte devant : seule la profondeur assombrit ce qui passe derrière.
-                alpha = if (entree <= 0f || fond >= 0f != devant) 0f else if (devant) 1f else 0.7f + 0.3f * (1f + fond)
+                // Rien d'à moitié transparent : l'orbe et la taille suffisent à donner la profondeur.
+                alpha = if (entree <= 0f || fond >= 0f != devant) 0f else 1f
             }
         ) { IosIconTile(icone, teinte(), size = 46.dp) }
     }

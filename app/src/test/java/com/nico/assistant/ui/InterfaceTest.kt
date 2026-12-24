@@ -223,7 +223,7 @@ class InterfaceTest {
         toucher("Plus tard")
         compose.onNodeWithText("Régler le reste").assertExists()
         toucher("Régler le reste")
-        compose.onNodeWithText("Ta voix", substring = false, useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("Apprendre ma voix").assertExists()
         toucher("Passer")
         assertTrue(fini)
         assertTrue(reglages.accueilVu)
