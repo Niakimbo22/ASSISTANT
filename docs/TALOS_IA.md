@@ -241,6 +241,12 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 - Animations coupées dans Android : chaque tableau montre son instant de `repos`, immobile.
 - Les phrases montrées en exemple (`DEMOS`) sont testées : le moteur interne doit les comprendre.
 
+## Partager (`ui/settings/Partage.kt`)
+
+- **Envoyer l'appli** : une copie du fichier installé, donnée par `FileProvider` (dossier `cache/partage` seulement). Ni GitHub ni Internet.
+- **Envoyer le lien** : `releases/latest/download/Talos.apk`. Chaque build publie sa release `v<numéro>`, en brouillon puis d'un coup, donc le lien n'est jamais mort. Celui d'avant (`latest-debug`) l'était pendant chaque mise à jour, le temps de remplacer le fichier ; cette release ne sert plus qu'à la mise à jour intégrée.
+- La CI télécharge le lien sans compte après chaque publication, et échoue s'il ne donne pas la bonne version.
+
 ## Signature et publication
 
 - L'APK publié est la version `release` (non débogable), re-signée par `outils/cle/signer.sh` avec la clé du secret GitHub `TALOS_CLE`. `debug.keystore` est public : il ne sert qu'aux essais et à prouver le passage à la nouvelle clé (`outils/cle/lignee`).

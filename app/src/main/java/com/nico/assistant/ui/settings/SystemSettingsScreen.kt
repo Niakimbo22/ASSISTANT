@@ -47,6 +47,8 @@ import com.nico.assistant.ui.theme.IosSlider
 import com.nico.assistant.ui.theme.IosToast
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,6 +75,9 @@ fun SystemSettingsScreen(
     onRequestPermission: (Permission) -> Unit
 ) {
     val context = LocalContext.current
+    val portee = rememberCoroutineScope()
+    var envoiEnCours by remember { mutableStateOf(false) }
+    var partageRate by remember { mutableStateOf<String?>(null) }
     val prefs = remember { Prefs(context) }
     val colors = Ios.colors
     val shizuku by viewModel.shizukuState.collectAsState()
@@ -328,15 +333,36 @@ fun SystemSettingsScreen(
         item(key = "partager") {
             IosSection(
                 header = "Partager",
-                footer = "Envoie un lien qui télécharge directement la dernière version. À l'ouverture, Android demande d'autoriser l'installation. Téléphones Android seulement.",
+                footer = partageRate ?: "À l'ouverture, Android demande d'autoriser l'installation : c'est normal. Téléphones Android 9 et plus.",
                 separatorInset = 60.dp
             ) {
                 row {
                     IosRow(
-                        title = "Partager Talos",
+                        title = if (envoiEnCours) "Je prépare le fichier…" else "Envoyer l'appli",
+                        subtitle = "Le fichier lui-même, par WhatsApp, Quick Share ou Bluetooth",
                         titleColor = colors.accent,
                         icon = { IosIconTile(Symbols.ShareFilled, colors.accent) },
-                        onClick = { Partage.ouvrir(context) }
+                        enabled = !envoiEnCours,
+                        onClick = {
+                            envoiEnCours = true
+                            partageRate = null
+                            portee.launch {
+                                try {
+                                    if (!Partage.ouvrirFichier(context)) partageRate = "Je n'ai pas pu préparer le fichier. Il me faut environ 60 Mo de libre. Sinon, envoie le lien."
+                                } finally {
+                                    envoiEnCours = false
+                                }
+                            }
+                        }
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Envoyer le lien",
+                        subtitle = "Pour un SMS, ou une appli qui refuse les fichiers",
+                        titleColor = colors.accent,
+                        icon = { IosIconTile(Symbols.Link, colors.gray) },
+                        onClick = { partageRate = if (Partage.ouvrirLien(context)) null else "Aucune appli ne peut envoyer le lien." }
                     )
                 }
             }

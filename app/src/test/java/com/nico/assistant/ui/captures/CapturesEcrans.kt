@@ -251,6 +251,17 @@ class CapturesEcrans {
         )
     }
 
+    /** Tout l'écran d'un coup, jusqu'en bas. */
+    @Test
+    @Config(qualifiers = "w393dp-h3300dp-xhdpi", sdk = [34])
+    fun reglagesPartager() = capture("69-partager-clair", Appearance.LIGHT) {
+        com.nico.assistant.ui.settings.SystemSettingsScreen(
+            viewModel = com.nico.assistant.ui.settings.SystemSettingsViewModel(app),
+            appearance = Appearance.LIGHT,
+            onAppearanceChange = {}, onBack = {}, onOpenTalos = {}, onOpenLogs = {}, onApprendreVoix = {}, onOpenIa = {}, onOpenPropositions = {}, onVoirNouveautes = {}, onOpenNcos = {}, onRejouerAccueil = {}, onRequestPermission = {}
+        )
+    }
+
     @Test
     fun ecouteEnCours() = capture("07-ecoute-sombre", Appearance.DARK) {
         com.nico.assistant.ui.theme.IosBackground {

@@ -112,7 +112,7 @@ jobs:
           files: |
             publication/nicoassistant-debug.apk
             publication/Talos.apk
-          make_latest: true
+          make_latest: false
           prerelease: false
 
       # En second : l'appli ne doit jamais lire un version.json dont l'APK n'est pas encore là.
@@ -127,5 +127,40 @@ jobs:
             Dernier build de la branche par défaut.
             numero-build: ${{ github.run_number }}
           files: publication/version.json
-          make_latest: true
+          make_latest: false
           prerelease: false
+
+      # Le lien que les gens partagent : « releases/latest/download/Talos.apk ». Chaque version a
+      # sa propre release, préparée en brouillon puis publiée d'un coup : le lien passe de
+      # l'ancienne à la nouvelle sans jamais être mort. La release roulante ci-dessus, elle,
+      # efface son fichier avant d'envoyer le suivant.
+      - name: Publier la version partagée
+        if: github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMERO: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          version="v$NUMERO"
+          # Relancé après un échec : on repart de zéro.
+          gh release delete "$version" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$version" publication/Talos.apk --target "$GITHUB_SHA" --draft \
+            --title "Talos $NUMERO" --notes "Télécharge **Talos.apk** ci-dessous, puis ouvre-le pour l'installer (Android 9 ou plus)."
+          gh release edit "$version" --draft=false --latest
+
+      # Comme quelqu'un qui reçoit le lien : sans compte, jusqu'au bout du téléchargement.
+      - name: Vérifier le lien partagé
+        if: github.ref_name == github.event.repository.default_branch
+        run: |
+          set -euo pipefail
+          attendue=$(sha256sum publication/Talos.apk | cut -d' ' -f1)
+          lien="https://github.com/${{ github.repository }}/releases/latest/download/Talos.apk"
+          for essai in 1 2 3 4 5 6; do
+            if curl -fsSL "$lien" -o recu.apk && [ "$(sha256sum recu.apk | cut -d' ' -f1)" = "$attendue" ]; then
+              echo "Le lien donne bien la version ${{ github.run_number }}."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Le lien partagé ne donne pas la version qui vient d'être publiée."
+          exit 1
