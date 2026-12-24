@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: choix
         env:
-          PARTIE: ${{ inputs.partie || 'tout' }}
+          PARTIE: ${{ inputs.partie || 'signature' }}
         run: |
           case "$PARTIE" in
             tout) P='["commandes","verrou","ecrans","voix","maj","film","cle","cle9","cle13"]' ;;
