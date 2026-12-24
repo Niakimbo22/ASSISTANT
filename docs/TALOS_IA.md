@@ -200,3 +200,18 @@ But de Nico : remplacer Gemini, pas seulement lancer des applis.
 ## Identité
 
 Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `com.nico.talos` (avant : `com.nico.assistant`, choix de Nico, réinstallation assumée). Le `namespace` du code, la clé de signature, le nom de l'APK et la release `latest-debug` ne changent pas : ils servent aux mises à jour et au lien de partage. Côté NC.OS, `ContratTalos.PAQUET_TALOS` doit suivre.
+
+## Lancer sa musique (`musique/`)
+
+- La touche « lecture » ne suffit pas : une appli fermée (Deezer) l'ignore. `LanceurMusique` essaie du plus discret au plus insistant : parler à l'appli (`MediaBrowser`), l'ouvrir avec un ordre de lecture, lui adresser la touche, puis toucher le bouton à l'écran si le pilotage est autorisé.
+- Une seule preuve de réussite : de la musique sort, deux fois de suite (`TelephoneAndroid.joue`, qui ignore la voix de Talos).
+- L'ordre de lecture : un lien propre à l'appli si elle le reconnaît (Deezer : `deezer://www.deezer.com/flow?autoplay=true`), sinon une recherche vide (`MEDIA_PLAY_FROM_SEARCH`), sinon son écran d'accueil.
+- `AppliMusique` : celle choisie dans Réglages, ou la seule installée ; sinon la carte demande « Avec quelle appli ? » et retient.
+- Le lien Deezer vient de forums d'utilisateurs, pas d'une doc officielle : à vérifier sur un vrai téléphone.
+
+## Créer un raccourci en une phrase (`core/creation/`)
+
+- « Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h » : `Compositeur` découpe et traduit sur le téléphone, avec le moteur interne. Sans ponctuation (dictée), il cherche où la suite devient une demande comprise.
+- Ce qui reste incompris part à l'IA (`CompositeurIa`), qui rend du JSON : type, clés et choix sont vérifiés, le reste est jeté. Commandes système et intents bruts exclus.
+- Rien n'est créé sans que l'utilisateur ait vu le résultat et touché « Créer ».
+- « Quand je branche mon casque… » n'est pas un raccourci vocal : renvoyé vers Propositions.

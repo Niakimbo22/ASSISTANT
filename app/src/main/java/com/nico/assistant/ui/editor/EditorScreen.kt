@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.Backend
+import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.core.condition.Condition
 import com.nico.assistant.core.executor.ExecutionReport
 import com.nico.assistant.data.db.MatchMode
@@ -153,7 +154,7 @@ fun EditorScreen(
     SuivrePresence(surArrierePlan = viewModel::stopDictation)
 
     IosScreen(
-        title = draft.nomAuto.ifBlank { if (draft.isNew) "Nouveau raccourci" else "Raccourci" },
+        title = draft.nomAuto.ifBlank { if (draft.isNew) "Nouveau" else "Raccourci" },
         largeTitle = false,
         leading = { IosBackButton("Raccourcis", ::quitter) },
         trailing = { if (!accueil) IosBarButton(text = if (draft.isNew) "Créer" else "OK", bold = true, onClick = ::trySave) }
@@ -487,6 +488,8 @@ private fun ActionRow(
             Text(action?.label ?: spec.type.name, style = IosType.body, color = Ios.colors.label)
             val details = buildList {
                 if (summary.isNotBlank()) add(humanizeSlots(summary))
+                // « monte le son » : un écart, que le formulaire ne connaît pas.
+                spec.params[SetVolumeAction.PARAM_CHANGE]?.takeIf { it.startsWith("+") || it.startsWith("-") }?.let { add("${it.replace('-', '−')} %") }
                 if (spec.delayMsBefore > 0) add("après ${spec.delayMsBefore / 1000} s")
             }.joinToString(" · ")
             if (details.isNotBlank()) {

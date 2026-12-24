@@ -39,6 +39,7 @@ import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
 import com.nico.assistant.ia.SessionCerveau
+import com.nico.assistant.ui.actionpicker.ActionPickerSheet
 import com.nico.assistant.ui.assist.AssistActivity
 import com.nico.assistant.ui.connaissance.ConnaissanceViewModel
 import com.nico.assistant.ui.connaissance.EtapeConnaissance
@@ -186,6 +187,16 @@ class InterfaceTest {
         compose.onNodeWithText("« bonne nuit »").assertExists()
         compose.onNodeWithText("Je n'ai pas compris « le café ».").assertExists()
         compose.onNodeWithText("Créer").assertExists()
+    }
+
+    @Test
+    fun `la liste montre l utile d abord, le reste sur demande`() {
+        compose.setContent { NicoAssistantTheme { ActionPickerSheet(null, emptyList(), { true }, {}, {}) } }
+        compose.onNodeWithText("Les plus utiles").assertExists()
+        compose.onNodeWithText("Applications").assertDoesNotExist()
+        compose.onNode(hasSetTextAction()).performTextInput("capture")
+        compose.onNodeWithText("Les plus utiles").assertDoesNotExist()
+        compose.onNodeWithText("Pilotage de l'écran", substring = true, ignoreCase = true).assertExists()
     }
 
     @Test

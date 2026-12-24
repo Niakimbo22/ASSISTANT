@@ -50,6 +50,15 @@ class CompositeurTest {
     )
 
     @Test
+    fun `un niveau net plutot qu un ecart`() {
+        val actions = compositeur.composer("quand je dis film, coupe le son, baisse la luminosité et monte le son").actions
+        assertEquals("0", actions[0].params["level"])
+        assertEquals("15", actions[1].params["level"])
+        assertEquals("+15", actions[2].params["change"])
+        assertTrue(actions.take(2).none { "change" in it.params })
+    }
+
+    @Test
     fun `sans phrase a dire, il garde les actions`() = verifier(
         "allume la lampe et coupe le wifi" to "null -> TOGGLE_TORCH + TOGGLE_WIFI"
     )

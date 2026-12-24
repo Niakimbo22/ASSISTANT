@@ -65,7 +65,7 @@ data class EditorDraft(
 
     /** Ce que Talos a compris s'ajoute à ce qui est déjà là. */
     fun avec(idee: Idee): EditorDraft =
-        idee.actions.fold(if (idee.phrase == null) this else addPhrase(idee.phrase)) { d, a -> d.addAction(a) }
+        idee.actions.fold(if (idee.phrase == null) this else addPhrase(idee.phrase)) { d, a -> d.addAction(a) }.nomme()
 
     fun withName(value: String) = copy(automation = automation.copy(name = value))
 

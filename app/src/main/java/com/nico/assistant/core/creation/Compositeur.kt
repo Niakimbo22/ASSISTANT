@@ -1,6 +1,7 @@
 package com.nico.assistant.core.creation
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.SpeakAction
 import com.nico.assistant.core.moteur.Commande
 import com.nico.assistant.core.moteur.Phrase
@@ -98,12 +99,27 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
     }
 
     private fun traduire(c: Commande): List<ActionSpec>? = when {
-        c.actions.isNotEmpty() -> c.actions
+        c.actions.isNotEmpty() -> c.actions.map(::fixer)
         // La réponse est celle de maintenant ; dans un raccourci, elle doit se recalculer.
         c.libelle == "Heure" -> listOf(parler("Il est {heure}"))
         c.libelle == "Date" -> listOf(parler("On est le {date}"))
         c.libelle == "Batterie" -> listOf(parler("Batterie à {batterie} %"))
         else -> null
+    }
+
+    /**
+     * « baisse la luminosité », « coupe le son » : dans un raccourci, un niveau net se relit et se
+     * modifie, et donne la même chose à chaque fois. Seul « monte le son » reste un écart.
+     */
+    private fun fixer(a: ActionSpec): ActionSpec {
+        val change = a.params[SetVolumeAction.PARAM_CHANGE] ?: return a
+        val niveau = when {
+            a.type == ActionType.SET_BRIGHTNESS -> if (change.startsWith("-")) "15" else "90"
+            change == SetVolumeAction.MUTE -> "0"
+            change == SetVolumeAction.UNMUTE -> "50"
+            else -> return a
+        }
+        return a.copy(params = a.params - SetVolumeAction.PARAM_CHANGE + (SetVolumeAction.PARAM_LEVEL to niveau))
     }
 
     private fun parler(texte: String) = ActionSpec(type = ActionType.SPEAK, params = mapOf(SpeakAction.PARAM_TEXT to texte))
