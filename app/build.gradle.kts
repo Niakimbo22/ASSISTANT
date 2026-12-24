@@ -76,6 +76,10 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+        // Pareil pour le code : sinon, 27 Mo de plus à télécharger.
+        dex {
+            useLegacyPackaging = true
+        }
     }
 
     buildFeatures {

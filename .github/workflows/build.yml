@@ -90,7 +90,7 @@ jobs:
           set -euo pipefail
           mkdir -p publication
           signe="$RUNNER_TEMP/talos.apk"
-          [ -f "$signe" ] || signe=app/build/outputs/apk/release/app-release.apk
+          [ -f "$signe" ] || { echo "::error::Secret TALOS_CLE absent : rien n'est publié."; exit 1; }
           cp "$signe" publication/nicoassistant-debug.apk
           cp "$signe" publication/Talos.apk
           taille=$(stat -c%s publication/nicoassistant-debug.apk)
