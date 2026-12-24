@@ -19,7 +19,8 @@ android {
 
     defaultConfig {
         applicationId = "com.nico.talos"
-        minSdk = 26
+        // Android 9 : le premier qui sache passer d'une clé de signature à une autre (outils/cle).
+        minSdk = 28
         targetSdk = 35
         versionCode = numeroBuild
         versionName = "2.$numeroBuild"
@@ -33,8 +34,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // Keystore versionné (comme NCOS) : chaque build est signé par la même clé, condition pour
-    // qu'Android accepte de mettre à jour l'app par-dessus elle-même.
+    // Clé publique (elle est dans le dépôt) : bonne pour les essais. L'APK publié est re-signé
+    // par la CI avec la clé secrète (outils/cle/signer.sh).
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("debug.keystore")
@@ -48,7 +49,9 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // Ce que reçoivent les gens : pas débogable, donc plus rapide et mieux protégé.
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

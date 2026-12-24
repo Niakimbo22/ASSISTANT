@@ -1,8 +1,8 @@
 #!/bin/bash
-# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, voix ou maj.
+# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, voix maj, film ou cle.
 # Le micro simulé n'est pas fiable, et la dictée française n'y est pas installée : les phrases sont données par écrit.
 PARTIE=$1; R=$PWD/resultats; mkdir -p "$R"
-SDK=$ANDROID_HOME; IMG="system-images;android-35;google_apis;x86_64"
+SDK=$ANDROID_HOME; IMG="system-images;android-${API:-35};google_apis;x86_64"
 P=com.nico.talos
 export PATH=$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH
 yes | sdkmanager --licenses >/dev/null 2>&1
@@ -48,6 +48,12 @@ fin() {
 }
 
 case $PARTIE in
+cle) . essai/cle.sh ;;
+film)
+  adb install apk/vrai.apk
+  python3 essai/film.py "$R" | tee "$R/film.txt"; adb pull /sdcard/film.mp4 "$R/film.mp4"
+  adb shell dumpsys gfxinfo $P | head -40 > "$R/fluidite.txt"
+  grep -q RATÉ "$R/film.txt" && ko=1 ;;
 commandes)
   installer talos.apk; adb install -g apk/essai.apk
   N=0; contact Papa 0611111111; contact Maman 0622222222; contact 'Luca Martin' 0633333333; contact 'Luca Bernard' 0644444444; contact 'Declan Morel' 0655555555; contact 'Angelina ❤️' 0666666666
@@ -58,7 +64,7 @@ verrou)
   N=0; contact Papa 0611111111
   essai VerrouTest; photo fin ;;
 ecrans)
-  installer talos.apk
+  installer vrai.apk
   adb shell am start -W -n $P/com.nico.assistant.MainActivity; sleep 6; photo demarrage
   python3 essai/explorer.py "$R" 1500
   adb logcat -d -b crash > "$R/plantages-exploration.txt"
@@ -79,4 +85,4 @@ maj)
 esac
 fin
 # Un raté ou un plantage de Talos fait échouer l'essai.
-! grep -q "RATÉ" "$R/essai.txt" && ! grep -q "Process: $P" "$R/plantages.txt" && ! grep -q "FAILURES!!!" "$R"/*Test.txt 2>/dev/null
+[ "${ko:-0}" = 0 ] && ! grep -q "RATÉ" "$R/essai.txt" && ! grep -q "Process: $P" "$R/plantages.txt" && ! grep -q "FAILURES!!!" "$R"/*Test.txt 2>/dev/null

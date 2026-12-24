@@ -20,6 +20,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      CLE_PRESENTE: ${{ secrets.TALOS_CLE != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,28 +59,40 @@ jobs:
           path: app/build/reports/tests/
           if-no-files-found: ignore
 
-      - name: Build Debug APK
+      - name: Assembler l'APK
         env:
           # Devient le versionCode : la mise à jour intégrée compare ce numéro.
           NICO_NUMERO_BUILD: ${{ github.run_number }}
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NicoAssistant-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: Talos-non-publie
+          path: app/build/outputs/apk/release/*.apk
 
       # --- Publication (branche par défaut seulement) -------------------------
       # Release roulante `latest-debug` : l'APK et un petit version.json que l'appli lit
       # pour savoir s'il existe un build plus récent (même système que les apps NCOS).
 
+      # Présent ou sauté : dit si le secret existe, sans jamais le montrer.
+      - name: Clé secrète présente
+        if: env.CLE_PRESENTE == 'true'
+        env:
+          TALOS_CLE: ${{ secrets.TALOS_CLE }}
+        run: bash outils/cle/signer.sh app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/talos.apk"
+
+      # Deux noms pour le même fichier : « Talos.apk » pour les gens, l'ancien pour la mise à
+      # jour des versions déjà installées.
       - name: Préparer la publication
         if: github.ref_name == github.event.repository.default_branch
         run: |
           set -euo pipefail
           mkdir -p publication
-          cp app/build/outputs/apk/debug/app-debug.apk publication/nicoassistant-debug.apk
+          signe="$RUNNER_TEMP/talos.apk"
+          [ -f "$signe" ] || signe=app/build/outputs/apk/release/app-release.apk
+          cp "$signe" publication/nicoassistant-debug.apk
+          cp "$signe" publication/Talos.apk
           taille=$(stat -c%s publication/nicoassistant-debug.apk)
           empreinte=$(sha256sum publication/nicoassistant-debug.apk | cut -d' ' -f1)
           printf '{"numero-build": %s, "apk": "nicoassistant-debug.apk", "sha256": "%s", "taille": %s}\n' \
@@ -91,11 +105,13 @@ jobs:
         with:
           tag_name: latest-debug
           target_commitish: ${{ github.sha }}
-          name: NicoAssistant — build ${{ github.run_number }}
+          name: Talos — build ${{ github.run_number }}
           body: |
             Dernier build de la branche par défaut.
             numero-build: ${{ github.run_number }}
-          files: publication/nicoassistant-debug.apk
+          files: |
+            publication/nicoassistant-debug.apk
+            publication/Talos.apk
           make_latest: true
           prerelease: false
 
@@ -106,7 +122,7 @@ jobs:
         with:
           tag_name: latest-debug
           target_commitish: ${{ github.sha }}
-          name: NicoAssistant — build ${{ github.run_number }}
+          name: Talos — build ${{ github.run_number }}
           body: |
             Dernier build de la branche par défaut.
             numero-build: ${{ github.run_number }}

@@ -322,7 +322,7 @@ class PipelineMoteurTest {
     fun `le lien partage est celui de l appli, pas du depot`() {
         val i = Partage.intention()
         assertEquals("text/plain", i.type)
-        assertTrue(i.getStringExtra(android.content.Intent.EXTRA_TEXT)!!.endsWith("/nicoassistant-debug.apk"))
+        assertTrue(i.getStringExtra(android.content.Intent.EXTRA_TEXT)!!.endsWith("/Talos.apk"))
     }
 
     @Test
