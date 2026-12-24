@@ -6,6 +6,7 @@ import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.CancelAlarmAction
 import com.nico.assistant.action.impl.GlobalAction
 import com.nico.assistant.action.impl.NcosHorlogeAction
+import com.nico.assistant.core.recette.choix
 import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.data.model.ActionSpec
@@ -55,6 +56,8 @@ interface Verrou {
             ActionType.CANCEL_ALARM -> action.params[CancelAlarmAction.PARAM_QUOI].let { it.isNullOrBlank() || it == CancelAlarmAction.SONNE }
             ActionType.NCOS_HORLOGE -> action.params[NcosHorlogeAction.PARAM_COMMAND] in HORLOGE
             ActionType.GLOBAL_ACTION -> action.params[GlobalAction.PARAM_ACTION] == GlobalAction.LOCK
+            // Poser la question ne risque rien ; tout dépend de ce que font les réponses.
+            ActionType.ASK -> action.choix.all { c -> c.actions.all(::inoffensive) }
             else -> action.type in INOFFENSIFS
         }
 

@@ -48,7 +48,9 @@ data class Commande(
     /** À la place d'un « oui » : « non, plutôt Luca », « non, dis-lui que j'arrive ». */
     val corriger: ((String) -> Comprehension?)? = null,
     /** La réponse ne regarde que l'utilisateur : qui l'a appelé, par exemple. */
-    val personnel: Boolean = false
+    val personnel: Boolean = false,
+    /** Si elle rate, la suite du raccourci ne se fait pas. */
+    val bloquante: Boolean = false
 ) {
     val type: ActionType? get() = actions.firstOrNull()?.type
 }

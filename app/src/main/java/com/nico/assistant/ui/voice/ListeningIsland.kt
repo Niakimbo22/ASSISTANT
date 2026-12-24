@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.core.matching.MatchResult
+import com.nico.assistant.ui.editor.EtapesReflexion
 import com.nico.assistant.ui.reponse.PleinEcran
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.ia.LigneAction
@@ -171,12 +172,18 @@ fun BoxScope.ListeningIsland(
                             onStop = onStop
                         )
                     }
-                    is AssistantState.Thinking -> Line(
-                        orb = { TalosOrb(size = 44.dp, active = true) },
-                        text = "« ${current.heard} »",
-                        caption = current.brain?.let { "Talos réfléchit · $it" },
-                        onStop = onStop
-                    )
+                    is AssistantState.Thinking -> {
+                        Line(
+                            orb = { TalosOrb(size = 44.dp, active = true) },
+                            text = "« ${current.heard} »",
+                            caption = current.brain?.let { "Talos réfléchit · $it" },
+                            // Les étapes comptent plus que la redite.
+                            lignes = if (current.progres != null) 2 else 8,
+                            onStop = onStop
+                        )
+                        // Un raccourci à comprendre prend du temps : on le voit avancer.
+                        current.progres?.let { EtapesReflexion(it, Modifier.fillMaxWidth().padding(top = 16.dp, start = 11.dp)) }
+                    }
                     is AssistantState.Running -> Line(
                         orb = {
                             val type = current.type
@@ -257,7 +264,8 @@ private fun Line(
     text: String,
     onStop: () -> Unit,
     secondary: Boolean = false,
-    caption: String? = null
+    caption: String? = null,
+    lignes: Int = 8
 ) {
     val colors = Ios.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -268,7 +276,7 @@ private fun Line(
                 text,
                 style = IosType.title3,
                 color = if (secondary) colors.secondaryLabel else colors.label,
-                maxLines = 8,
+                maxLines = lignes,
                 overflow = TextOverflow.Ellipsis
             )
             if (caption != null) {

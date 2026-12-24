@@ -11,6 +11,9 @@ interface Cerveau {
     /** Ouvre une conversation : [systeme] fixe la personnalité, [outils] ce que l'IA peut faire. */
     suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau
 
+    /** Le même, quand la réponse compte plus que la vitesse : il prend le temps de réfléchir. */
+    fun approfondi(): Cerveau = this
+
     /** Prépare ce qui peut l'être pendant que l'utilisateur parle (connexion…). Ne lève jamais. */
     suspend fun prechauffer() = Unit
 }

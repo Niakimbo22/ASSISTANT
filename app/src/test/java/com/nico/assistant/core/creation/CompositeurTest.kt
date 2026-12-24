@@ -80,12 +80,12 @@ class CompositeurTest {
     fun `la reponse de l IA est verifiee avant d etre crue`() {
         val idee = CompositeurIa.lire(
             """```json
-            {"phrase": "Ciné.", "actions": [
+            {"phrase": "Ciné.", "etapes": [
               {"type": "SET_VOLUME", "params": {"level": 20, "inconnu": "x"}},
               {"type": "TOGGLE_WIFI", "params": {"state": "peut-être"}},
               {"type": "RUN_SHELL", "params": {"command": "rm"}},
               {"type": "VOLER", "params": {}}
-            ], "incompris": ["fais un café"]}
+            ], "impossible": ["fais un café"]}
             ```"""
         )!!
         assertEquals("ciné", idee.phrase)

@@ -20,6 +20,12 @@ import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.ContactTel
 import com.nico.assistant.core.moteur.MoteurInterne
 import com.nico.assistant.core.moteur.Repertoire
+import com.nico.assistant.core.creation.Creation
+import com.nico.assistant.core.creation.Demande
+import com.nico.assistant.core.creation.Idee
+import com.nico.assistant.core.recette.Choix
+import com.nico.assistant.core.recette.choix
+import com.nico.assistant.core.recette.question
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.data.db.AppDatabase
@@ -394,7 +400,84 @@ class PipelineMoteurTest {
         override fun speak(text: String) { dit += text }
     }
 
-    private fun pipeline(avecIa: Boolean = true) = AssistantPipeline(
+    // --- Un raccourci qui parle --------------------------------------------------
+
+    private fun reveil(heure: String) = ActionSpec(type = ActionType.SET_ALARM, params = mapOf("time" to heure))
+    private val boulot = question("Tu es chez ta mère ou chez ton père ?", listOf(Choix(listOf("chez ma mère"), listOf(reveil("07:30"))), Choix(listOf("chez mon père"), listOf(reveil("07:00")))))
+
+    @Test
+    fun `le raccourci pose sa question, puis agit selon la reponse, sans IA`() = runTest {
+        repository.save(Automation(name = "Boulot", phrases = listOf("demain je vais au boulot"), actions = listOf(boulot)))
+        val p = pipeline()
+        p.handle("demain je vais au boulot")
+        assertEquals("Tu es chez ta mère ou chez ton père ?", dit.last())
+        assertTrue("le micro se rouvre", reponse(p).followUp)
+        assertTrue(fait.isEmpty())
+
+        p.handle("chez mon père", followUp = true)
+        assertEquals(ActionType.SET_ALARM to mapOf("time" to "07:00"), fait.single())
+        assertEquals("Réveil à 7 h.", reponse(p).reply)
+        assertFalse(reponse(p).followUp)
+        assertTrue(demandeIa.isEmpty())
+        assertEquals(1, repository.getById(repository.enabledAutomations().single().id)!!.runCount)
+    }
+
+    @Test
+    fun `une consigne est confiee a l IA, une fois le reste fait`() = runTest {
+        repository.save(Automation(name = "Sortie", phrases = listOf("je sors"), actions = listOf(
+            ActionSpec(type = ActionType.TOGGLE_WIFI, params = mapOf("state" to "off")), ActionSpec(type = ActionType.AI_TASK, params = mapOf("consigne" to "Dis-moi s'il pleut")))))
+        pipeline().handle("je sors")
+        assertEquals(ActionType.TOGGLE_WIFI, fait.single().first)
+        assertTrue(demandeIa.single().endsWith("Dis-moi s'il pleut"))
+    }
+
+    @Test
+    fun `explique a la voix, redit, corrige, puis enregistre`() = runTest {
+        val demandes = mutableListOf<Demande>()
+        val p = pipeline { d ->
+            demandes += d
+            if (d.actuel == null) Creation(Idee("demain je vais au boulot", listOf(reveil("07:00")))) else Creation(Idee("demain je vais au boulot", listOf(boulot)), remplace = true)
+        }
+        p.handle("quand je te dis que demain je vais au boulot mets un réveil à 7 h si je suis chez mon père")
+        assertEquals("Quand tu me dis « demain je vais au boulot », je mets un réveil à 7 h. C'est bien ça ?", dit.last())
+        assertEquals(0, repository.count())
+
+        p.handle("non demande-moi d'abord chez qui je suis", followUp = true)
+        assertEquals("07:00", demandes.last().actuel!!.actions.single().params["time"])
+        assertTrue(dit.last().contains("Si tu réponds « chez ma mère », je mets un réveil à 7 h 30."))
+
+        p.handle("oui c'est ça", followUp = true)
+        val cree = repository.enabledAutomations().single()
+        assertEquals(listOf("demain je vais au boulot"), cree.phrases)
+        assertEquals(2, cree.actions.single().choix.size)
+        assertTrue(fait.isEmpty())
+    }
+
+    @Test
+    fun `il manque une info, il la demande sans oublier l explication`() = runTest {
+        val demandes = mutableListOf<Demande>()
+        val p = pipeline { d ->
+            demandes += d
+            if (d.question == null) Creation(Idee(null, emptyList(), question = "À quelle heure ?"), "À quelle heure ?") else Creation(Idee("dodo", listOf(reveil("06:00"))), remplace = true)
+        }
+        p.handle("quand je te dis dodo mets-moi un réveil selon mon humeur")
+        assertEquals("À quelle heure ?", dit.last())
+        p.handle("six heures", followUp = true)
+        assertEquals("À quelle heure ?", demandes.last().question)
+        assertEquals(listOf("quand je te dis dodo mets-moi un réveil selon mon humeur"), demandes.last().avant)
+        assertEquals("Quand tu me dis « dodo », je mets un réveil à 6 h. C'est bien ça ?", dit.last())
+        p.handle("laisse tomber", followUp = true)
+        assertEquals(0, repository.count())
+    }
+
+    @Test
+    fun `la voix d un autre ne cree pas de raccourci`() = runTest {
+        var demande = false
+        pipeline { demande = true; Creation(Idee(null, emptyList())) }.handle("quand je te dis salut coupe le son", qui = CompletableDeferred(Locuteur.AUTRE))
+        assertFalse(demande)
+    }
+
+    private fun pipeline(avecIa: Boolean = true, createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
         speech = SpeechManager(context),
         engine = MatchEngine(repository),
         executor = ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse),
@@ -407,7 +490,8 @@ class PipelineMoteurTest {
             override fun applis() = listOf(AppEntry("YouTube", "app.youtube"))
             override fun musique() = "app.musique"
             override fun ncos() = ncos
-        })
+        }),
+        createur = createur
     )
 
     private val cerveau = object : Cerveau {

@@ -45,6 +45,8 @@ import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
 import com.nico.assistant.ia.SessionCerveau
 import com.nico.assistant.ui.accueil.DEMOS
+import androidx.compose.ui.test.performTextReplacement
+import com.nico.assistant.core.recette.choix
 import com.nico.assistant.ui.actionpicker.ActionPickerSheet
 import com.nico.assistant.ui.assist.AssistActivity
 import com.nico.assistant.ui.connaissance.ConnaissanceViewModel
@@ -194,6 +196,20 @@ class InterfaceTest {
         compose.onNodeWithText("« bonne nuit »").assertExists()
         compose.onNodeWithText("Je n'ai pas compris « le café ».").assertExists()
         compose.onNodeWithText("Créer").assertExists()
+    }
+
+    @Test
+    fun `une question se retouche a la main`() {
+        val reveil = ActionSpec(type = ActionType.SET_ALARM, params = mapOf("time" to "07:30"))
+        var rendue: ActionSpec? = null
+        val depart = com.nico.assistant.core.recette.question("Où ?", listOf(com.nico.assistant.core.recette.Choix(listOf("ici"), listOf(reveil)), com.nico.assistant.core.recette.Choix(listOf("là"))))
+        compose.setContent { NicoAssistantTheme { com.nico.assistant.ui.editor.QuestionSheet(depart, emptyList(), { true }, { rendue = it }, {}) } }
+        compose.onNodeWithText("Réveil").assertExists()
+        compose.onNodeWithText("là").performTextReplacement("là-bas, loin")
+        compose.onNodeWithText("OK").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        val choix = rendue!!.choix
+        assertEquals(listOf("là-bas", "loin"), choix[1].si)
+        assertEquals("07:30", choix[0].actions.single().params["time"])
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.nico.assistant.data.transfer
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.RunAutomationAction
 import com.nico.assistant.core.condition.Condition
+import com.nico.assistant.core.recette.partout
 import com.nico.assistant.data.db.ConditionType
 import com.nico.assistant.data.db.MatchMode
 import com.nico.assistant.data.model.ActionSpec
@@ -91,9 +92,10 @@ object AutomationTransfer {
             a.copy(
                 id = nouveaux.getValue(a.id),
                 actions = a.actions.map { action ->
-                    val cible = action.params[RunAutomationAction.PARAM_AUTOMATION_ID]
-                        ?.takeIf { action.type == ActionType.RUN_AUTOMATION }?.let(nouveaux::get)
-                    if (cible == null) action else action.copy(params = action.params + (RunAutomationAction.PARAM_AUTOMATION_ID to cible))
+                    action.partout { a ->
+                        val cible = a.params[RunAutomationAction.PARAM_AUTOMATION_ID]?.takeIf { a.type == ActionType.RUN_AUTOMATION }?.let(nouveaux::get)
+                        if (cible == null) a else a.copy(params = a.params + (RunAutomationAction.PARAM_AUTOMATION_ID to cible))
+                    }
                 }
             )
         }

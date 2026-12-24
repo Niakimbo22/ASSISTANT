@@ -5,6 +5,7 @@ import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.SpeakAction
 import com.nico.assistant.core.moteur.Commande
 import com.nico.assistant.core.moteur.Phrase
+import com.nico.assistant.core.condition.Condition
 import com.nico.assistant.data.model.ActionSpec
 
 /**
@@ -12,9 +13,13 @@ import com.nico.assistant.data.model.ActionSpec
  *
  * @param phrase ce qu'on dira pour le lancer ; `null` si elle n'a pas été dite
  * @param incompris les bouts de demande qu'il n'a pas su traduire
+ * @param question ce qu'il doit savoir avant de pouvoir finir
  */
-data class Idee(val phrase: String?, val actions: List<ActionSpec>, val incompris: List<String> = emptyList()) {
-    val complete: Boolean get() = actions.isNotEmpty() && incompris.isEmpty()
+data class Idee(
+    val phrase: String?, val actions: List<ActionSpec>, val incompris: List<String> = emptyList(),
+    val conditions: List<Condition> = emptyList(), val question: String? = null
+) {
+    val complete: Boolean get() = actions.isNotEmpty() && incompris.isEmpty() && question == null
 }
 
 /**
@@ -44,16 +49,17 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
         val nettes = (SUITE.findAll(p.norme).map { it.range.first } + p.virgules()).sorted().toList()
         val espaces = p.norme.indices.filter { p.norme[it] == ' ' }
         fun a(i: Int) = declencheur(p.sous(0 until i)) to p.depuis(i + 1)
-        val essais = (nettes + espaces).distinct().asSequence().map(::a).filter { it.first != null }
+        // Trop longue, ce n'est plus une phrase à dire : c'est l'explication elle-même.
+        val essais = (nettes + espaces).distinct().asSequence().map(::a).filter { (dit, _) -> dit != null && mots(dit) <= PHRASE_MAX }
         // Tout compris d'un coup, sinon le premier découpage net, sinon rien n'est compris.
         essais.forEach { (dit, suite) -> demande(suite).takeIf { it.complete }?.let { return it.copy(phrase = dit) } }
-        val (dit, suite) = nettes.map(::a).firstOrNull { it.first != null }
+        val (dit, suite) = nettes.map(::a).firstOrNull { (dit, _) -> dit != null && mots(dit) <= PHRASE_MAX }
             ?: return Idee(null, emptyList(), listOf(p.brut()))
         return demande(suite).copy(phrase = dit)
     }
 
     private fun declencheur(p: Phrase): String? =
-        p.brut().trim(' ', ',', '«', '»', '"', '“', '”', '.', ':').takeIf { it.isNotBlank() }?.lowercase()
+        p.brut().trim(' ', ',', '«', '»', '"', '“', '”', '.', ':').replace(Regex("^(?:que |qu['’])", RegexOption.IGNORE_CASE), "").takeIf { it.isNotBlank() }?.lowercase()
 
     private fun demande(p: Phrase): Idee {
         val morceaux = morceaux(sansSujet(p))
@@ -139,6 +145,36 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
 
         /** Un raccourci se lance à la voix. Ces moments-là sont le travail des propositions. */
         private val MOMENT = Regex("^$QUAND (?:je |j |mon |mes |le |la |les |il |ma |on )")
+
+        /** Au-delà, personne ne redira cette phrase. */
+        private const val PHRASE_MAX = 8
+
+        private fun mots(texte: String) = Phrase.normer(texte).split(' ').size
+
+        /** Un choix, une condition, une question, un calcul : les règles du téléphone en rateraient la moitié. */
+        private val NUANCE = Regex(
+            "\\b(?:si|sinon|selon|fonction|depend|sauf|seulement|uniquement|ou|soit|demande|demander|demandes|question|repond|reponds|propose|verifie|regarde|" +
+                "sache|d abord|avant|apres|jusqu|tant que|pendant|toutes les|tous les|chaque|plus tot|plus tard|pareil|sauf si|a moins)\\b"
+        )
+
+        /**
+         * Assez simple pour les règles du téléphone, tout de suite et sans Internet : « quand je dis
+         * bonne nuit, coupe le son ». Le reste mérite que l'IA y réfléchisse.
+         */
+        fun estSimple(texte: String): Boolean {
+            val p = Phrase.de(texte.trim())
+            val reste = DEBUT.find(p.norme)?.let { p.norme.substring(it.range.last + 1) } ?: FIN.find(p.norme)?.let { p.norme.substring(0, it.range.first) } ?: p.norme
+            return reste.split(' ').size <= 25 && !NUANCE.containsMatchIn(reste)
+        }
+
+        private val EXPLIQUE = Regex(
+            "^(?:(?:talos|alors|ok|bon|euh|donc|et|maintenant|desormais|a partir de maintenant|la prochaine fois(?: que)?|(?:retiens|note|sache|apprends|j aimerais|je voudrais|je veux|il faut) que) )*" +
+                "(?:quand|lorsque|si|des que|(?:a )?chaque fois que) (?:je|j)(?: (?:te|t))? (?:dis|dit|dirai|dirais)(?: juste| simplement)? .+ .+"
+        )
+        private val VEUT_UN_RACCOURCI = Regex("^(?:.{0,30} )?(?:cree|creer|ajoute|ajouter|fais|faire|prepare|programme|enregistre)(?: moi)? (?:un |une )?(?:nouveau |nouvelle )?(?:raccourci|routine)\\b.*")
+
+        /** « Quand je te dis bonne nuit, coupe le son » : il explique, il ne commande pas. */
+        fun explique(texte: String): Boolean = Phrase.normer(texte).let { EXPLIQUE.matches(it) || VEUT_UN_RACCOURCI.matches(it) }
 
         /** « Quand je branche mon casque, mets ma musique » : pas un raccourci vocal. */
         fun estUnMoment(texte: String): Boolean = Phrase.normer(texte).let { MOMENT.containsMatchIn(it) && !DEBUT.containsMatchIn(it) }

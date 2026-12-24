@@ -32,6 +32,8 @@ import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.apprentissage.Sorte
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.noms.MesMots
+import com.nico.assistant.core.recette.Recit
+import com.nico.assistant.core.recette.conversent
 import com.nico.assistant.core.noms.MotAppris
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
@@ -150,7 +152,8 @@ class EnvironnementAndroid(
         }
         if (appel.nom == CatalogueOutils.RACCOURCI) {
             val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(arg("nom"), ignoreCase = true) } ?: return null
-            val engagement = Arbitrage.engagement(raccourci, repository::getById)
+            // Celui-là se déroule outil par outil : chaque appel ou message aura sa propre question.
+            val engagement = if (raccourci.actions.conversent()) null else Arbitrage.engagement(raccourci, repository::getById)
             if (engagement != null) return Verification(Arbitrage.question(raccourci, engagement, emptyMap()), appel)
             return if (raccourci.confirmBeforeRun) Verification(Question("Je lance « ${raccourci.name} » ?"), appel) else null
         }
@@ -250,6 +253,11 @@ class EnvironnementAndroid(
                 val nom = arg("nom")
                 val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(nom, ignoreCase = true) }
                     ?: return ResultatOutil(appel, false, "raccourci introuvable : $nom")
+                if (raccourci.actions.conversent()) return ResultatOutil(
+                    appel, true,
+                    "Rien n'est encore fait : ce raccourci se déroule en parlant. Fais-le toi-même maintenant, avec tes outils, en posant ses questions : " +
+                        Recit.raconter(emptyList(), raccourci.actions, raccourci.conditions)
+                )
                 val prive = Arbitrage.litDesMessages(raccourci, repository::getById)
                 val rapport = executor.run(raccourci, heardText = phrase, matchScore = 0f)
                 resultat(appel, rapport.success, rapport.errorMessage ?: rapport.feedbackText(), prive)

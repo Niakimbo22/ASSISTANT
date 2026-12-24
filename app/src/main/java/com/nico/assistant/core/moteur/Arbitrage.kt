@@ -10,6 +10,7 @@ import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
 import com.nico.assistant.action.impl.RunAutomationAction
 import com.nico.assistant.core.executor.SlotResolver
+import com.nico.assistant.core.recette.toutes
 import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
@@ -78,7 +79,7 @@ internal object Arbitrage {
         get() = if (type != ActionType.NCOS_MESSAGES) null else params[NcosMessagesAction.PARAM_COMMAND]?.takeIf { it.isNotBlank() } ?: NcosMessagesAction.NON_LUS
 
     private suspend fun chercher(a: Automation, parId: suspend (String) -> Automation?, profondeur: Int = 0, voulue: (ActionSpec) -> Boolean): ActionSpec? {
-        for (action in a.actions) {
+        for (action in a.actions.flatMap { it.toutes() }) {
             if (voulue(action)) return action
             if (action.type == ActionType.RUN_AUTOMATION && profondeur < 5) {
                 val autre = action.params[RunAutomationAction.PARAM_AUTOMATION_ID]?.let { parId(it) } ?: continue

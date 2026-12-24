@@ -4,11 +4,20 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.nico.assistant.core.recette.Recit
+import com.nico.assistant.core.recette.conversent
+import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.session.MicArbiter
+import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.ui.actionpicker.appLabelOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.nico.assistant.core.creation.Avancement
 import com.nico.assistant.core.creation.Createur
 import com.nico.assistant.core.creation.Creation
+import com.nico.assistant.core.creation.Demande
+import com.nico.assistant.core.creation.Phase
+import com.nico.assistant.core.creation.Progres
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.executor.ExecutionReport
 import com.nico.assistant.core.executor.Speaker
@@ -84,14 +93,35 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var reflechit by mutableStateOf(false)
         private set
 
+    /** Où il en est, pour patienter. `null` : il ne réfléchit pas. */
+    var progres by mutableStateOf<Progres?>(null)
+        internal set
+
     /** Ce qu'il n'a pas compris, ou ce qu'il faut faire à la place. */
     var remarque by mutableStateOf<String?>(null)
         private set
 
+    /** Talos vient de remplir ou de corriger le raccourci : il redit ce qu'il a compris, pour vérifier. */
+    var aRelire by mutableStateOf(false)
+        private set
+
+    /** Ce qu'il lui faut savoir pour finir. */
+    var question by mutableStateOf<String?>(null)
+        private set
+
+    /** Ce qui a déjà été expliqué : une correction se comprend avec tout le reste. */
+    private var explications = emptyList<String>()
+
+    /** La demande a été dictée : la réponse se dit aussi. */
+    private var dictee = false
+
+    /** « Quand tu me dis…, je… », d'après les vraies actions du raccourci. */
+    fun recit(): String = _draft.value.automation.let { a -> Recit.raconter(a.phrases, a.actions, a.conditions) { appLabelOf(getApplication(), it) } }
+
     private var composition: Job? = null
 
     /** Traduit une demande. Remplacé dans les tests. */
-    internal var createur: suspend (String) -> Creation = { Createur(getApplication()).creer(it) }
+    internal var createur: suspend (Demande) -> Creation = { Createur(getApplication()).creer(it) }
 
     fun composer() {
         val texte = description.trim()
@@ -99,14 +129,29 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         stopDictation()
         remarque = null
         reflechit = true
+        val dite = dictee.also { dictee = false }
+        val actuel = _draft.value.enIdee()
+        val phase = MutableStateFlow(Phase.REFLEXION)
+        val demande = Demande(texte, actuel, question, explications, suivi = { phase.value = it })
         composition = viewModelScope.launch {
+            val attente = launch { Avancement.de(demande, phase).flux().collect { progres = it } }
             try {
-                val creation = createur(texte)
-                update { it.avec(creation.idee) }
+                val creation = createur(demande)
+                val idee = creation.idee
+                val compris = idee.actions.isNotEmpty() || idee.phrase != null || idee.question != null
+                if (compris) {
+                    update { if (creation.remplace) it.corrigePar(idee) else it.avec(idee) }
+                    question = idee.question
+                    explications = explications + texte
+                    // Sinon, la phrase reste là, à corriger.
+                    description = ""
+                    aRelire = _draft.value.actions.isNotEmpty()
+                }
                 remarque = creation.remarque
-                // Rien compris : la phrase reste là, à corriger.
-                if (creation.idee.actions.isNotEmpty() || creation.idee.phrase != null) description = ""
+                if (dite && Prefs(getApplication()).speakReplies) tts.speak(creation.remarque ?: "${recit()} C'est bien ça ?")
             } finally {
+                attente.cancel()
+                progres = null
                 reflechit = false
             }
         }
@@ -120,6 +165,9 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         composition?.cancel()
         description = ""
         remarque = null
+        question = null
+        explications = emptyList()
+        aRelire = false
         charge = true
         _draft.value = brouillon
         origine = brouillon
@@ -192,6 +240,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /** Exécute la chaîne telle qu'elle est à l'écran, sans passer par la voix ni sauvegarder. */
     fun testNow() {
         if (_running.value) return
+        if (_draft.value.actions.conversent()) {
+            // Il faut poser la question et écouter la réponse : une vraie conversation, sur la carte.
+            stopDictation()
+            AssistantSession.essayer(getApplication(), _draft.value.nomme().automation)
+            return
+        }
         viewModelScope.launch {
             _running.value = true
             try {
@@ -210,9 +264,17 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     /** @param idee dicte la demande entière, pas une phrase à dire */
     fun toggleDictation(idee: Boolean = false) {
         if (dictationJob?.isActive == true) {
+            val dit = _dictation.value?.takeIf { it.idee }?.partial.orEmpty()
             stopDictation()
+            // Toucher l'orbe veut dire « j'ai fini », pas « oublie ce que j'ai dit ».
+            if (dit.isNotBlank()) {
+                description = dit
+                dictee = true
+                composer()
+            }
             return
         }
+        taire()
         val precedente = derniereDictee
         dictationJob = viewModelScope.launch {
             // La précédente doit avoir rendu le micro avant qu'on le reprenne.
@@ -221,7 +283,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             // L'écoute permanente lâche le micro le temps de la dictée.
             val ticket = MicArbiter.borrow()
             try {
-                SpeechManager(getApplication<Application>()).listen().collect { event ->
+                SpeechManager(getApplication<Application>()).let {
+                    // On explique avec des pauses : ne pas couper à la première.
+                    if (idee) it.listen(silenceMs = EXPLICATION_MS) else it.listen()
+                }.collect { event ->
                     when (event) {
                         is SpeechEvent.Level -> _dictation.value = _dictation.value?.copy(level = event.rms)
                         is SpeechEvent.Partial -> _dictation.value = _dictation.value?.copy(partial = event.text)
@@ -229,6 +294,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                             _dictation.value = null
                             if (idee) {
                                 description = event.best
+                                dictee = true
                                 composer()
                             } else addPhrase(event.best)
                         }
@@ -248,6 +314,11 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         dictationJob?.cancel()
         dictationJob = null
         _dictation.value = null
+        taire()
+    }
+
+    private fun taire() {
+        if (ttsDelegate.isInitialized()) tts.stop()
     }
 
     fun dismissTestReport() {
@@ -259,6 +330,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         dictationJob?.cancel()
         // Ne pas réveiller le moteur TTS juste pour l'éteindre.
         if (ttsDelegate.isInitialized()) tts.shutdown()
+    }
+
+    private companion object {
+        const val EXPLICATION_MS = 2_200L
     }
 }
 

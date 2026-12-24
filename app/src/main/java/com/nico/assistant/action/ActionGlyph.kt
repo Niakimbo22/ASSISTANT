@@ -43,5 +43,7 @@ enum class ActionGlyph {
     GESTURE,
     TOUCH,
     KEYBOARD,
-    WEATHER
+    WEATHER,
+    QUESTION,
+    TALOS
 }

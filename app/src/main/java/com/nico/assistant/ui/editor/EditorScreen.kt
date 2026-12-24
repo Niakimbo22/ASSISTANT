@@ -40,9 +40,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
+import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.recette.Recit
+import com.nico.assistant.core.recette.choix
 import com.nico.assistant.action.Backend
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.core.condition.Condition
@@ -105,6 +109,7 @@ fun EditorScreen(
 
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     var pickerOpen by remember { mutableStateOf(false) }
+    var questionOuverte by remember { mutableStateOf(false) }
     var conditionPickerOpen by remember { mutableStateOf(false) }
     var actionMenu by remember { mutableStateOf<Int?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -161,7 +166,7 @@ fun EditorScreen(
     ) {
         if (accueil) {
             item(key = "accueil") {
-                AccueilCreation(viewModel, wakeWord, dictation, onALaMain = { aLaMain = true })
+                AccueilCreation(viewModel, dictation, onALaMain = { aLaMain = true })
             }
             return@IosScreen
         }
@@ -183,6 +188,21 @@ fun EditorScreen(
                         .graphicsLayer { translationX = shake.value * density }
                 )
             }
+        }
+
+        if (viewModel.aRelire) item(key = "compris") {
+            IosSection(header = "Ce que j'ai compris") {
+                row {
+                    IosPressableRow(onClick = null) {
+                        Text(insecable(viewModel.recit()), style = IosType.body, color = Ios.colors.label, modifier = Modifier.weight(1f).padding(vertical = 4.dp))
+                    }
+                }
+                row { LigneDemande(viewModel, dictation, if (viewModel.question != null) "Réponds-moi" else "Corrige-moi, ou complète") }
+            }
+            if (draft.isValid && viewModel.question == null && viewModel.description.isBlank() && !viewModel.reflechit) IosFilledButton(
+                "C'est ça", ::trySave, Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp)
+            )
+            IosSectionGap(24.dp)
         }
 
         viewModel.remarque?.let { remarque ->
@@ -278,7 +298,7 @@ fun EditorScreen(
                             appLabel = { appLabelOf(context, it) },
                             onClick = {
                                 editingIndex = index
-                                pickerOpen = true
+                                if (spec.type == ActionType.ASK) questionOuverte = true else pickerOpen = true
                             },
                             onLongClick = {
                                 haptics.gestureStart()
@@ -287,7 +307,7 @@ fun EditorScreen(
                         )
                     }
                 }
-                row { LigneDemande(viewModel, dictation, if (draft.actions.isEmpty()) "Dis ce que je dois faire" else "Et aussi…") }
+                if (!viewModel.aRelire) row { LigneDemande(viewModel, dictation, if (draft.actions.isEmpty()) "Dis ce que je dois faire" else "Corrige, ou ajoute…") }
                 row {
                     IosButtonRow(
                         text = "Choisir dans la liste",
@@ -405,6 +425,28 @@ fun EditorScreen(
             onDismiss = {
                 pickerOpen = false
                 editingIndex = null
+            },
+            onQuestion = {
+                pickerOpen = false
+                questionOuverte = true
+            }
+        )
+    }
+
+    if (questionOuverte) {
+        val index = editingIndex
+        QuestionSheet(
+            initial = index?.let { draft.actions.getOrNull(it) },
+            availableSlots = draft.availableSlots,
+            isBackendAvailable = isBackendAvailable,
+            onConfirm = { spec ->
+                if (index == null) viewModel.addAction(spec) else viewModel.replaceAction(index, spec)
+                questionOuverte = false
+                editingIndex = null
+            },
+            onDismiss = {
+                questionOuverte = false
+                editingIndex = null
             }
         )
     }
@@ -470,7 +512,7 @@ fun EditorScreen(
 
 /** Une action de la chaîne : icône, nom, et le résumé lisible de ses réglages. */
 @Composable
-private fun ActionRow(
+internal fun ActionRow(
     spec: ActionSpec,
     appLabel: (String) -> String?,
     onClick: () -> Unit,
@@ -493,7 +535,14 @@ private fun ActionRow(
                 if (spec.delayMsBefore > 0) add("après ${spec.delayMsBefore / 1000} s")
             }.joinToString(" · ")
             if (details.isNotBlank()) {
-                Text(details, style = IosType.subheadline, color = Ios.colors.secondaryLabel, maxLines = 2)
+                Text(details, style = IosType.subheadline, color = Ios.colors.secondaryLabel, maxLines = if (spec.type == ActionType.AI_TASK) 6 else 2)
+            }
+            spec.choix.forEach { c ->
+                val fait = c.actions.joinToString(", ") { Recit.faire(it, appLabel) }.ifEmpty { "rien de plus" }
+                Text(
+                    insecable("${c.si.firstOrNull { it.isNotBlank() }?.replaceFirstChar { it.uppercase() } ?: "Sinon"} : $fait"),
+                    style = IosType.subheadline, color = Ios.colors.label, modifier = Modifier.padding(top = 4.dp)
+                )
             }
         }
         Icon(Symbols.ChevronRight, null, tint = Ios.colors.tertiaryLabel, modifier = Modifier.size(20.dp))
@@ -509,7 +558,7 @@ private val EXEMPLES = listOf(
 
 /** L'écran d'un nouveau raccourci : une question, un micro, un champ. Rien d'autre à comprendre. */
 @Composable
-private fun AccueilCreation(viewModel: EditorViewModel, wakeWord: String, dictee: Dictation?, onALaMain: () -> Unit) {
+private fun AccueilCreation(viewModel: EditorViewModel, dictee: Dictation?, onALaMain: () -> Unit) {
     val colors = Ios.colors
     val ecoute = dictee?.takeIf { it.error == null }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -527,24 +576,29 @@ private fun AccueilCreation(viewModel: EditorViewModel, wakeWord: String, dictee
         Spacer(Modifier.height(18.dp))
         Text(
             when {
-                viewModel.reflechit -> "Je prépare ton raccourci…"
+                viewModel.reflechit -> "Je réfléchis à ta demande…"
                 ecoute != null -> ecoute.partial.ifBlank { "Je t'écoute…" }
                 else -> "Dis-moi ce que tu veux"
             },
             style = IosType.title2, color = colors.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp)
         )
         Text(
-            "Ce que tu diras à $wakeWord, et ce que je dois faire.",
-            style = IosType.subheadline, color = colors.secondaryLabel, textAlign = TextAlign.Center,
+            if (viewModel.reflechit) "« ${viewModel.description.trim()} »" else "Explique-moi comme à quelqu'un. Je te redis ce que j'ai compris avant de créer.",
+            style = IosType.subheadline, color = colors.secondaryLabel, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 28.dp).padding(top = 6.dp, bottom = 22.dp)
         )
+        // Pendant qu'il réfléchit, rien d'autre à faire que le regarder avancer.
+        if (viewModel.reflechit) {
+            viewModel.progres?.let { EtapesReflexion(it, Modifier.fillMaxWidth().padding(horizontal = 44.dp).padding(top = 10.dp)) }
+            return@Column
+        }
         IosSection {
             row { ChampDemande(viewModel, "Touche le micro, ou écris ici") }
         }
         AnimatedVisibility(viewModel.description.isNotBlank() && ecoute == null) {
             IosFilledButton(
-                if (viewModel.reflechit) "Un instant…" else "Préparer le raccourci", viewModel::composer,
-                Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp), enabled = !viewModel.reflechit
+                "Préparer le raccourci", viewModel::composer,
+                Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp)
             )
         }
         (dictee?.error ?: viewModel.remarque)?.let {
@@ -600,7 +654,7 @@ private fun LigneDemande(viewModel: EditorViewModel, dictee: Dictation?, invite:
         TalosOrb(size = 28.dp, active = ecoute != null || viewModel.reflechit, level = ecoute?.level ?: 0f)
         Spacer(Modifier.width(14.dp))
         when {
-            viewModel.reflechit -> Text("Un instant…", style = IosType.body, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
+            viewModel.reflechit -> EtapeEnCours(viewModel.progres, Modifier.weight(1f))
             ecoute != null -> Text(ecoute.partial.ifBlank { "Je t'écoute…" }, style = IosType.body, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
             else -> TexteDemande(viewModel, invite)
         }
@@ -632,6 +686,9 @@ private fun Remarque(texte: String) {
         }
     }
 }
+
+/** « 7 h 30 », « 15 % » et les guillemets ne se coupent pas en bout de ligne. */
+internal fun insecable(texte: String): String = texte.replace("« ", "«\u00A0").replace(Regex(" (?=[»%?!:])"), "\u00A0").replace(Regex("(?<=\\d) h(?: (?=\\d\\d))?")) { it.value.replace(' ', '\u00A0') }
 
 /** « Il est {heure} » → « Il est l'heure » : jamais d'accolades à l'écran. */
 internal fun humanizeSlots(text: String): String =

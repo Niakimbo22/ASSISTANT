@@ -1,5 +1,7 @@
 package com.nico.assistant.action
 
+import com.nico.assistant.action.impl.AiTaskAction
+import com.nico.assistant.action.impl.AskAction
 import com.nico.assistant.action.impl.CallNumberAction
 import com.nico.assistant.action.impl.CancelAlarmAction
 import com.nico.assistant.action.impl.GlobalAction
@@ -93,6 +95,8 @@ object ActionRegistry {
         CreateNoteAction(),
         CopyToClipboardAction(),
         RunAutomationAction(),
+        AskAction(),
+        AiTaskAction(),
         // NC.OS
         NcosAppelsAction(),
         NcosMessagesAction(),
