@@ -51,7 +51,9 @@ data class Commande(
     /** La réponse ne regarde que l'utilisateur : qui l'a appelé, par exemple. */
     val personnel: Boolean = false,
     /** Si elle rate, la suite du raccourci ne se fait pas. */
-    val bloquante: Boolean = false
+    val bloquante: Boolean = false,
+    /** Calculée d'après l'heure qu'il est : elle serait fausse rejouée un autre jour. */
+    val duMoment: Boolean = false
 ) {
     val type: ActionType? get() = actions.firstOrNull()?.type
 }
@@ -422,7 +424,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
         // --- Minuteur et réveil ------------------------------------------------------
 
         private fun minuteur(p: Phrase): Comprehension? {
-            fun regler(secondes: Int, nom: String?): Comprehension = Comprehension(
+            jusqua(p)?.let { return it }
+            fun regler(secondes: Int, nom: String?, rappel: Boolean = false): Comprehension = Comprehension(
                 Commande(
                     "Minuteur",
                     listOf(
@@ -432,7 +435,11 @@ class MoteurInterne(private val repertoire: Repertoire) {
                             critical = true
                         )
                     ),
-                    if (nom == null) "Minuteur, ${Quantites.dire(secondes)}." else "Dans ${Quantites.dire(secondes)} : ${nom.replaceFirstChar { it.lowercase() }}."
+                    when {
+                        nom == null -> "Minuteur, ${Quantites.dire(secondes)}."
+                        rappel -> "Dans ${Quantites.dire(secondes)} : ${nom.replaceFirstChar { it.lowercase() }}."
+                        else -> "Minuteur « $nom », ${Quantites.dire(secondes)}."
+                    }
                 )
             )
             RAPPEL_DANS.matchEntire(p.norme)?.let { m ->
@@ -443,13 +450,13 @@ class MoteurInterne(private val repertoire: Repertoire) {
                     val reste = p.sous(m.groups[1]!!.range).depuis(coupe)
                     if (reste.vide) return regler(secondes, null)
                     val texte = Regex("^(?:de|d|que je dois|qu il faut) (.+)$").find(reste.norme) ?: return null
-                    return regler(secondes, reste.sous(texte.groups[1]!!.range).brut())
+                    return regler(secondes, reste.sous(texte.groups[1]!!.range).brut(), rappel = true)
                 }
                 return null
             }
             RAPPEL_DE.matchEntire(p.norme)?.let { m ->
                 val secondes = Quantites.duree(m.groupValues[2]) ?: return@let
-                return regler(secondes, p.sous(m.groups[1]!!.range).brut())
+                return regler(secondes, p.sous(m.groups[1]!!.range).brut(), rappel = true)
             }
             // « mets 10 minutes », « lance un chrono de 5 minutes »
             for (motif in listOf(MINUTEUR_NU, CHRONO)) motif.matchEntire(p.norme)?.let { m -> Quantites.duree(m.groupValues[1])?.let { return regler(it, null) } }
@@ -468,6 +475,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
             for (coupe in Regex(" ").findAll(suite).map { it.range.first }) {
                 val secondes = Quantites.duree(suite.substring(coupe + 1).replace(Regex("^(?:de|d|dans) "), "")) ?: continue
                 val nom = dit.sous(0 until coupe).let { n -> Regex(" (?:de|d|dans|a)$").find(n.norme)?.let { n.sous(0 until it.range.first) } ?: n }
+                // « jusqu'à », « qui finit à » : une heure mal comprise, pas le nom du minuteur.
+                if (PAS_UN_NOM.containsMatchIn(nom.norme)) return null
                 val lu = TextNormalizer.wordsToDigits(nom.norme)
                 // « deux trois minutes » : le plus grand des deux, sans nom.
                 if (lu.all { it.isDigit() }) return regler(secondes, null)
@@ -476,6 +485,45 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 return regler(secondes, nom.brut())
             }
             return null
+        }
+
+        /**
+         * « un minuteur jusqu'à 21h15 » : une heure, pas une durée. Dit à 20 h 53, ça fait 22 minutes.
+         * « jusqu'à 9h15 », dit le soir, c'est la prochaine fois qu'une horloge le montre.
+         */
+        private fun jusqua(p: Phrase): Comprehension? {
+            val m = MINUTEUR_JUSQUA.matchEntire(p.norme) ?: return null
+            var fin = m.groupValues[4]
+            var nom = m.groups[1]?.let { p.sous(it.range) }
+            Regex("^(.+?) pour (.+)$").find(fin)?.let { apres ->
+                val debut = m.groups[4]!!.range.first + apres.groups[2]!!.range.first
+                nom = nom ?: p.depuis(debut)
+                fin = apres.groupValues[1]
+            }
+            val sur = m.groupValues[2].isNotEmpty()
+            val dite = Quantites.heure(fin, seule = sur) ?: return null
+            // « un minuteur à 1h30 », « pour 2 heures » : là, c'est bien une durée.
+            if (!sur && dite / 60 in 1..(if (m.groupValues[3] == "a") 4 else 12)) return null
+            val c = calendrier()
+            val maintenant = c.get(Calendar.HOUR_OF_DAY) * 3600 + c.get(Calendar.MINUTE) * 60 + c.get(Calendar.SECOND)
+            fun attente(minutes: Int) = Math.floorMod(minutes * 60 - maintenant - 1, 86_400) + 1
+            val precise = dite / 60 !in 1..11 || Regex("\\b(?:matin|soir|midi)\\b").containsMatchIn(fin)
+            val cible = if (precise) dite else listOf(dite, dite + 720).minByOrNull(::attente)!!
+            val secondes = attente(cible)
+            val duree = Quantites.dire(if (secondes < 60) secondes else (secondes + 59) / 60 * 60)
+            return Comprehension(
+                Commande(
+                    "Minuteur",
+                    listOf(
+                        ActionSpec(
+                            type = ActionType.SET_TIMER,
+                            params = mapOf(SetTimerAction.PARAM_SECONDS to "$secondes", SetTimerAction.PARAM_MESSAGE to nom?.brut().orEmpty()),
+                            critical = true
+                        )
+                    ),
+                    "Minuteur jusqu'à ${Quantites.direHeure(cible)}, dans $duree.", duMoment = true
+                )
+            )
         }
 
         private fun reveil(n: String): Comprehension? {
@@ -961,6 +1009,15 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val MINUTEUR_NU = Regex("(?:$METTRE|lanc(?:e|es|er)|programm(?:e|er)|compt(?:e|er))(?: moi)? (.+?)(?: (?:de |au |sur (?:le |un )?)?(?:minuteur|timer|compte a rebours))?")
         val CHRONO = Regex("(?:(?:$METTRE|lanc(?:e|es|er)|demarr(?:e|er)|fai(?:s|re))(?: moi)? )?(?:un |le )?chrono(?:metre)? (?:de |d |pour )?(.+)")
         val MINUTEUR = Regex("(?:(?:$METTRE|lanc(?:e|es|er)|demarr(?:e|er)|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|fai(?:s|re)|activ(?:e|er)|ajout(?:e|er)|prepar(?:e|er))(?: moi)? )?(?:un |le |une |mon )?(?:nouveau )?(?:minuteurs?|time?u?r|minuterie|compte a rebours)(?: (?:de |d |pour |a |sur |dans )?(.+))?")
+        private const val UN_MINUTEUR = "(?:(?:$METTRE|lanc(?:e|es|er)|demarr(?:e|er)|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|fai(?:s|re)|activ(?:e|er)|ajout(?:e|er)|prepar(?:e|er))(?: moi)? )?" +
+            "(?:un |le |une |mon )?(?:nouveau )?(?:minuteurs?|time?u?r|minuterie|compte a rebours|chrono(?:metre)?)"
+
+        /** Le nom, ce qui annonce une heure à coup sûr, ce qui peut aussi annoncer une durée, puis l'heure. */
+        val MINUTEUR_JUSQUA = Regex(
+            "$UN_MINUTEUR(?: (?:pour )?(?!pour |a |jusqu |qui |qu |que |de |d |dans )(.+?))? " +
+                "(?:((?:qui (?:va|dure|tienne?|aille|tourne) )?jusqu a|(?:qui |pour qu il |pour que ca )(?:me )?(?:se )?(?:sonne|sonnera|finit|finisse|termine|arrete|atteint|atteigne|atteindrait|attein[a-z]+|tombe|previent|previenne)(?: a| pour| vers)?|qui m amene a)|(a|pour)) (.+)"
+        )
+        val PAS_UN_NOM = Regex("^(?:jusqu|qui |pour qu|avant|apres|a |vers )")
         val RAPPEL_DANS = Regex("(?:rappel(?:le|ler|les)|previen(?:s|nes)|prevenir|alert(?:e|er)|averti(?:s|r))(?: moi)? dans (.+)")
         val RAPPEL_DE = Regex("(?:rappel(?:le|ler|les)|previen(?:s|nes)|prevenir)(?: moi)? (?:de |d )(.+) dans (.+)")
         const val RAPPELLE = "(?:rappel(?:le|ler|les)|previen(?:s|nes)|prevenir|fai(?:s|re) penser)(?: moi)?"

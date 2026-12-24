@@ -390,6 +390,9 @@ class CapturesEcrans {
     fun reponseHorloge() = reponse("45-reponse-minuteur", Appearance.DARK, "minuteur de dix minutes", "C'est parti pour **dix minutes**.", com.nico.assistant.ia.savoir.Carte.Horloge("10:00", "Minuteur"))
 
     @Test
+    fun reponseHorlogeLongue() = reponse("47-reponse-minuteur-long", Appearance.DARK, "minuteur de vingt et une heures quinze", "Minuteur, 21 heures 15.", com.nico.assistant.ia.savoir.Carte.Horloge("21:15:00", "Minuteur"))
+
+    @Test
     fun iaConfirmation() = capture("11-ia-confirmation-clair", Appearance.LIGHT) {
         com.nico.assistant.ui.theme.IosBackground {
             ListeningIsland(
