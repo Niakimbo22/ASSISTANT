@@ -12,9 +12,12 @@ import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.ui.actionpicker.appLabelOf
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.nico.assistant.core.creation.Avancement
 import com.nico.assistant.core.creation.Createur
 import com.nico.assistant.core.creation.Creation
 import com.nico.assistant.core.creation.Demande
+import com.nico.assistant.core.creation.Phase
+import com.nico.assistant.core.creation.Progres
 import com.nico.assistant.core.executor.ActionExecutor
 import com.nico.assistant.core.executor.ExecutionReport
 import com.nico.assistant.core.executor.Speaker
@@ -90,6 +93,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
     var reflechit by mutableStateOf(false)
         private set
 
+    /** Où il en est, pour patienter. `null` : il ne réfléchit pas. */
+    var progres by mutableStateOf<Progres?>(null)
+        internal set
+
     /** Ce qu'il n'a pas compris, ou ce qu'il faut faire à la place. */
     var remarque by mutableStateOf<String?>(null)
         private set
@@ -124,9 +131,12 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         reflechit = true
         val dite = dictee.also { dictee = false }
         val actuel = _draft.value.enIdee()
+        val phase = MutableStateFlow(Phase.REFLEXION)
+        val demande = Demande(texte, actuel, question, explications, suivi = { phase.value = it })
         composition = viewModelScope.launch {
+            val attente = launch { Avancement.de(demande, phase).flux().collect { progres = it } }
             try {
-                val creation = createur(Demande(texte, actuel, question, explications))
+                val creation = createur(demande)
                 val idee = creation.idee
                 val compris = idee.actions.isNotEmpty() || idee.phrase != null || idee.question != null
                 if (compris) {
@@ -140,6 +150,8 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                 remarque = creation.remarque
                 if (dite && Prefs(getApplication()).speakReplies) tts.speak(creation.remarque ?: "${recit()} C'est bien ça ?")
             } finally {
+                attente.cancel()
+                progres = null
                 reflechit = false
             }
         }

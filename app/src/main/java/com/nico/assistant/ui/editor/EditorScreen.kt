@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.action.ActionResult
@@ -582,17 +583,22 @@ private fun AccueilCreation(viewModel: EditorViewModel, dictee: Dictation?, onAL
             style = IosType.title2, color = colors.label, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 28.dp)
         )
         Text(
-            if (viewModel.reflechit) "Ça peut prendre une vingtaine de secondes si c'est compliqué." else "Explique-moi comme à quelqu'un. Je te redis ce que j'ai compris avant de créer.",
-            style = IosType.subheadline, color = colors.secondaryLabel, textAlign = TextAlign.Center,
+            if (viewModel.reflechit) "« ${viewModel.description.trim()} »" else "Explique-moi comme à quelqu'un. Je te redis ce que j'ai compris avant de créer.",
+            style = IosType.subheadline, color = colors.secondaryLabel, textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 28.dp).padding(top = 6.dp, bottom = 22.dp)
         )
+        // Pendant qu'il réfléchit, rien d'autre à faire que le regarder avancer.
+        if (viewModel.reflechit) {
+            viewModel.progres?.let { EtapesReflexion(it, Modifier.fillMaxWidth().padding(horizontal = 44.dp).padding(top = 10.dp)) }
+            return@Column
+        }
         IosSection {
             row { ChampDemande(viewModel, "Touche le micro, ou écris ici") }
         }
         AnimatedVisibility(viewModel.description.isNotBlank() && ecoute == null) {
             IosFilledButton(
-                if (viewModel.reflechit) "Un instant…" else "Préparer le raccourci", viewModel::composer,
-                Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp), enabled = !viewModel.reflechit
+                "Préparer le raccourci", viewModel::composer,
+                Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp)
             )
         }
         (dictee?.error ?: viewModel.remarque)?.let {
@@ -648,7 +654,7 @@ private fun LigneDemande(viewModel: EditorViewModel, dictee: Dictation?, invite:
         TalosOrb(size = 28.dp, active = ecoute != null || viewModel.reflechit, level = ecoute?.level ?: 0f)
         Spacer(Modifier.width(14.dp))
         when {
-            viewModel.reflechit -> Text("Je réfléchis…", style = IosType.body, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
+            viewModel.reflechit -> EtapeEnCours(viewModel.progres, Modifier.weight(1f))
             ecoute != null -> Text(ecoute.partial.ifBlank { "Je t'écoute…" }, style = IosType.body, color = colors.secondaryLabel, modifier = Modifier.weight(1f))
             else -> TexteDemande(viewModel, invite)
         }

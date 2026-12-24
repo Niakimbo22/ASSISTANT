@@ -197,6 +197,28 @@ class CapturesEcrans {
         capture("65-creation-question-sombre", Appearance.DARK) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
     }
 
+    private val explication = "quand je te dis que demain je vais au boulot tu dois me demander si je suis chez ma mère ou chez mon père, chez ma mère un réveil à 7h30, chez mon père à 7h"
+
+    private fun enReflexion() = com.nico.assistant.core.creation.Avancement.lignes(com.nico.assistant.core.creation.Demande(explication)).let {
+        com.nico.assistant.core.creation.Progres(it.take(4), it[4])
+    }
+
+    @Test
+    fun creationReflexion() {
+        val vm = EditorViewModel(app).apply { load(null); createur = { kotlinx.coroutines.awaitCancellation() }; description = explication; composer() }
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        vm.progres = enReflexion()
+        capture("67-reflexion-etapes-sombre", Appearance.DARK) { EditorScreen(viewModel = vm, wakeWord = "Talos", onBack = {}) }
+    }
+
+    @Test
+    fun creationReflexionCarte() = capture("68-reflexion-carte-clair", Appearance.LIGHT) {
+        com.nico.assistant.ui.theme.IosBackground {}
+        Box(Modifier.fillMaxSize()) {
+            ListeningIsland(state = AssistantState.Thinking(explication, "Gemini", enReflexion()), onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {})
+        }
+    }
+
     @Test
     fun creationQuestionFeuille() {
         val vm = quiParle()

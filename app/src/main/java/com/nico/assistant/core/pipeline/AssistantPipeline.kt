@@ -32,11 +32,14 @@ import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.AiTaskAction
 import com.nico.assistant.core.apprentissage.Habitudes
+import com.nico.assistant.core.creation.Avancement
 import com.nico.assistant.core.creation.Compositeur
 import com.nico.assistant.core.creation.Createur
 import com.nico.assistant.core.creation.Creation
 import com.nico.assistant.core.creation.Demande
 import com.nico.assistant.core.creation.Idee
+import com.nico.assistant.core.creation.Phase
+import com.nico.assistant.core.creation.Progres
 import com.nico.assistant.core.recette.Deroule
 import com.nico.assistant.core.recette.Recit
 import com.nico.assistant.core.recette.Reponses
@@ -82,8 +85,11 @@ sealed interface AssistantState {
     /** @param lastReply réponse précédente de l'IA, gardée à l'écran pendant qu'on enchaîne. */
     data class Listening(val partial: String = "", val level: Float = 0f, val lastReply: String? = null) : AssistantState
 
-    /** @param brain le cerveau de l'IA qui réfléchit, `null` pour le matching des raccourcis. */
-    data class Thinking(val heard: String, val brain: String? = null) : AssistantState
+    /**
+     * @param brain le cerveau de l'IA qui réfléchit, `null` pour le matching des raccourcis.
+     * @param progres où il en est, quand ça prend du temps
+     */
+    data class Thinking(val heard: String, val brain: String? = null, val progres: Progres? = null) : AssistantState
 
     /** Plusieurs candidates crédibles : on demande plutôt que de deviner (spec §4.4). */
     data class Choosing(val heard: String, val choices: List<MatchResult>) : AssistantState
@@ -731,7 +737,11 @@ class AssistantPipeline(
     private suspend fun batir(demande: Demande, heard: String, voix: Locuteur?): Boolean {
         _state.value = AssistantState.Thinking(heard, ia?.cerveauProbable)
         if (!Compositeur.estSimple(heard) || demande.actuel != null) speaker.speak(if (demande.actuel == null) "Laisse-moi réfléchir." else "Je reprends.")
-        val creation = createur!!(demande)
+        val phase = MutableStateFlow(Phase.REFLEXION)
+        val creation = coroutineScope {
+            val attente = launch { Avancement.de(demande, phase).flux().collect { _state.value = AssistantState.Thinking(heard, ia?.cerveauProbable, it) } }
+            createur!!(demande.copy(suivi = { phase.value = it })).also { attente.cancel() }
+        }
         val avant = demande.actuel
         val idee = when {
             avant == null || creation.remplace -> creation.idee

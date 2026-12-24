@@ -214,6 +214,7 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 - « Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h » : `Compositeur` découpe et traduit sur le téléphone, avec le moteur interne. Sans ponctuation (dictée), il cherche où la suite devient une demande comprise.
 - Dès qu'il y a un choix, une condition, une question ou une longue explication (`Compositeur.estSimple`), tout part à l'IA **en réflexion poussée** (`Cerveau.approfondi` : modèles Flash d'abord, `thinkingLevel: high`, 90 s au plus). Corriger un raccourci existant passe toujours par elle.
 - `CompositeurIa` rend du JSON, vérifié étape par étape ; le reste est jeté. Commandes système et intents bruts exclus : l'IA ne voit pas leur contenu, elle peut seulement les garder.
+- Pendant la réflexion, l'écran montre des étapes tirées de la demande (`Avancement` : ses heures, sa question, la météo…). Leur rythme est minuté tant que le cerveau réfléchit en silence ; « J'écris ton raccourci » et « Je vérifie » attendent les vrais signaux (`Phase`).
 - S'il manque une information, elle pose UNE question au lieu d'inventer.
 - **Talos redit ce qu'il a compris** (`core/recette/Recit.kt`), d'après les vraies actions et jamais d'après le texte de l'IA. L'utilisateur valide, ou corrige en parlant.
 - À la voix aussi : « Talos, quand je te dis bonne nuit, coupe le son » (`Compositeur.explique`, puis `AssistantPipeline.batir`). Le micro attend plus longtemps pendant une explication (`FinDeParole`).

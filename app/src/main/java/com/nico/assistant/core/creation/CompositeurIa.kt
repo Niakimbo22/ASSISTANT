@@ -38,8 +38,12 @@ import kotlinx.serialization.json.putJsonObject
  * @param actuel le raccourci déjà commencé, à compléter ou à corriger
  * @param question ce que Talos venait de lui demander
  * @param avant ce qu'il a déjà expliqué, dans l'ordre
+ * @param suivi prévenu à chaque vraie étape du cerveau, pour l'écran d'attente
  */
-data class Demande(val texte: String, val actuel: Idee? = null, val question: String? = null, val avant: List<String> = emptyList())
+data class Demande(
+    val texte: String, val actuel: Idee? = null, val question: String? = null, val avant: List<String> = emptyList(),
+    val suivi: (Phase) -> Unit = {}
+)
 
 /**
  * Le cerveau de Talos prend le temps de réfléchir à l'explication, puis l'écrit en étapes du
@@ -55,9 +59,14 @@ class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: Li
             try {
                 withTimeout(DELAI_MS) {
                     cerveau.approfondi().ouvrir(consigne(permises), emptyList()).use { session ->
-                        lire(session.envoyer(message(demande, existantes)).texte, permises, existantes)
+                        suspend fun essayer(texte: String, phase: Phase): Idee? {
+                            val reponse = session.envoyer(texte) { demande.suivi(phase) }.texte
+                            demande.suivi(Phase.VERIFICATION)
+                            return lire(reponse, permises, existantes)
+                        }
+                        essayer(message(demande, existantes), Phase.ECRITURE)
                             // Une réponse mal écrite se corrige d'habitude au second essai.
-                            ?: lire(session.envoyer("Ta réponse n'est pas un objet JSON valide. Renvoie uniquement l'objet JSON, complet.").texte, permises, existantes)
+                            ?: essayer("Ta réponse n'est pas un objet JSON valide. Renvoie uniquement l'objet JSON, complet.", Phase.REPRISE)
                     }
                 }?.let { return it }
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {

@@ -1,10 +1,13 @@
 package com.nico.assistant.core.recette
 
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.creation.Avancement
 import com.nico.assistant.core.creation.Compositeur
 import com.nico.assistant.core.creation.CompositeurIa
 import com.nico.assistant.core.creation.Demande
 import com.nico.assistant.core.creation.Idee
+import com.nico.assistant.core.creation.Phase
+import com.nico.assistant.core.creation.Progres
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.data.transfer.AutomationTransfer
@@ -16,6 +19,9 @@ import com.nico.assistant.ia.SessionCerveau
 import com.nico.assistant.ia.gemini.FormatGemini
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.ui.editor.EditorDraft
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -170,6 +176,33 @@ class RecetteTest {
         assertEquals(2, faux.recu.size)
         assertTrue(faux.recu[0].contains(explication))
         assertEquals(2, idee.actions.size)
+    }
+
+    @Test
+    fun `l attente parle de la demande, puis suit le vrai avancement`() = runTest {
+        val lignes = Avancement.lignes(Demande(explication))
+        assertEquals(
+            listOf(
+                "Je relis ce que tu m'as dit", "Je cherche la phrase que tu me diras", "Je note les heures : 7 h 30 et 7 h",
+                "Je prépare la question à te poser", "Je sépare chaque cas", "Je joue la scène pour chaque cas"
+            ), lignes
+        )
+        assertTrue("Je prévois de regarder la météo" in Avancement.lignes(Demande("quand je dis je sors, dis-moi s'il pleut")))
+        assertEquals("Je relis ton raccourci", Avancement.lignes(Demande("plutôt 8 heures", Idee("x", listOf(boulot)))).first())
+
+        val phase = MutableStateFlow(Phase.REFLEXION)
+        val vus = mutableListOf<Progres>()
+        val suivi = launch { Avancement.de(Demande(explication), phase).flux().collect { vus += it } }
+        delay(6_000)
+        assertEquals(lignes[2], vus.last().enCours)
+        phase.value = Phase.ECRITURE
+        delay(30_000)
+        assertEquals("rien n'avance tout seul une fois le plan en route", Avancement.ECRIT, vus.last().enCours)
+        assertEquals(lignes.take(3), vus.last().faites)
+        phase.value = Phase.VERIFICATION
+        delay(10)
+        assertEquals(Avancement.VERIFIE, vus.last().enCours)
+        suivi.cancel()
     }
 
     @Test
