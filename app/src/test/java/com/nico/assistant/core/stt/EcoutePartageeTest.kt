@@ -167,6 +167,22 @@ class EcoutePartageeTest {
     }
 
     @Test
+    fun `une phrase a redire s enregistre sans le moteur vocal, et l ecoute se termine`() {
+        val avant = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        recus.clear()
+        scope.launch { SpeechManager(app).enregistrer().collect { recus += it } }
+        avancer(3_000) { recus.any { it is SpeechEvent.Level } }
+        parle = true
+        avancer(1_200)
+        assertEquals("il parle encore", null, fin)
+        parle = false
+        avancer(4_000) { recus.any { it is SpeechEvent.Enregistre || it is SpeechEvent.Failed } }
+        // Ce son carré n'est pas une voix : rien ne doit partir pour être transcrit.
+        assertTrue((fin as SpeechEvent.Failed).rienEntendu)
+        assertTrue("le moteur vocal n'est pas sollicité", ShadowSpeechRecognizer.getLatestSpeechRecognizer() === avant)
+    }
+
+    @Test
     fun `apres un plantage en pleine ecoute, le micro est rendu`() {
         prefs.partageEnCours = true
         MoteurPartage.verifierApresPlantage(prefs)

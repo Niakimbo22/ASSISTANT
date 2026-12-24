@@ -21,11 +21,12 @@ data class LogRow(
     val time: String
 ) {
     val title: String get() = automationName ?: when {
+        log.success && log.errorMessage != null -> "Mieux entendu"
         log.success -> "Sur le téléphone"
         log.errorMessage == PAS_COMPRIS -> "Pas compris"
         else -> "Raté"
     }
-    /** La raison d'un échec, sans le code interne. */
+    /** La raison d'un échec, ou ce que Talos avait d'abord cru entendre. */
     val raison: String? get() = log.errorMessage?.takeIf { it != PAS_COMPRIS }
     val score: String get() = "%.2f".format(Locale.FRANCE, log.matchScore)
 }

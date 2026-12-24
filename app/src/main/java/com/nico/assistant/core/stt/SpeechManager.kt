@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
+import android.speech.RecognitionPart
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
@@ -46,8 +47,15 @@ sealed interface SpeechEvent {
         val best: String,
         val alternatives: List<String>,
         /** Qui a parlé, en cours de calcul ; `null` si la reconnaissance de personne est coupée. */
-        val qui: Deferred<Locuteur?>? = null
+        val qui: Deferred<Locuteur?>? = null,
+        /** Ce que le moteur vocal pense de sa transcription, de 0 à 1 ; `null` s'il ne le dit pas. */
+        val confiance: Float? = null,
+        /** Le son de la phrase, quand c'est Talos qui tenait le micro. Il reste en mémoire vive. */
+        val son: (() -> ShortArray)? = null
     ) : SpeechEvent
+
+    /** Une phrase enregistrée sans moteur vocal, à faire transcrire ensuite. Voir [SpeechManager.enregistrer]. */
+    class Enregistre(val son: ShortArray, val qui: Deferred<Locuteur?>?) : SpeechEvent
     data class Failed(val code: Int, val message: String) : SpeechEvent {
         /** Personne n'a parlé (et non une panne). */
         val rienEntendu: Boolean
@@ -95,7 +103,9 @@ class SpeechManager(context: Context) {
     fun listen(
         preferOffline: Boolean = !Vocabulaire.enLigne(appContext), silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0),
         /** Il explique quelque chose : une pause n'est pas la fin. */
-        explication: Boolean = false
+        explication: Boolean = false,
+        /** Un texte à garder tel quel (message, note) : la ponctuation passe avant la vitesse. */
+        dictee: Boolean = false
     ): Flow<SpeechEvent> = flow {
         val silence = if (explication) silenceMs?.coerceAtLeast(EXPLICATION_MS) else silenceMs
         var essai = 0
@@ -103,7 +113,7 @@ class SpeechManager(context: Context) {
             var encore = false
             var entendu = false
             val debut = Chrono.maintenant()
-            ecouter(preferOffline, silence, avant).collect { e ->
+            ecouter(preferOffline, silence, avant, soigne = explication || dictee).collect { e ->
                 if (e is SpeechEvent.Partial) entendu = true
                 // Le moteur vocal d'Android se remet parfois mal de l'écoute précédente. Sans ça,
                 // Talos réveillé affichait une erreur au lieu d'écouter.
@@ -117,7 +127,53 @@ class SpeechManager(context: Context) {
         }
     }
 
-    private fun ecouter(preferOffline: Boolean, silenceMs: Long?, avant: ShortArray): Flow<SpeechEvent> = callbackFlow {
+    /**
+     * Écoute sans le moteur vocal : il vient de se tromper sur cette phrase, il se tromperait
+     * encore. Talos enregistre, et rend le son.
+     */
+    fun enregistrer(avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = callbackFlow {
+        val fin = FinDeParole(Long.MAX_VALUE / 4)
+        val micro = MicroPartage(avant) { niveau ->
+            fin.niveau(niveau, Chrono.maintenant())
+            trySend(SpeechEvent.Level(niveau))
+        }
+        val ouvert = try {
+            withContext(Dispatchers.Default) { micro.enregistrer() }
+        } catch (e: CancellationException) {
+            micro.liberer()
+            throw e
+        }
+        if (!ouvert) {
+            trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_AUDIO, errorMessage(SpeechRecognizer.ERROR_AUDIO)))
+            close()
+        } else {
+            trySend(SpeechEvent.Ready)
+            launch {
+                val debut = Chrono.maintenant()
+                while (true) {
+                    delay(50)
+                    val t = Chrono.maintenant()
+                    if (fin.voixFinie(t, SILENCE_ENREGISTRE_MS) || t - debut >= (if (fin.aParle) ENREGISTRE_MAX_MS else ATTENTE_MS)) break
+                }
+                micro.fermer()
+                Chrono.phraseReconnue(fin.finEstimee)
+                val audio = micro.audio()
+                // Un bruit de fond transcrit donnerait une phrase inventée.
+                if (!fin.aParle || QuiParle.secondesDeVoix(appContext, audio) < VOIX_MIN_S) {
+                    trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, errorMessage(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)))
+                } else {
+                    trySend(SpeechEvent.Enregistre(audio, calculs.async { QuiParle.identifier(appContext, audio) }))
+                }
+                close()
+            }
+        }
+        awaitClose {
+            coroutineContext.cancelChildren()
+            micro.liberer()
+        }
+    }.flowOn(Dispatchers.Main.immediate)
+
+    private fun ecouter(preferOffline: Boolean, silenceMs: Long?, avant: ShortArray, soigne: Boolean): Flow<SpeechEvent> = callbackFlow {
         if (!isAvailable) {
             trySend(SpeechEvent.Failed(-1, "Reconnaissance vocale indisponible"))
             close()
@@ -150,11 +206,11 @@ class SpeechManager(context: Context) {
                 qui = calculs.async { QuiParle.identifier(appContext, audio).also { prefs.partageEnCours = false } }
             }
         }
-        fun rendre(texte: String, autres: List<String>) {
+        fun rendre(texte: String, autres: List<String>, confiance: Float? = null) {
             Chrono.phraseReconnue(fin.finEstimee)
             reconnaitre()
             if (son != null && !enSecours) prefs.echecsPartage = 0
-            trySend(SpeechEvent.Final(texte, autres, qui))
+            trySend(SpeechEvent.Final(texte, autres, qui, confiance, if (son != null) micro?.let { m -> m::audio } else null))
             close()
         }
         fun conclure(texte: String) = rendre(texte, emptyList())
@@ -221,7 +277,7 @@ class SpeechManager(context: Context) {
                     close()
                 } else {
                     Log.i(TAG, "Entendu : ${all.joinToString(" | ")}")
-                    rendre(all.first(), all.drop(1))
+                    rendre(all.first(), all.drop(1), confiance(results))
                 }
             }
 
@@ -255,7 +311,7 @@ class SpeechManager(context: Context) {
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         })
 
-        val demande = buildIntent(preferOffline)
+        val demande = buildIntent(preferOffline, soigne)
         if (son != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MoteurPartage.brancher(demande, son)
         if (son != null) prefs.partageEnCours = true
         recognizer.startListening(demande)
@@ -306,7 +362,7 @@ class SpeechManager(context: Context) {
 
     private fun reactivite() = Reactivite.de(ReglagesIa(appContext).reactivite)
 
-    internal fun buildIntent(preferOffline: Boolean = true): Intent =
+    internal fun buildIntent(preferOffline: Boolean = true, soigne: Boolean = false): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, LANGUAGE)
@@ -317,7 +373,12 @@ class SpeechManager(context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, MAX_RESULTS)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, appContext.packageName)
+            // Le doute se juge mot par mot : un seul mot raté se noie dans la note de la phrase.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_CONFIDENCE, true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Points, virgules et majuscules : sans le demander, on ne reçoit que des mots à la file.
+                putExtra(RecognizerIntent.EXTRA_ENABLE_FORMATTING, if (soigne) RecognizerIntent.FORMATTING_OPTIMIZE_QUALITY else RecognizerIntent.FORMATTING_OPTIMIZE_LATENCY)
+                putExtra(RecognizerIntent.EXTRA_HIDE_PARTIAL_TRAILING_PUNCTUATION, true)
                 Vocabulaire.pour(appContext, enLigne = !preferOffline).takeIf { it.isNotEmpty() }?.let { putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, it) }
             }
         }
@@ -326,6 +387,15 @@ class SpeechManager(context: Context) {
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             ?.filter { it.isNotBlank() }
             .orEmpty()
+
+    /** La note de la phrase, ou une note basse si un de ses mots est donné pour douteux. */
+    private fun confiance(resultats: Bundle?): Float? {
+        val note = resultats?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)?.firstOrNull()?.takeIf { it > 0f }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return note
+        val mots = runCatching { resultats?.getParcelableArrayList(SpeechRecognizer.RECOGNITION_PARTS, RecognitionPart::class.java) }.getOrNull().orEmpty()
+        val rate = mots.any { it.rawText.length > 3 && it.confidenceLevel in RecognitionPart.CONFIDENCE_LEVEL_LOW..RecognitionPart.CONFIDENCE_LEVEL_MEDIUM_LOW }
+        return if (rate) minOf(note ?: MOT_DOUTEUX, MOT_DOUTEUX) else note
+    }
 
     private fun errorMessage(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_AUDIO -> "Le micro est pris par une autre appli"
@@ -359,6 +429,12 @@ class SpeechManager(context: Context) {
         const val SANS_MOT_MS = 2_000L
         const val MAX_ECHECS = 2
         const val VOIX_CLAIRE_S = 0.6f
+
+        /** Sans les mots pour savoir si la phrase est finie, on laisse un peu plus de temps. */
+        const val SILENCE_ENREGISTRE_MS = 1_000L
+        const val ENREGISTRE_MAX_MS = 15_000L
+        const val VOIX_MIN_S = 0.25f
+        const val MOT_DOUTEUX = 0.3f
 
         /** Le calcul de la voix finit même une fois l'écoute refermée. */
         val calculs = CoroutineScope(SupervisorJob() + Dispatchers.Default)

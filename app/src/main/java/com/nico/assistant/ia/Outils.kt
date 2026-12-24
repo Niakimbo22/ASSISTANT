@@ -40,6 +40,7 @@ object CatalogueOutils {
     const val MEMORISER = "memoriser"
     const val OUBLIER = "oublier"
     const val RETENIR_MOT = "retenir_mot"
+    const val REECOUTER = "reecouter"
 
     /**
      * Actions qu'on ne donne pas à l'IA : la réponse parlée remplace SPEAK et SHOW_TOAST, WAIT
@@ -93,8 +94,18 @@ object CatalogueOutils {
         /** Chercher et montrer : indépendant du droit d'agir sur le téléphone. */
         savoir: Boolean = false,
         schemas: Boolean = false,
-        meteo: Boolean = false
+        meteo: Boolean = false,
+        /** Le son de sa phrase peut être réécouté, ou redemandé. */
+        reecoute: Boolean = false
     ): List<OutilIa> = buildList {
+        if (reecoute) add(
+            OutilIa(
+                nom = REECOUTER,
+                description = "Réécoute sa phrase et te rend ses vrais mots. À appeler, seul et avant tout le reste, quand la phrase reçue n'a pas de sens, " +
+                    "que des mots n'ont rien à faire ensemble, ou que tu allais lui dire que tu n'as pas compris. Pas pour une phrase claire.",
+                libelle = "Je réécoute ta phrase"
+            )
+        )
         if (savoir) addAll(savoir(schemas, meteo))
         // Il cherche lui-même : ouvrir une page de résultats à la place serait un recul.
         actions.filter { it.type !in EXCLUS && !(savoir && it.type == ActionType.SEARCH_WEB) }.forEach { add(depuisAction(it)) }

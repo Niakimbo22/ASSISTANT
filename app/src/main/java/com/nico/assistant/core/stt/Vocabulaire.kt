@@ -10,6 +10,7 @@ import com.nico.assistant.core.moteur.RepertoireAndroid
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.noms.MotAppris
 import com.nico.assistant.core.noms.NomsConnus
+import com.nico.assistant.core.noms.Reentendus
 import com.nico.assistant.ia.MemoireTalos
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.Souvenir
@@ -73,7 +74,7 @@ object Vocabulaire {
     /** @param enLigne la demande peut quitter le téléphone : les contacts n'y vont pas */
     fun pour(context: Context, enLigne: Boolean): ArrayList<String> {
         // Les mots qu'il a lui-même appris à Talos, et les noms de ses souvenirs, servent partout.
-        val a = MesMots.de(context).mots.value.map { it.ecrit } + MemoireTalos.de(context).souvenirs.value.flatMap { NomsConnus.nomsPropres(it.texte) }
+        val a = MesMots.de(context).mots.value.map { it.ecrit } + Reentendus.de(context).mots() + MemoireTalos.de(context).souvenirs.value.flatMap { NomsConnus.nomsPropres(it.texte) }
         val m = mots ?: return ArrayList(a.distinct())
         return choisir(a + m.siens, m.applis, m.contacts, enLigne || !m.contactsSurPlace)
     }
@@ -100,7 +101,9 @@ object Vocabulaire {
     }
 
     /** Écoute précise voulue, et Internet vraiment là : sinon le moteur échouerait au lieu d'écouter. */
-    fun enLigne(context: Context): Boolean = Prefs(context).ecoutePrecise && SystemClock.elapsedRealtime() >= coupureJusqua && runCatching {
+    fun enLigne(context: Context): Boolean = Prefs(context).ecoutePrecise && SystemClock.elapsedRealtime() >= coupureJusqua && internet(context)
+
+    fun internet(context: Context): Boolean = runCatching {
         val reseau = context.getSystemService(ConnectivityManager::class.java)
         reseau.getNetworkCapabilities(reseau.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
     }.getOrDefault(false)

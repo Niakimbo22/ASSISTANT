@@ -35,7 +35,9 @@ import com.nico.assistant.data.repo.AutomationRepository
 import com.nico.assistant.data.seed.SeedAutomations
 import com.nico.assistant.data.seed.SeedInstaller
 import com.nico.assistant.ia.AppelOutil
+import com.nico.assistant.core.noms.Reentendus
 import com.nico.assistant.ia.Cerveau
+import com.nico.assistant.ia.ChoixReecoute
 import com.nico.assistant.ia.EnvironnementAndroid
 import com.nico.assistant.ia.EnvironnementIa
 import com.nico.assistant.ncos.AppNcos
@@ -511,6 +513,107 @@ class PipelineMoteurTest {
         assertFalse(demande)
     }
 
+    // --- Bouc émissaire (24/12) : mal entendu, puis compris --------------------------
+
+    private val transcrits = mutableListOf<List<String>>()
+    private var justes = ArrayDeque<String?>()
+    private val accord = object : AssistantPipeline.AccordReecoute {
+        override val possible = true
+        override var choix = ChoixReecoute.OUI
+    }
+    private val son = { ShortArray(16_000) }
+
+    @Test
+    fun `mal ecrit, la phrase est reecoutee avant d etre comprise`() = runTest {
+        justes += "Ça veut dire quoi, bouc émissaire ?"
+        val p = pipeline()
+        p.handle("ça veut dire quoi bouquet misère", listOf("ça veut dire quoi boucher misère"), son = son)
+        assertEquals(listOf("Ça veut dire quoi, bouc émissaire ?"), demandeIa)
+        assertEquals("Ça veut dire quoi, bouc émissaire ?", reponse(p).heard)
+        assertEquals("ça veut dire quoi bouquet misère", transcrits.single().first())
+
+        // La même erreur, sans réécouter : c'est immédiat, et rien ne part.
+        p.handle("Ça veut dire quoi bouquet misère ?", son = son)
+        assertEquals(1, transcrits.size)
+        assertTrue(demandeIa.last().startsWith("Ça veut dire quoi, bouc émissaire ?"))
+    }
+
+    @Test
+    fun `un titre mal ecrit part juste a l appli de musique`() = runTest {
+        livrer()
+        justes += "Mets Bouc émissaire."
+        pipeline().handle("mets bouquet misère", confiance = 0.3f, son = son)
+        assertEquals("Bouc émissaire", fait.first().second["query"])
+        assertTrue(demandeIa.isEmpty())
+    }
+
+    @Test
+    fun `une phrase claire ou une commande n est pas reecoutee`() = runTest {
+        livrer()
+        val p = pipeline()
+        p.handle("raconte-moi une blague", son = son)
+        p.handle("éteins la lampe", confiance = 0.2f, son = son)
+        p.handle("mets du Jul", son = son)
+        assertTrue(transcrits.isEmpty())
+    }
+
+    @Test
+    fun `sans le son, il ne fait redire que si on se plaint`() = runTest {
+        val p = pipeline()
+        p.handle("bouquet misère")
+        assertEquals(listOf("bouquet misère"), demandeIa)
+
+        p.handle("c'est pas ce que j'ai dit", followUp = true)
+        assertEquals(TalosIa.REDIS, dit.last())
+        assertTrue(reponse(p).followUp)
+
+        justes += "J'ai dit bouc émissaire."
+        p.entendreRedite(ShortArray(16_000), "bouquet misère", null)
+        assertEquals("bouc émissaire.", demandeIa.last())
+        assertEquals("bouc émissaire.", Reentendus.de(context).juste("bouquet misère"))
+    }
+
+    @Test
+    fun `sa voix ne part pas sans son accord, ni celle d un autre`() = runTest {
+        val p = pipeline()
+        justes += "Bouc émissaire"
+        p.handle("bouquet misère", son = son, qui = CompletableDeferred(Locuteur.AUTRE))
+        assertTrue(transcrits.isEmpty())
+
+        accord.choix = ChoixReecoute.A_DEMANDER
+        oui = false
+        p.handle("bouquet misère", son = son)
+        assertEquals(AssistantPipeline.DEMANDE_REECOUTE, dit.first { "Google" in it })
+        assertEquals(ChoixReecoute.NON, accord.choix)
+        assertTrue(transcrits.isEmpty())
+
+        accord.choix = ChoixReecoute.A_DEMANDER
+        oui = true
+        p.handle("bouquet misère", son = son)
+        assertEquals(ChoixReecoute.OUI, accord.choix)
+        assertEquals("Bouc émissaire", demandeIa.last())
+    }
+
+    @Test
+    fun `une correction fausse s oublie quand il s en plaint`() = runTest {
+        justes += "Bouquet mystère"
+        val p = pipeline()
+        p.handle("bouquet misère", son = son)
+        assertEquals("Bouquet mystère", Reentendus.de(context).juste("bouquet misère"))
+        justes += "Non, j'ai dit bouc émissaire."
+        p.handle("non j'ai dit bouquet misère", followUp = true, son = son)
+        assertEquals("bouc émissaire.", demandeIa.last())
+        assertEquals(null, Reentendus.de(context).juste("bouquet misère"))
+    }
+
+    @Test
+    fun `rien de sur, il repond a ce qu il avait entendu`() = runTest {
+        justes += null
+        pipeline().handle("bouquet misère", son = son)
+        assertEquals(listOf("bouquet misère"), demandeIa)
+        assertEquals(null, Reentendus.de(context).juste("bouquet misère"))
+    }
+
     private fun pipeline(avecIa: Boolean = true, createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
         speech = SpeechManager(context),
         engine = MatchEngine(repository),
@@ -525,7 +628,10 @@ class PipelineMoteurTest {
             override fun musique() = "app.musique"
             override fun ncos() = ncos
         }),
-        createur = createur
+        createur = createur,
+        reecoute = { _, hypotheses -> transcrits += hypotheses; justes.removeFirst() },
+        accordReecoute = accord,
+        reentendus = Reentendus.de(context)
     )
 
     private val cerveau = object : Cerveau {

@@ -47,6 +47,9 @@ enum class Longueur(val titre: String, val consigne: String) {
     DETAILLEE("Détaillées", "Développe quand c'est utile, mais reste agréable à écouter (6 phrases au plus).")
 }
 
+/** Sa voix ne part chez Google qu'avec son accord : Talos le demande au premier doute. */
+enum class ChoixReecoute { A_DEMANDER, OUI, NON }
+
 /** Ce qui fait taire Talos pendant qu'il répond. Toucher la carte marche toujours. */
 enum class ModeInterruption(val titre: String, val detail: String) {
     VOIX("Ma voix", "Parle par-dessus lui : il baisse le son, vérifie que c'est toi, puis se tait."),
@@ -170,6 +173,11 @@ class ReglagesIa(context: Context) {
     var journalCoupures: String
         get() = sp.getString(K_JOURNAL_COUPURES, "").orEmpty()
         set(value) = sp.edit().putString(K_JOURNAL_COUPURES, value).apply()
+
+    /** Faire réécouter une phrase à Google quand Talos n'est pas sûr de l'avoir bien entendue. */
+    var reecoute: ChoixReecoute
+        get() = enumOr(sp.getString("reecoute", null), ChoixReecoute.A_DEMANDER)
+        set(value) = sp.edit().putString("reecoute", value.name).apply()
 
     var accueilVu: Boolean
         get() = sp.getBoolean(K_ACCUEIL, false)

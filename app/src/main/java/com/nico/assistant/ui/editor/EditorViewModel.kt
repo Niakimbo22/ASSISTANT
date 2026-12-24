@@ -293,10 +293,10 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
                                 description = event.best
                                 dictee = true
                                 composer()
-                            } else addPhrase(event.best)
+                            } else addPhrase(event.best.trim().trimEnd('.'))
                         }
                         is SpeechEvent.Failed -> _dictation.value = Dictation(error = event.message, idee = idee)
-                        SpeechEvent.Ready -> Unit
+                        SpeechEvent.Ready, is SpeechEvent.Enregistre -> Unit
                     }
                 }
             } finally {

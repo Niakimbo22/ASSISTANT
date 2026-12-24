@@ -1,5 +1,6 @@
 package com.nico.assistant.core.moteur
 
+import com.nico.assistant.core.stt.Ponctuation
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.CallNumberAction
 import com.nico.assistant.action.impl.NcosAppelsAction
@@ -51,7 +52,7 @@ internal object PhrasesNcos {
         }
         REFUSER.matchEntire(n)?.let { m ->
             val dit = m.groups[1] ?: return faire("Refuser l'appel", NcosAppelsAction.REFUSER)
-            val message = p.sous(dit.range).brut(ponctuation = true).replaceFirstChar { it.uppercase() }
+            val message = Ponctuation.mettre(p.sous(dit.range).brut(ponctuation = true))
             return commande(
                 "Refuser l'appel", ActionType.NCOS_APPELS,
                 mapOf(NcosAppelsAction.PARAM_COMMAND to NcosAppelsAction.REFUSER, NcosAppelsAction.PARAM_MESSAGE to message),

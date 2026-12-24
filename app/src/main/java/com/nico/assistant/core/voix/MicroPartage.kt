@@ -192,8 +192,21 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
     private var tuyau: Array<ParcelFileDescriptor>? = null
 
     /** @return le bout à donner au moteur vocal, ou `null` si le micro est pris */
-    @SuppressLint("MissingPermission") // SecurityException : traitée comme un micro indisponible.
     fun ouvrir(): ParcelFileDescriptor? {
+        val micro = prendre() ?: return null
+        val (lecture, ecriture) = ParcelFileDescriptor.createPipe().also { tuyau = it }
+        lire(micro, ParcelFileDescriptor.AutoCloseOutputStream(ecriture))
+        return lecture
+    }
+
+    /** Seulement garder le son, sans moteur vocal au bout. @return faux si le micro est pris */
+    fun enregistrer(): Boolean {
+        lire(prendre() ?: return false, null)
+        return true
+    }
+
+    @SuppressLint("MissingPermission") // SecurityException : traitée comme un micro indisponible.
+    private fun prendre(): AudioRecord? {
         val min = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
         val micro = try {
@@ -210,10 +223,13 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
             micro.release()
             return null
         }
-        val (lecture, ecriture) = ParcelFileDescriptor.createPipe().also { tuyau = it }
+        return micro
+    }
+
+    private fun lire(micro: AudioRecord, vers: OutputStream?) {
         thread(name = "talos-micro") {
             try {
-                ParcelFileDescriptor.AutoCloseOutputStream(ecriture).use { sortie ->
+                vers.use { sortie ->
                     if (avant.isNotEmpty()) garder(avant, sortie)
                     while (actif) {
                         val bloc = ShortArray(800)
@@ -231,12 +247,11 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
                 micro.release()
             }
         }
-        return lecture
     }
 
-    private fun garder(bloc: ShortArray, sortie: OutputStream) {
+    private fun garder(bloc: ShortArray, sortie: OutputStream?) {
         synchronized(blocs) { blocs += bloc }
-        sortie.ecrire(bloc, 0, bloc.size)
+        sortie?.ecrire(bloc, 0, bloc.size)
     }
 
     /** Tout ce qui a été dit jusqu'ici. */

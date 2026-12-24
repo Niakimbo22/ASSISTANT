@@ -2,6 +2,7 @@ package com.nico.assistant.core.stt
 
 import com.nico.assistant.core.creation.Compositeur
 import com.nico.assistant.core.matching.TextNormalizer
+import com.nico.assistant.core.moteur.Phrase
 
 /** Temps de silence avant de considérer la phrase finie. */
 enum class Reactivite(val titre: String, val silenceMs: Long?) {
@@ -38,7 +39,10 @@ class FinDeParole(private val silenceMs: Long) {
 
     fun partiel(nouveau: String, t: Long) {
         if (nouveau.isNotBlank() && nouveau != texte) {
+            // Une virgule ajoutée après coup n'est pas un mot de plus : elle ne fait pas attendre.
+            val memesMots = Phrase.normer(nouveau) == Phrase.normer(texte)
             texte = nouveau
+            if (memesMots) return
             explique = Compositeur.explique(nouveau)
             dernierMot = t
         }
@@ -70,6 +74,9 @@ class FinDeParole(private val silenceMs: Long) {
 
     /** Du son est monté au-dessus du bruit assez longtemps pour être une phrase. */
     val aParle: Boolean get() = dureeVoix >= VOIX_MIN_MS
+
+    /** Quelqu'un a parlé, puis s'est tu depuis [ms] : sans moteur vocal, c'est tout ce qu'on sait. */
+    fun voixFinie(t: Long, ms: Long): Boolean = aParle && t - derniereVoix >= ms
 
     /** Quelqu'un a parlé puis s'est tu, et le moteur vocal n'a toujours pas donné un seul mot. */
     fun estSansReponse(t: Long): Boolean = texte.isBlank() && aParle && t - derniereVoix >= SANS_REPONSE_MS
