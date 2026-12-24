@@ -16,8 +16,10 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -55,6 +57,9 @@ sealed interface TalosStatus {
     /** Talos s'est réveillé et traite une commande. */
     data class Awake(val word: String) : TalosStatus
     data class Problem(val problem: WakeProblem) : TalosStatus
+
+    /** Il se tait exprès : appel en cours, ou une autre appli au micro. */
+    data class Pause(val raison: RaisonPause) : TalosStatus
 }
 
 /**
@@ -88,6 +93,7 @@ class TalosService : Service(), MicArbiter.Holder {
     override fun onCreate() {
         super.onCreate()
         engine = WakeEngine(this)
+        besoinDUnGeste = false
         AssistantSession.init(this)
         createChannels(this)
         garde = GardeMicro(this, enSession = { paused }, surTic = ::veiller) { raison ->
@@ -97,6 +103,7 @@ class TalosService : Service(), MicArbiter.Holder {
                 engine.stop()
                 // Un appel a besoin des écouteurs pour lui.
                 MicroEcouteurs.rendre(this)
+                if (_status.value !is TalosStatus.Off) _status.value = TalosStatus.Pause(raison)
             } else if (!paused && !engine.isRunning) {
                 startDetection()
             }
@@ -112,6 +119,18 @@ class TalosService : Service(), MicArbiter.Holder {
 
     /** Filet de sécurité : si plus rien n'écoute alors que ça devrait, on relance au lieu de rester sourd. */
     private fun veiller() {
+        // Un micro prêté et jamais rendu : personne ne s'en sert, on le reprend.
+        if (paused && !AssistantSession.isBusy && !MainActivity.visible && MicArbiter.preteDepuisMs() > PRET_MAX_MS) {
+            Log.w(TAG, "Micro prêté et jamais rendu : je le reprends")
+            MicArbiter.reprendre()
+        }
+        // Le silence vient parfois d'une autre appli, le temps qu'elle finisse : on retente de loin en loin.
+        if (besoinDUnGeste) {
+            if (paused || enPause != null || SystemClock.elapsedRealtime() - muetDepuis < RETENTER_MS) return
+            besoinDUnGeste = false
+            startDetection()
+            return
+        }
         val enRoute = engine.isRunning || startJob?.isActive == true || relance?.isActive == true || resumeJob?.isActive == true
         if (enRoute || paused || enPause != null || _status.value is TalosStatus.Off) {
             arretsVus = 0
@@ -150,7 +169,7 @@ class TalosService : Service(), MicArbiter.Holder {
         relance?.cancel()
         relance = scope.launch {
             delay(dansMs)
-            if (paused || enPause != null || !Prefs(this@TalosService).wakeEnabled) return@launch
+            if (paused || enPause != null || besoinDUnGeste || !Prefs(this@TalosService).wakeEnabled) return@launch
             startJob?.join()
             withContext(Dispatchers.IO) { engine.stop() }
             startDetection()
@@ -186,6 +205,10 @@ class TalosService : Service(), MicArbiter.Holder {
             }
         }
         if (!goForeground()) return START_NOT_STICKY
+        if (besoinDUnGeste && intent?.action == ACTION_RESTART) {
+            besoinDUnGeste = false
+            silences = 0
+        }
         MicArbiter.register(this)
         if (!engine.isRunning && !paused && enPause == null) startDetection()
         observeSession()
@@ -229,7 +252,8 @@ class TalosService : Service(), MicArbiter.Holder {
             val problem = withContext(Dispatchers.IO) {
                 engine.start(
                     ecouteurs = ecouteurs,
-                    onMuet = { scope.launch { relancer(0) } },
+                    onMuet = { scope.launch { muet() } },
+                    onSon = { silences = 0 },
                     onWake = { confiance -> scope.launch { onWake(confiance) } },
                     onRefus = { JournalReveils.noter(Prefs(this@TalosService), it, reveille = false) },
                     onError = { problem -> scope.launch { fail(problem) } }
@@ -242,6 +266,7 @@ class TalosService : Service(), MicArbiter.Holder {
             if (paused || enPause != null) {
                 // La session (ou un appel) a pris le micro entre-temps : on le lui laisse.
                 engine.stop()
+                enPause?.let { _status.value = TalosStatus.Pause(it) }
                 return@launch
             }
             // Arrêtée pendant son démarrage : celui qui l'a arrêtée la relancera.
@@ -253,6 +278,32 @@ class TalosService : Service(), MicArbiter.Holder {
             refreshNotification()
         }
     }
+
+    @Volatile
+    private var silences = 0
+
+    /**
+     * Le micro ne donne que des zéros. Le rouvrir suffit parfois ; sinon, c'est qu'Android a relancé
+     * ce service sans l'appli à l'écran, et lui refuse le son. Avant, Talos se croyait « En écoute »
+     * et restait sourd pour toujours.
+     */
+    private fun muet() {
+        if (++silences < 2) return relancer(0)
+        Log.w(TAG, "Android ne donne plus de son : il faut un geste")
+        engine.stop()
+        besoinDUnGeste = true
+        val maintenant = SystemClock.elapsedRealtime()
+        muetDepuis = maintenant
+        _status.value = TalosStatus.Problem(WakeProblem.MicMuet)
+        refreshNotification()
+        // Micro coupé exprès dans Android : insister toutes les dix secondes n'y changerait rien.
+        if (dernierEssai != 0L && maintenant - dernierEssai < ENTRE_ESSAIS_MS) return
+        dernierEssai = maintenant
+        if (!ouvrirSansGeste(this)) postReactivateNotification(this)
+    }
+
+    private var muetDepuis = 0L
+    private var dernierEssai = 0L
 
     private fun fail(problem: WakeProblem) {
         engine.stop()
@@ -411,13 +462,19 @@ class TalosService : Service(), MicArbiter.Holder {
         private const val CHANNEL_ALERTS = "talos_alertes"
         private const val NOTIFICATION_ID = 42
         private const val REACTIVATE_ID = 43
-        private const val RESUME_DELAY_MS = 700L
+        private const val RESUME_DELAY_MS = 350L
+
+        private const val RETENTER_MS = 60_000L
+        private const val ENTRE_ESSAIS_MS = 15 * 60_000L
+
+        /** Une séance de voix ou une dictée finissent bien avant, et seulement appli à l'écran. */
+        private const val PRET_MAX_MS = 60_000L
 
         /** Six secondes. */
         private const val ARRETS_AVANT_RELANCE = 3
 
         /** L'écho d'une voix dure un peu : la détection qui repart après un échange reste sourde un instant. */
-        private const val SOURD_AU_DEPART_MS = 1_500L
+        private const val SOURD_AU_DEPART_MS = 500L
 
         const val ACTION_STOP = "com.nico.assistant.talos.STOP"
         const val ACTION_RESTART = "com.nico.assistant.talos.RESTART"
@@ -439,6 +496,32 @@ class TalosService : Service(), MicArbiter.Holder {
                 ContextCompat.startForegroundService(context, Intent(context, TalosService::class.java))
             }.onFailure { Log.w(TAG, "Démarrage refusé", it) }
         }
+
+        /** Android a coupé le son du service : seul un lancement depuis une fenêtre visible le rend. */
+        @Volatile
+        private var besoinDUnGeste = false
+
+        /**
+         * À appeler dès qu'une fenêtre de Talos est à l'écran, quelle qu'elle soit : c'est le seul
+         * moment où Android laisse rouvrir le micro. Sans effet si l'écoute va bien.
+         */
+        fun reparer(context: Context) {
+            if (!Prefs(context).wakeEnabled || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+            when (status.value) {
+                is TalosStatus.Off -> start(context)
+                is TalosStatus.Problem -> restart(context)
+                else -> if (besoinDUnGeste) restart(context)
+            }
+        }
+
+        /**
+         * Autorisé à s'afficher par-dessus les autres applis, Talos peut ouvrir tout seul une fenêtre
+         * invisible, et reprendre le micro sans rien demander.
+         * @return faux s'il faut passer par la notification
+         */
+        fun ouvrirSansGeste(context: Context): Boolean = Settings.canDrawOverlays(context) && runCatching {
+            context.startActivity(Intent(context, TalosStartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }.isSuccess
 
         /** Relance la détection avec les réglages courants (mot, clé, sensibilité changés). */
         fun restart(context: Context) {

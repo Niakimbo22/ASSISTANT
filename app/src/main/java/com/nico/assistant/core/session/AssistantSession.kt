@@ -424,6 +424,15 @@ object MicArbiter {
     private var holder: Holder? = null
     private var borrowed = false
 
+    private var preteA = 0L
+    internal var horloge: () -> Long = { System.nanoTime() / 1_000_000 }
+
+    /** Depuis combien de temps le micro est prêté ; 0 s'il ne l'est pas. */
+    fun preteDepuisMs(): Long = if (borrowed) horloge() - preteA else 0L
+
+    /** L'emprunteur a disparu sans rendre le micro. */
+    fun reprendre() = giveBack(tour)
+
     /** Numéro du dernier emprunt : seul le dernier à avoir pris le micro peut le rendre. */
     private var tour = 0
 
@@ -440,6 +449,7 @@ object MicArbiter {
     fun borrow(): Int {
         tour++
         borrowed = true
+        preteA = horloge()
         holder?.pause()
         return tour
     }

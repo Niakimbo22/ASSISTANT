@@ -315,6 +315,15 @@ class SpeechManager(context: Context) {
         if (son != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MoteurPartage.brancher(demande, son)
         if (son != null) prefs.partageEnCours = true
         recognizer.startListening(demande)
+        // Un moteur vocal qui ne répond plus du tout garderait le micro, et Talos n'entendrait plus son nom.
+        if (son == null) launch {
+            delay(BLOQUE_MS)
+            if (fin.dernierTexte.isBlank()) {
+                Log.w(TAG, "Le moteur vocal ne répond pas : j'arrête d'attendre")
+                trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, errorMessage(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)))
+                close()
+            }
+        }
         if (son != null) {
             launch { QuiParle.prechauffer(appContext) }
             // Avec notre son, le moteur ne se lasse pas toujours tout seul.
@@ -418,6 +427,7 @@ class SpeechManager(context: Context) {
         const val EXPLICATION_MS = 2_000L
         const val RESULTAT_MS = 1_200L
         const val ATTENTE_MS = 9_000L
+        const val BLOQUE_MS = 15_000L
 
         /** Un moteur pas prêt le dit tout de suite ; plus tard, c'est une vraie panne. */
         const val PASSAGER_MS = 2_500L

@@ -29,6 +29,7 @@ import com.nico.assistant.MainActivity
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.voix.MicroEcouteurs
+import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.delay
 import com.nico.assistant.ui.theme.Appearance
@@ -178,6 +179,12 @@ class AssistActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         visible = true
+    }
+
+    /** Appelé au bouton power alors que l'écoute de son nom est arrêtée (mise à jour) : elle repart. */
+    override fun onResume() {
+        super.onResume()
+        TalosService.reparer(this)
     }
 
     private fun close() {

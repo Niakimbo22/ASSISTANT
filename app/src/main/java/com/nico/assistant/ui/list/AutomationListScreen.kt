@@ -241,6 +241,7 @@ private fun TalosCard(
     }
     val wakeLine = when (status) {
         is TalosStatus.Problem -> status.problem.message
+        is TalosStatus.Pause -> status.raison.texte
         is TalosStatus.Listening, is TalosStatus.Awake -> "En écoute : « $wakeWord »"
         TalosStatus.Starting -> "Démarrage…"
         TalosStatus.Off -> if (enabled) "En pause, touche pour relancer" else "« $wakeWord » sans toucher le téléphone"

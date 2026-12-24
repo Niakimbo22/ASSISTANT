@@ -230,6 +230,14 @@ class AssistantPipeline(
      * un faux réveil, et Talos se rendort sans rien dire.
      */
     suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false, avant: ShortArray = ShortArray(0)) {
+        // « Talos ? » tout seul : il vérifie qu'on l'écoute. On réécoute aussitôt, sans rien demander à l'IA.
+        var rappels = 0
+        while (ecouterUneFois(followUp, lastReply, discret, if (rappels == 0) avant else ShortArray(0), dernier = rappels == RAPPELS_MAX)) rappels++
+    }
+
+    /** @return vrai s'il n'a dit que son nom */
+    private suspend fun ecouterUneFois(followUp: Boolean, lastReply: String?, discret: Boolean, avant: ShortArray, dernier: Boolean): Boolean {
+        var appele = false
         _state.value = AssistantState.Listening(lastReply = lastReply)
         val redite = aRedire.takeIf { followUp }
         aRedire = null
@@ -240,7 +248,9 @@ class AssistantPipeline(
                 is SpeechEvent.Ready -> _state.value = AssistantState.Listening(lastReply = lastReply)
                 is SpeechEvent.Level -> updateLevel(event.rms)
                 is SpeechEvent.Partial -> updatePartial(event.text)
-                is SpeechEvent.Final -> handle(event.best, event.alternatives, followUp, event.qui, event.son, event.confiance)
+                is SpeechEvent.Final -> if (seulementSonNom(event.best, wakeWords())) {
+                    if (dernier) _state.value = AssistantState.Idle else appele = true
+                } else handle(event.best, event.alternatives, followUp, event.qui, event.son, event.confiance)
                 is SpeechEvent.Enregistre -> entendreRedite(event.son, redite.orEmpty(), event.qui)
                 is SpeechEvent.Failed -> if (event.pasCompris) {
                     speaker.speak(event.message)
@@ -248,6 +258,7 @@ class AssistantPipeline(
                 } else if (followUp || (discret && event.rienEntendu)) _state.value = AssistantState.Idle else fail(event.message)
             }
         }
+        return appele
     }
 
     /** Point d'entrée testable : ce que ferait le pipeline pour une phrase déjà transcrite. */
@@ -1027,6 +1038,13 @@ class AssistantPipeline(
     companion object {
         private const val TAG = "NICO_MATCH"
         private const val QUI_MS = 700L
+
+        private const val RAPPELS_MAX = 2
+
+        internal fun seulementSonNom(texte: String, noms: List<String>): Boolean {
+            val n = Phrase.normer(texte).removePrefix("dis ").removePrefix("hey ").removePrefix("ok ")
+            return n.isNotEmpty() && (noms.any { Phrase.normer(it).removePrefix("hey ") == n } || (' ' !in n && Oreille.estTalos(n)))
+        }
 
         /** Au-delà, il parle d'autre chose. */
         private const val REDITE_MS = 45_000L
