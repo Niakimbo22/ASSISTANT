@@ -347,7 +347,7 @@ fun SystemSettingsScreen(
             IosSection(header = "Pour les curieux", separatorInset = 60.dp) {
                 row {
                     IosRow(
-                        title = "Rejouer le premier accueil",
+                        title = "Revoir la présentation",
                         subtitle = "Tes réglages restent, sauf ce que tu y changes",
                         icon = { IosIconTile(Symbols.AutoAwesomeFilled, colors.purple) },
                         accessory = IosAccessory.Chevron,

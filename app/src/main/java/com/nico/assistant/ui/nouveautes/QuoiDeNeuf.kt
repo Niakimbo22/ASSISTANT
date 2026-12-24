@@ -67,10 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("🎧", "Ta musique se lance mieux", "Même si ton appli était fermée. Deezer démarre ton Flow"),
-    Nouveaute("🎵", "Avec l'appli que tu veux", "Je te demande laquelle une fois, puis je m'en souviens"),
+    Nouveaute("🚀", "Je sors pour de vrai !", "Fais-moi découvrir : Réglages, Partager Talos"),
+    Nouveaute("🎬", "Une présentation animée", "Pour les nouveaux. Revois-la dans Réglages"),
+    Nouveaute("🎧", "Ta musique se lance mieux", "Même si ton appli était fermée, et avec celle que tu veux"),
     Nouveaute("✨", "Un raccourci en une phrase", "« Quand je dis bonne nuit, coupe le son » : je prépare, tu valides"),
-    Nouveaute("🧹", "Une création plus simple", "Les actions utiles d'abord, les réglages rangés")
+    Nouveaute("👋", "Plus simple pour débuter", "L'essentiel en quelques écrans, le reste quand tu veux")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */
@@ -106,6 +107,7 @@ fun QuoiDeNeufScreen(onFermer: () -> Unit, attendre: Boolean = true, nouveautes:
     val haptics = rememberHaptics()
     val entree = remember { Animatable(0f) }
     val lignes = remember { nouveautes.map { Animatable(0f) } }
+    val emojis = remember { nouveautes.map { Animatable(0f) } }
     val lecture = remember { Animatable(if (attendre) 0f else 1f) }
     val sursaut = remember { Animatable(1f) }
     val pret = lecture.value >= 1f
@@ -115,7 +117,11 @@ fun QuoiDeNeufScreen(onFermer: () -> Unit, attendre: Boolean = true, nouveautes:
             delay(260)
             lignes.forEach { ligne ->
                 launch { ligne.animateTo(1f, IosMotion.standard()) }
-                delay(90)
+                launch {
+                    delay(110)
+                    emojis[lignes.indexOf(ligne)].animateTo(1f, IosMotion.bouncy())
+                }
+                delay(110)
             }
         }
         if (attendre) {
@@ -163,7 +169,12 @@ fun QuoiDeNeufScreen(onFermer: () -> Unit, attendre: Boolean = true, nouveautes:
                         },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { Text(n.emoji, fontSize = 34.sp, lineHeight = 40.sp) }
+                        // L'emoji arrive après sa ligne, en se redressant.
+                        Box(Modifier.size(46.dp).graphicsLayer {
+                            scaleX = emojis[i].value
+                            scaleY = scaleX
+                            rotationZ = (1f - emojis[i].value) * -40f
+                        }, contentAlignment = Alignment.Center) { Text(n.emoji, fontSize = 34.sp, lineHeight = 40.sp) }
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(n.titre, style = IosType.headline, color = colors.label)

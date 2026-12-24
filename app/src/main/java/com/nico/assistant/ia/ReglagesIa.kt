@@ -5,10 +5,10 @@ import com.nico.assistant.tts.Prononciation
 
 /** Quel cerveau répond quand aucun raccourci ne correspond. */
 enum class ChoixCerveau(val titre: String, val detail: String) {
-    LES_DEUX("Les deux", "Gemini quand il y a Internet, l'IA du téléphone sinon"),
-    GEMINI("Gemini", "Le plus malin et le plus rapide, passe par Internet"),
-    LOCAL("Sur le téléphone", "Privé et hors ligne, plus lent"),
-    AUCUN("Désactivée", "Seulement les raccourcis, comme avant")
+    LES_DEUX("Les deux", "Gemini quand il y a Internet, sinon celle du téléphone"),
+    GEMINI("Gemini", "La plus maligne et la plus rapide. Il faut Internet"),
+    LOCAL("Sur le téléphone", "Privée et sans Internet, mais plus lente"),
+    AUCUN("Désactivée", "Seulement les demandes simples et tes raccourcis")
 }
 
 /**
