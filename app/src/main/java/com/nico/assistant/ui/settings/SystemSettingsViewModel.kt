@@ -141,11 +141,11 @@ class SystemSettingsViewModel(application: Application) : AndroidViewModel(appli
     internal companion object {
         private const val TAG = "NICO_EXEC"
 
-        fun compte(n: Int) = "$n raccourci${if (n > 1) "s" else ""}"
+        fun compte(n: Int) = "$n réflexe${if (n > 1) "s" else ""}"
 
         /** Jamais le texte de l'exception : il est technique, souvent en anglais. */
         fun messageImportRate(erreur: Throwable): String =
             if (erreur is AutomationTransfer.VersionTropRecente) "Import impossible : ce fichier vient d'une version plus récente de Talos."
-            else "Import impossible : je n'ai pas trouvé de raccourcis lisibles dans ce fichier."
+            else "Import impossible : je n'ai pas trouvé de réflexes lisibles dans ce fichier."
     }
 }

@@ -20,14 +20,14 @@ class RunAutomationAction : Action {
 
     override val type = ActionType.RUN_AUTOMATION
     override val backend = Backend.INTERNAL
-    override val label = "Lancer une autre automatisation"
+    override val label = "Lancer un autre réflexe"
     override val category = ActionCategory.UTILITAIRES
     override val description = "Composition — réutilise une chaîne existante"
 
     override val paramsSchema = listOf(
         ParamSpec(
             key = PARAM_AUTOMATION_ID,
-            label = "Automatisation à lancer",
+            label = "Réflexe à lancer",
             type = ParamType.AUTOMATION_PICKER
         )
     )
@@ -41,7 +41,7 @@ class RunAutomationAction : Action {
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val id = params.required(PARAM_AUTOMATION_ID)
-            ?: return ActionResult.Failure("Aucune automatisation choisie")
+            ?: return ActionResult.Failure("Aucun réflexe choisi")
 
         val outcome = ctx.subRunner.run(id, ctx)
         return if (outcome.success) {

@@ -278,7 +278,7 @@ private fun AutomationPickerField(header: String, value: String, onValueChange: 
     val automations by remember { AutomationRepository.from(context).observeAll() }
         .collectAsState(initial = emptyList())
     if (automations.isEmpty()) {
-        IosSection(header = header, footer = "Crée d'abord un autre raccourci.") {}
+        IosSection(header = header, footer = "Crée d'abord un autre réflexe.") {}
     } else {
         ChoiceList(header, null, automations.map { it.id to it.name.ifBlank { "Sans nom" } }, value, onValueChange)
     }

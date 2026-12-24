@@ -159,9 +159,9 @@ fun EditorScreen(
     SuivrePresence(surArrierePlan = viewModel::stopDictation)
 
     IosScreen(
-        title = draft.nomAuto.ifBlank { if (draft.isNew) "Nouveau" else "Raccourci" },
+        title = draft.nomAuto.ifBlank { if (draft.isNew) "Nouveau" else "Réflexe" },
         largeTitle = false,
-        leading = { IosBackButton("Raccourcis", ::quitter) },
+        leading = { IosBackButton("Réflexes", ::quitter) },
         trailing = { if (!accueil) IosBarButton(text = if (draft.isNew) "Créer" else "OK", bold = true, onClick = ::trySave) }
     ) {
         if (accueil) {
@@ -180,7 +180,7 @@ fun EditorScreen(
                 IosTextField(
                     value = draft.name,
                     onValueChange = viewModel::setName,
-                    placeholder = draft.nomAuto.ifBlank { "Nom du raccourci" },
+                    placeholder = draft.nomAuto.ifBlank { "Nom du réflexe" },
                     style = IosType.title2.copy(textAlign = TextAlign.Center),
                     modifier = Modifier
                         .padding(horizontal = 40.dp)
@@ -347,14 +347,14 @@ fun EditorScreen(
         if (advanced) {
             item(key = "actif") {
                 IosSection {
-                    row { IosRow(title = "Raccourci activé", accessory = IosAccessory.Switch(automation.enabled, viewModel::setEnabled)) }
+                    row { IosRow(title = "Réflexe activé", accessory = IosAccessory.Switch(automation.enabled, viewModel::setEnabled)) }
                 }
                 IosSectionGap()
             }
             item(key = "conditions") {
                 IosSection(
                     header = "Seulement si",
-                    footer = "Sans condition, le raccourci marche tout le temps.",
+                    footer = "Sans condition, le réflexe marche tout le temps.",
                     separatorInset = 60.dp
                 ) {
                     conditionRows(
@@ -405,7 +405,7 @@ fun EditorScreen(
         if (!draft.isNew) {
             item(key = "supprimer") {
                 IosSection {
-                    row { IosButtonRow("Supprimer le raccourci", onClick = { confirmDelete = true }, color = Ios.colors.red, centered = true) }
+                    row { IosButtonRow("Supprimer le réflexe", onClick = { confirmDelete = true }, color = Ios.colors.red, centered = true) }
                 }
             }
         }
@@ -479,7 +479,7 @@ fun EditorScreen(
 
     if (confirmDelete) {
         IosAlert(
-            title = "Supprimer « ${draft.name.ifBlank { "ce raccourci" }} » ?",
+            title = "Supprimer « ${draft.name.ifBlank { "ce réflexe" }} » ?",
             message = "Cette action est définitive.",
             buttons = listOf(
                 IosAlertButton("Annuler") { confirmDelete = false },
@@ -567,7 +567,7 @@ private fun AccueilCreation(viewModel: EditorViewModel, dictee: Dictation?, onAL
             Modifier
                 .clip(CircleShape)
                 .clickable(enabled = !viewModel.reflechit, role = Role.Button) { viewModel.toggleDictation(idee = true) }
-                .semantics { contentDescription = if (ecoute != null) "Arrêter la dictée" else "Dicter le raccourci" },
+                .semantics { contentDescription = if (ecoute != null) "Arrêter la dictée" else "Dicter le réflexe" },
             contentAlignment = Alignment.Center
         ) {
             TalosOrb(size = 104.dp, active = ecoute != null || viewModel.reflechit, level = ecoute?.level ?: 0f)
@@ -597,7 +597,7 @@ private fun AccueilCreation(viewModel: EditorViewModel, dictee: Dictation?, onAL
         }
         AnimatedVisibility(viewModel.description.isNotBlank() && ecoute == null) {
             IosFilledButton(
-                "Préparer le raccourci", viewModel::composer,
+                "Préparer le réflexe", viewModel::composer,
                 Modifier.fillMaxWidth().padding(horizontal = IosMetrics.ScreenPadding).padding(top = 14.dp)
             )
         }

@@ -60,7 +60,7 @@ class NavigationTest {
             scenario.recreate()
             avancer()
             compose.onNodeWithText("Intelligence").assertExists()
-            compose.onAllNodesWithText("Mes raccourcis").assertCountEquals(0)
+            compose.onAllNodesWithText("Mes réflexes").assertCountEquals(0)
         }
     }
 }

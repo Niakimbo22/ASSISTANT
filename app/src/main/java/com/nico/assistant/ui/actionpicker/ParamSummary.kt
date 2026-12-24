@@ -37,7 +37,7 @@ object ParamSummary {
             ParamType.ENUM -> spec.options.firstOrNull { it.first == value }?.second ?: value
             ParamType.TOGGLE -> ToggleOptions.firstOrNull { it.first.equals(value, ignoreCase = true) }?.second ?: value
             ParamType.APP_PICKER -> appLabel(value) ?: value
-            ParamType.AUTOMATION_PICKER -> "une autre automatisation"
+            ParamType.AUTOMATION_PICKER -> "un autre réflexe"
             else -> value
         }
 }

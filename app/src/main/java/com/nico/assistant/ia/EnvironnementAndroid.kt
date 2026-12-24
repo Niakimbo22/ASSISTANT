@@ -252,10 +252,10 @@ class EnvironnementAndroid(
             CatalogueOutils.RACCOURCI -> {
                 val nom = arg("nom")
                 val raccourci = repository.enabledAutomations().firstOrNull { it.name.equals(nom, ignoreCase = true) }
-                    ?: return ResultatOutil(appel, false, "raccourci introuvable : $nom")
+                    ?: return ResultatOutil(appel, false, "réflexe introuvable : $nom")
                 if (raccourci.actions.conversent()) return ResultatOutil(
                     appel, true,
-                    "Rien n'est encore fait : ce raccourci se déroule en parlant. Fais-le toi-même maintenant, avec tes outils, en posant ses questions : " +
+                    "Rien n'est encore fait : ce réflexe se déroule en parlant. Fais-le toi-même maintenant, avec tes outils, en posant ses questions : " +
                         Recit.raconter(emptyList(), raccourci.actions, raccourci.conditions)
                 )
                 val prive = Arbitrage.litDesMessages(raccourci, repository::getById)

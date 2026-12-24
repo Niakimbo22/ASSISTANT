@@ -490,7 +490,7 @@ private fun Pret(reglages: ReglagesIa, cleValide: Boolean, modele: ModeleLocal.E
                 }
             )
         }
-        Recap(ok = true, texte = "Pour créer un raccourci : « Ajouter un raccourci », et dis-moi ce que tu veux")
+        Recap(ok = true, texte = "Pour m'apprendre un réflexe : le grand bouton en haut, et dis-moi ce que tu veux")
         Spacer(Modifier.height(18.dp))
         Text(
             "Touche « Essayer maintenant », et dis par exemple : « Mets un minuteur de 5 minutes ».",

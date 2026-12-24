@@ -92,13 +92,18 @@ class SpeechManager(context: Context) {
      * `null` : on le laisse décider.
      * @param avant début de phrase déjà capté pendant que Talos parlait
      */
-    fun listen(preferOffline: Boolean = !Vocabulaire.enLigne(appContext), silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = flow {
+    fun listen(
+        preferOffline: Boolean = !Vocabulaire.enLigne(appContext), silenceMs: Long? = reactivite().silenceMs, avant: ShortArray = ShortArray(0),
+        /** Il explique quelque chose : une pause n'est pas la fin. */
+        explication: Boolean = false
+    ): Flow<SpeechEvent> = flow {
+        val silence = if (explication) silenceMs?.coerceAtLeast(EXPLICATION_MS) else silenceMs
         var essai = 0
         while (true) {
             var encore = false
             var entendu = false
             val debut = Chrono.maintenant()
-            ecouter(preferOffline, silenceMs, avant).collect { e ->
+            ecouter(preferOffline, silence, avant).collect { e ->
                 if (e is SpeechEvent.Partial) entendu = true
                 // Le moteur vocal d'Android se remet parfois mal de l'écoute précédente. Sans ça,
                 // Talos réveillé affichait une erreur au lieu d'écouter.
@@ -340,6 +345,7 @@ class SpeechManager(context: Context) {
          * Délai laissé au moteur pour rendre son résultat une fois arrêté ; ensuite, on garde le
          * texte partiel, souvent moins juste et sans variantes. Un moteur rapide n'y perd rien.
          */
+        const val EXPLICATION_MS = 2_000L
         const val RESULTAT_MS = 1_200L
         const val ATTENTE_MS = 9_000L
 

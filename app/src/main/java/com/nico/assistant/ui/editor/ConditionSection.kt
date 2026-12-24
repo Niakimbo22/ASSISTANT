@@ -86,7 +86,7 @@ fun ConditionPickerSheet(
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             ChoiceList(
-                header = "Le raccourci ne se lance que si…",
+                header = "Le réflexe ne se lance que si…",
                 footer = null,
                 options = ConditionType.entries.map { it.name to ConditionSpecs.label(it) },
                 selected = type.name,
@@ -116,7 +116,7 @@ fun ConditionPickerSheet(
                 )
                 IosSectionGap(24.dp)
             }
-            IosSection(footer = "Le raccourci se lance seulement quand ce n'est PAS le cas.") {
+            IosSection(footer = "Le réflexe se lance seulement quand ce n'est PAS le cas.") {
                 row {
                     IosRow(title = "Inverser", accessory = IosAccessory.Switch(negated) { negated = it })
                 }

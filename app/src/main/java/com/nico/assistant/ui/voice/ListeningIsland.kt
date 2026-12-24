@@ -216,7 +216,7 @@ fun BoxScope.ListeningIsland(
                         Row {
                             Pill("Réessayer", primary = false, onClick = onRetry, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(10.dp))
-                            Pill("Créer ce raccourci", primary = true, onClick = { onCreateAutomation(current.heard) }, modifier = Modifier.weight(1f))
+                            Pill("Créer ce réflexe", primary = true, onClick = { onCreateAutomation(current.heard) }, modifier = Modifier.weight(1f))
                         }
                     }
                     is AssistantState.Failed -> {

@@ -136,7 +136,7 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
     companion object {
         private const val QUAND = "(?:quand|lorsque|si|des que|chaque fois que|a chaque fois que)"
         private const val JE_DIS = "(?:je|j)(?: (?:te|t))? (?:dis|dit|dirai|dirais|lance|demande)(?: juste| simplement)?"
-        private val DEBUT = Regex("^(?:.{0,40}?\\braccourci(?: pour que| qui fait que| ou)? )?(?:et )?$QUAND $JE_DIS ")
+        private val DEBUT = Regex("^(?:.{0,40}?\\b(?:reflexe|raccourci|routine|automatisation|action)(?: pour que| qui fait que| ou)? )?(?:et )?$QUAND $JE_DIS ")
         private val FIN = Regex(" $QUAND $JE_DIS (.+)$")
         private val SUITE = Regex(" (?=(?:alors|tu|je veux que tu|il faut que tu|fais) )")
         private val SUJET = Regex("^(?:(?:alors|et|que|tu|je veux que tu|il faut que tu)(?: |$))+(?!me |m |nous )")
@@ -171,7 +171,19 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
             "^(?:(?:talos|alors|ok|bon|euh|donc|et|maintenant|desormais|a partir de maintenant|la prochaine fois(?: que)?|(?:retiens|note|sache|apprends|j aimerais|je voudrais|je veux|il faut) que) )*" +
                 "(?:quand|lorsque|si|des que|(?:a )?chaque fois que) (?:je|j)(?: (?:te|t))? (?:dis|dit|dirai|dirais)(?: juste| simplement)? .+ .+"
         )
-        private val VEUT_UN_RACCOURCI = Regex("^(?:.{0,30} )?(?:cree|creer|ajoute|ajouter|fais|faire|prepare|programme|enregistre)(?: moi)? (?:un |une )?(?:nouveau |nouvelle )?(?:raccourci|routine)\\b.*")
+        private val VEUT_UN_RACCOURCI = Regex(
+            "^(?:.{0,30} )?(?:(?:cree|creer|ajoute|ajouter|programme|programmer|enregistre|enregistrer)(?: moi)? (?:un |une )?(?:nouveau |nouvelle )?(?:reflexe|raccourci|routine|automatisation|action)|" +
+                // « Faire une action », « une routine sportive » : souvent tout autre chose.
+                "(?:fais|faire|prepare|preparer|apprends|apprendre)(?: moi| toi)? (?:un |une )?(?:nouveau |nouvelle )?(?:reflexe|raccourci|automatisation))\\b(.*)"
+        )
+
+        /** « On peut créer un réflexe ? » : il n'a encore rien expliqué, il n'y a rien à réfléchir. */
+        fun annonce(texte: String): Boolean {
+            val m = VEUT_UN_RACCOURCI.matchEntire(Phrase.normer(texte)) ?: return false
+            return m.groupValues[1].split(' ').none { it.isNotEmpty() && it !in FORMULES }
+        }
+
+        private val FORMULES = setOf("s", "il", "te", "plait", "stp", "talos", "ensemble", "maintenant", "la", "avec", "moi", "toi", "vocal", "merci", "ou", "pas", "hein", "personnalise", "pour")
 
         /** « Quand je te dis bonne nuit, coupe le son » : il explique, il ne commande pas. */
         fun explique(texte: String): Boolean = Phrase.normer(texte).let { EXPLIQUE.matches(it) || VEUT_UN_RACCOURCI.matches(it) }

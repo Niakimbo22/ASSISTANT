@@ -85,6 +85,45 @@ class SessionGeminiTest {
         }
     }
 
+    /** Un transport où chaque modèle a son propre temps de réponse. */
+    private inner class Lent(private val delais: Map<String, Long>) : TransportHttp {
+        val urls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val finis = java.util.Collections.synchronizedList(mutableListOf<String>())
+        override fun post(url: String, entetes: Map<String, String>, corps: String) = error("flux attendu")
+        override fun get(url: String, entetes: Map<String, String>) = error("pas de GET attendu")
+        override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp {
+            val modele = url.substringAfter("models/").substringBefore(":")
+            urls += modele
+            kotlinx.coroutines.delay(delais.getValue(modele))
+            texte("Je suis $modele").corps.lineSequence().forEach(surLigne)
+            finis += modele
+            return ReponseHttp(200, "")
+        }
+    }
+
+    @Test
+    fun `un modele qui traine est double par le suivant, sans melanger leurs mots`() = kotlinx.coroutines.runBlocking {
+        val http = Lent(mapOf("traine" to 8_000L, "vite" to 50L))
+        val cerveau = CerveauGemini("CLE", "traine", http, listOf("traine", "vite"))
+        val session = cerveau.ouvrir("s", emptyList())
+        val entendu = StringBuilder()
+        val debut = System.nanoTime()
+        assertEquals("Je suis vite", session.envoyer("coucou") { entendu.append(it) }.texte)
+        assertTrue("moins de 4 s au lieu de 8", System.nanoTime() - debut < 4_000_000_000)
+        assertEquals("Je suis vite", entendu.toString())
+        assertEquals(listOf("vite"), http.finis.toList())
+        // La phrase suivante va droit au bon.
+        session.envoyer("suite")
+        assertEquals(listOf("traine", "vite", "vite"), http.urls.toList())
+    }
+
+    @Test
+    fun `un modele rapide n en derange pas un second`() = kotlinx.coroutines.runBlocking {
+        val http = Lent(mapOf("prompt" to 20L, "autre" to 20L))
+        CerveauGemini("CLE", "prompt", http, listOf("prompt", "autre")).ouvrir("s", emptyList()).envoyer("coucou")
+        assertEquals(listOf("prompt"), http.urls.toList())
+    }
+
     @Test
     fun `apres la panne, le modele prefere revient`() = runTest {
         var t = 0L

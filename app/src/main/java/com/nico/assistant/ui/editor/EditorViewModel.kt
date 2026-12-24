@@ -283,10 +283,7 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
             // L'écoute permanente lâche le micro le temps de la dictée.
             val ticket = MicArbiter.borrow()
             try {
-                SpeechManager(getApplication<Application>()).let {
-                    // On explique avec des pauses : ne pas couper à la première.
-                    if (idee) it.listen(silenceMs = EXPLICATION_MS) else it.listen()
-                }.collect { event ->
+                SpeechManager(getApplication<Application>()).listen(explication = idee).collect { event ->
                     when (event) {
                         is SpeechEvent.Level -> _dictation.value = _dictation.value?.copy(level = event.rms)
                         is SpeechEvent.Partial -> _dictation.value = _dictation.value?.copy(partial = event.text)
@@ -330,10 +327,6 @@ class EditorViewModel(application: Application) : AndroidViewModel(application) 
         dictationJob?.cancel()
         // Ne pas réveiller le moteur TTS juste pour l'éteindre.
         if (ttsDelegate.isInitialized()) tts.shutdown()
-    }
-
-    private companion object {
-        const val EXPLICATION_MS = 2_200L
     }
 }
 

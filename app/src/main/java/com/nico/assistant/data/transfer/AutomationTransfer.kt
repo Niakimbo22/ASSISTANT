@@ -124,7 +124,7 @@ object AutomationTransfer {
     )
 
     private fun AutomationDto.toDomain(): Automation {
-        require(name.isNotBlank()) { "Automatisation sans nom" }
+        require(name.isNotBlank()) { "Réflexe sans nom" }
         return Automation(
             id = id,
             name = name,

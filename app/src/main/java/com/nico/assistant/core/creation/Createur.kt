@@ -79,7 +79,7 @@ class Createur(context: Context) {
     }
 
     internal companion object {
-        const val MOMENT = "Un raccourci part quand tu me parles. Pour que j'agisse au bon moment (casque, batterie, mode avion, nuit), va dans Réglages, Propositions."
+        const val MOMENT = "Un réflexe part quand tu me parles. Pour que j'agisse au bon moment (casque, batterie, mode avion, nuit), va dans Réglages, Propositions."
         const val INJOIGNABLE = "Je n'arrive pas à réfléchir pour l'instant : Gemini ne répond pas. Ta phrase est gardée, réessaie dans un moment."
         private const val AVEC_GEMINI = " Ajoute Gemini, c'est gratuit : Réglages, Intelligence."
 

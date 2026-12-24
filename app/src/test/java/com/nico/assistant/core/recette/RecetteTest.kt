@@ -17,6 +17,7 @@ import com.nico.assistant.ia.Reponse
 import com.nico.assistant.ia.ResultatOutil
 import com.nico.assistant.ia.SessionCerveau
 import com.nico.assistant.ia.gemini.FormatGemini
+import com.nico.assistant.ia.gemini.Reflexion
 import com.nico.assistant.action.ActionRegistry
 import com.nico.assistant.ui.editor.EditorDraft
 import kotlinx.coroutines.delay
@@ -160,6 +161,8 @@ class RecetteTest {
     private class Faux(private vararg val reponses: String) : Cerveau {
         val recu = mutableListOf<String>()
         var pousse = false
+        var vif = 0
+        override fun vif() = also { vif++ }
         override val nom = "Gemini"
         override fun approfondi() = also { pousse = true }
         override suspend fun ouvrir(systeme: String, outils: List<OutilIa>) = object : SessionCerveau {
@@ -188,7 +191,7 @@ class RecetteTest {
             ), lignes
         )
         assertTrue("Je prévois de regarder la météo" in Avancement.lignes(Demande("quand je dis je sors, dis-moi s'il pleut")))
-        assertEquals("Je relis ton raccourci", Avancement.lignes(Demande("plutôt 8 heures", Idee("x", listOf(boulot)))).first())
+        assertEquals("Je relis ton réflexe", Avancement.lignes(Demande("plutôt 8 heures", Idee("x", listOf(boulot)))).first())
 
         val phase = MutableStateFlow(Phase.REFLEXION)
         val vus = mutableListOf<Progres>()
@@ -206,6 +209,31 @@ class RecetteTest {
     }
 
     @Test
+    fun `a la voix, le rapide d abord, le pousse seulement s il a oublie quelque chose`() = runTest {
+        val complet = """{"phrase": "demain boulot", "etapes": [{"type": "SET_ALARM", "params": {"time": "07:30"}}, {"type": "SET_ALARM", "params": {"time": "07:00"}}]}"""
+        val oubli = """{"phrase": "demain boulot", "etapes": [{"type": "SET_ALARM", "params": {"time": "07:00"}}]}"""
+        val rapide = Faux(complet)
+        assertEquals(2, CompositeurIa(listOf(rapide), ActionRegistry.all).composer(Demande(explication, vite = true))!!.actions.size)
+        assertFalse(rapide.pousse)
+
+        val phases = mutableListOf<Phase>()
+        val etourdi = Faux(oubli, complet)
+        assertEquals("il manquait 7 h 30", 2, CompositeurIa(listOf(etourdi), ActionRegistry.all).composer(Demande(explication, vite = true) { phases += it })!!.actions.size)
+        assertTrue(etourdi.pousse)
+        assertTrue(Phase.APPROFONDIR in phases)
+    }
+
+    @Test
+    fun `annoncer un reflexe n est pas l expliquer`() {
+        for (s in listOf("on peut créer un raccourci", "Talos, crée un réflexe", "j'aimerais créer une nouvelle action s'il te plaît", "ajoute une routine")) {
+            assertTrue(s, Compositeur.explique(s))
+            assertTrue(s, Compositeur.annonce(s))
+        }
+        assertFalse(Compositeur.annonce("crée un réflexe pour aller au lit"))
+        for (s in listOf("tu peux me faire une action", "fais-moi une routine sportive")) assertFalse(s, Compositeur.explique(s))
+    }
+
+    @Test
     fun `une correction garde le reste, reglages compris`() = runTest {
         val shell = ActionSpec(type = ActionType.RUN_SHELL, params = mapOf("command" to "ls"), critical = true)
         val actuel = Idee("demain je vais au boulot", listOf(shell, boulot, reveil("08:00").copy(delayMsBefore = 5000)))
@@ -220,9 +248,9 @@ class RecetteTest {
 
     @Test
     fun `reflexion poussee ou rapide`() {
-        assertEquals("{\"thinkingLevel\":\"high\"}", FormatGemini.reflexion("gemini-3.8-flash", profond = true).toString())
+        assertEquals("{\"thinkingLevel\":\"high\"}", FormatGemini.reflexion("gemini-3.8-flash", Reflexion.POUSSEE).toString())
         assertEquals("{\"thinkingLevel\":\"low\"}", FormatGemini.reflexion("gemini-3.8-flash").toString())
-        assertEquals("{\"thinkingBudget\":8192}", FormatGemini.reflexion("gemini-2.5-flash", profond = true).toString())
+        assertEquals("{\"thinkingBudget\":8192}", FormatGemini.reflexion("gemini-2.5-flash", Reflexion.POUSSEE).toString())
     }
 
     @Test
