@@ -31,10 +31,10 @@ def voir(motif, delai=20, taper=False):
         time.sleep(1)
     return None
 
-def ecrit():
+def ecrit(appli=P):
     """Ce que contient le champ."""
     for n in ecran():
-        if n.e.get("class") == "android.widget.EditText" and n.pkg == P: return n.e.get("text", "")
+        if n.e.get("class") == "android.widget.EditText" and (appli is None or n.pkg == appli): return n.e.get("text", "")
     return None
 
 def taper(texte, lettre_a_lettre=True):
@@ -53,6 +53,12 @@ def ouvrir():
 
 sh("settings put secure show_ime_with_hard_keyboard 1")
 sh("input keyevent HOME"); time.sleep(2)
+# Témoin : vingt lettres en un éclair dans un champ d'Android. S'il en perd aussi, Talos n'y est pour rien.
+sh("am start -W -a android.settings.APP_SEARCH_SETTINGS"); time.sleep(4)
+for _ in range(3):
+    sh("input text 'quelle%sheure%sest-il'"); time.sleep(1.5); print("témoin :", ecrit(None))
+    for _ in range(25): sh("input keyevent DEL")
+sh("input keyevent HOME"); time.sleep(2)
 ouvrir()
 verifier("le clavier s'ouvre tout seul", patienter(clavier))
 time.sleep(2); photo(f"{R}/1-carte.png")
@@ -60,8 +66,9 @@ champ = voir("^Écrire à Talos$")
 haut = hauteur_clavier()
 print("champ", champ and champ.b, "clavier à", haut)
 verifier("le champ est au-dessus du clavier", bool(champ) and (haut is None or champ.b[3] <= haut + 4))
-vite = taper("quelle heure est-il", False); print("tapé d'un coup :", vite)
-for _ in range(30): sh("input keyevent DEL")
+for _ in range(3):
+    print("tapé d'un coup :", taper("quelle heure est-il", False))
+    for _ in range(25): sh("input keyevent DEL")
 print("effacé :", ecrit())
 lent = taper("quelle heure est-il"); print("lettre à lettre :", lent)
 verifier("tout ce qui est tapé est là", (lent or "").lower() == "quelle heure est-il")
@@ -72,7 +79,7 @@ photo(f"{R}/3-reponse.png")
 time.sleep(12)
 verifier("la réponse reste affichée", voir("Écouter la réponse", 6) is not None)
 b = voir("^Voir toute la discussion$", 10, taper=True)
-verifier("la discussion s'agrandit", b is not None and voir("Nouvelle discussion", 10) is not None)
+verifier("la discussion s'agrandit", b is not None and voir("^Nouvelle$", 10) is not None)
 photo(f"{R}/4-discussion.png")
 champ = voir("^Écrire à Talos$", 5)
 if champ:
@@ -88,7 +95,7 @@ ouvrir(); time.sleep(3)
 verifier("la discussion est toujours là en revenant", voir("Voir toute la discussion", 8) is not None)
 b = voir("^Voir toute la discussion$", 5, taper=True); time.sleep(2)
 photo(f"{R}/7-retrouvee.png")
-voir("Nouvelle discussion", 5, taper=True)
+voir("^Nouvelle$", 5, taper=True)
 verifier("« Nouvelle » l'efface", voir("Écris-moi comme tu me parles", 8) is not None)
 photo(f"{R}/8-vide.png")
 print("BILAN", rates, "ratés")
