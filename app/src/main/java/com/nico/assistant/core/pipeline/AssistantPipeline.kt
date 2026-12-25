@@ -181,10 +181,12 @@ class AssistantPipeline(
     private val reecoute: Reecoute? = null,
     private val accordReecoute: AccordReecoute = AccordReecoute.IMPOSSIBLE,
     private val reentendus: Reentendus? = null,
-    /** Les échanges affichés, pour reprendre une discussion écrite là où elle en était. */
-    private val passe: () -> List<Pair<String, String>> = { emptyList() },
+    /** Les échanges affichés, pour reprendre une discussion là où elle en était ; reçoit vrai si la phrase est tapée. */
+    private val passe: (Boolean) -> List<Pair<String, String>> = { emptyList() },
     /** Le clavier est ouvert sur la carte. */
-    private val auClavier: () -> Boolean = { false }
+    private val auClavier: () -> Boolean = { false },
+    /** Une phrase dite vient d'être entendue en entier. */
+    private val phraseRecue: () -> Unit = {}
 ) {
 
     /** Ce que l'utilisateur a décidé pour sa voix, et si Gemini est joignable. */
@@ -288,6 +290,9 @@ class AssistantPipeline(
         /** Tapé au clavier : chaque mot est le bon. [note] : ce que l'IA doit en savoir. */
         ecrit: Boolean = false, note: String = ""
     ) {
+        if (!ecrit) phraseRecue()
+        // Sa réponse sera lue : Talos peut prendre son temps et développer.
+        val aLire = ecrit || auClavier()
         // Dit d'une traite, le mot d'activation arrive parfois dans la transcription.
         val words = wakeWords()
         val noms = noms()
@@ -351,7 +356,7 @@ class AssistantPipeline(
         // Il a répondu à côté : redemander, ou annuler.
         if (followUp && enAttente != null) runCatching { enAttente.precision.sinon?.invoke(heard) }.getOrNull()
             ?.let { return agir(it, heard, heriter(qui, enAttente.voix), enAttente.conversation, reponse = true) }
-        if (brain != null) return askAi(brain, heard, qui, alternatives, suite = followUp, son = son, sure = sure || ecrit || connue != null, note = if (ecrit) AU_CLAVIER + note else "", passe = if (ecrit) passe() else emptyList())
+        if (brain != null) return askAi(brain, heard, qui, alternatives, suite = followUp, son = son, sure = sure || ecrit || connue != null, note = (if (ecrit) AU_CLAVIER else "") + (if (aLire) A_LIRE else "") + note, pose = aLire, passe = passe(ecrit))
         when (outcome) {
             is MatchOutcome.Confident -> execute(outcome.result, heard, qui)
             is MatchOutcome.Ambiguous -> ask(heard, outcome.top, qui)
@@ -743,7 +748,7 @@ class AssistantPipeline(
 
     private suspend fun askAi(
         brain: TalosIa, entendu: String, qui: Deferred<Locuteur?>?, variantes: List<String> = emptyList(), suite: Boolean = false, consigne: String? = null,
-        son: (() -> ShortArray)? = null, sure: Boolean = false, note: String = "", passe: List<Pair<String, String>> = emptyList()
+        son: (() -> ShortArray)? = null, sure: Boolean = false, note: String = "", pose: Boolean = false, passe: List<Pair<String, String>> = emptyList()
     ) {
         // Devient la vraie phrase si l'IA la fait réécouter.
         var heard = entendu
@@ -807,6 +812,7 @@ class AssistantPipeline(
                     }
                 },
                 note = note,
+                pose = pose,
                 passe = passe
             )
             if (!result.dejaDit) speaker.ajouter(result.texte)
@@ -1124,7 +1130,8 @@ class AssistantPipeline(
         private const val QUELLE_PHRASE = "D'accord. Et qu'est-ce que tu me diras pour le lancer ?"
         private const val SANS_CERVEAU = "Pour la suite, il me faut Gemini. Ajoute-le dans Réglages, Intelligence."
         private const val CONSIGNE = "[Je lance un réflexe que j'ai créé. Fais maintenant ce qu'il demande, avec tes outils, sans m'expliquer la consigne. Pose-moi une question seulement si elle est nécessaire.] "
-        private const val AU_CLAVIER = "\n[Il t'écrit au clavier : ses mots sont les bons, à part une faute de frappe. Ta réponse sera lue à l'écran, pas dite à voix haute.]"
+        private const val AU_CLAVIER = "\n[Il t'écrit au clavier : ses mots sont les bons, à part une faute de frappe.]"
+        private const val A_LIRE = "\n[Ta réponse sera lue à l'écran, pas dite à voix haute : prends le temps d'être juste, et développe un peu plus si la question le mérite.]"
         private const val SE_CORRIGE = "\n[Tu avais mal entendu sa phrase d'avant, il la corrige : réponds à celle-ci, sans en reparler.]"
         private const val PAS_A_TOI = "Je ne lis ces messages qu'à leur propriétaire."
         private const val MESSAGES_LUS = EnvironnementAndroid.MESSAGES_LUS
@@ -1169,7 +1176,7 @@ class AssistantPipeline(
         }
 
         /** Câblage standard, tel qu'utilisé par l'app. */
-        fun create(context: Context, speaker: Speaker, auClavier: () -> Boolean = { false }, voiceYesNo: (suspend ((String) -> Boolean) -> Accord?)? = null): AssistantPipeline {
+        fun create(context: Context, speaker: Speaker, auClavier: () -> Boolean = { false }, phraseRecue: () -> Unit = {}, voiceYesNo: (suspend ((String) -> Boolean) -> Accord?)? = null): AssistantPipeline {
             val repository = AutomationRepository.from(context)
             val executor = ActionExecutor(
                 appContext = context.applicationContext,
@@ -1204,8 +1211,9 @@ class AssistantPipeline(
                         set(value) { ReglagesIa(context).reecoute = value }
                 },
                 reentendus = Reentendus.de(context),
-                passe = { Discussion.de(context).pourIa() },
-                auClavier = auClavier
+                passe = { ecrit -> if (ecrit || Discussion.ouverte.value) Discussion.de(context).pourIa() else emptyList() },
+                auClavier = auClavier,
+                phraseRecue = phraseRecue
             )
         }
     }

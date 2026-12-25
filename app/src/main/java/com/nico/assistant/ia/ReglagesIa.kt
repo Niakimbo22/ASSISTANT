@@ -73,6 +73,19 @@ class ReglagesIa(context: Context) {
         get() = sp.getString(K_CLE, "").orEmpty()
         set(value) = sp.edit().putString(K_CLE, value.trim()).remove(K_MODELE).apply()
 
+    init {
+        // Le choix d'avant valait pour tout ; la voix repart sur le plus rapide (demande de Nico, 25/12).
+        if (sp.contains(ANCIEN_MODE)) sp.edit().apply {
+            if (sp.getString(ANCIEN_MODE, null) != ModeGemini.RAPIDE.name) remove(K_MODELE)
+        }.remove(ANCIEN_MODE).apply()
+    }
+
+    /** Une réponse à lire peut attendre quelques secondes de plus : Gemini réfléchit davantage. */
+    var reflechirALEcrit: Boolean
+        get() = sp.getBoolean(K_REFLECHIR, true)
+        set(value) = sp.edit().putBoolean(K_REFLECHIR, value).apply()
+
+    /** Pour les réponses à voix haute. */
     var modeGemini: ModeGemini
         get() = enumOr(sp.getString(K_MODE, null), ModeGemini.RAPIDE)
         set(value) = sp.edit().putString(K_MODE, value.name).remove(K_MODELE).apply()
@@ -195,7 +208,9 @@ class ReglagesIa(context: Context) {
         private const val K_VOIX = "voix"
         private const val K_CERVEAU = "cerveau"
         private const val K_CLE = "cle_gemini"
-        private const val K_MODE = "mode_gemini"
+        private const val ANCIEN_MODE = "mode_gemini"
+        private const val K_MODE = "mode_voix"
+        private const val K_REFLECHIR = "reflechir_a_l_ecrit"
         private const val K_MODELE = "modele_gemini"
         private const val K_PRENOM = "prenom"
         private const val K_APPELLATION = "appellation"

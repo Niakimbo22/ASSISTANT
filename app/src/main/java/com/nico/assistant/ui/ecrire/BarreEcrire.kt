@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.verrou.Verrou
+import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosMotion
 import com.nico.assistant.ui.theme.IosType
@@ -76,8 +78,30 @@ class Ecrit(
     /** Envoie ; vrai si la phrase corrige ce que Talos avait entendu. */
     val envoyer: (String, Boolean) -> Unit = { _, _ -> },
     val arreter: () -> Unit = {},
-    val parler: () -> Unit = {}
-)
+    val parler: () -> Unit = {},
+    /** Mode Voix : il répond à voix haute. */
+    val voix: Boolean = true,
+    /** En mode Voix, ce qu'il dit s'affiche aussi. */
+    val texteVisible: Boolean = true,
+    val montrerTexte: (Boolean) -> Unit = {},
+    val choisirVoix: (Boolean) -> Unit = {},
+    /** Il touche le champ : Talos se tait et n'écoute plus. */
+    val prendre: () -> Unit = {},
+    private val auClavier: Boolean = actif
+) {
+    val mode: ModeTalos get() = if (auClavier) ModeTalos.ECRIRE else if (voix) ModeTalos.VOIX else ModeTalos.TEXTE
+
+    /** La réponse se dit, sans s'afficher. */
+    val texteCache: Boolean get() = !actif && voix && !texteVisible
+
+    fun changer(vers: ModeTalos) {
+        if (vers == ModeTalos.ECRIRE) return ouvrir("")
+        val depuisLeClavier = mode == ModeTalos.ECRIRE
+        choisirVoix(vers == ModeTalos.VOIX)
+        // Il écoutait déjà : seule la façon de répondre change.
+        if (depuisLeClavier) parler()
+    }
+}
 
 @Composable
 fun rememberEcrit(): Ecrit {
@@ -86,13 +110,20 @@ fun rememberEcrit(): Ecrit {
     val demande by AssistantSession.demande.collectAsState()
     val etat by AssistantSession.state.collectAsState()
     val verrouille = remember(etat::class) { Verrou.estFerme(context) }
-    return remember(actif, demande, verrouille) {
+    val prefs = remember { Prefs(context) }
+    val voix by remember { prefs.suivre { speakReplies } }.collectAsState(prefs.speakReplies)
+    val texteVisible by remember { prefs.suivre { texteVisible } }.collectAsState(prefs.texteVisible)
+    return remember(actif, demande, verrouille, voix, texteVisible) {
         Ecrit(
             actif, demande, !verrouille,
             ouvrir = { AssistantSession.clavier(context, it) },
             envoyer = { texte, corrige -> AssistantSession.ecrire(context, texte, corrige) },
             arreter = AssistantSession::arreter,
-            parler = { AssistantSession.listen(context) }
+            parler = { AssistantSession.listen(context) },
+            voix = voix, texteVisible = texteVisible,
+            montrerTexte = { prefs.texteVisible = it },
+            choisirVoix = { prefs.speakReplies = it },
+            prendre = AssistantSession::prendreLeClavier
         )
     }
 }
@@ -169,7 +200,7 @@ internal fun BarreEcrire(ecrit: Ecrit, brouillon: Brouillon, state: AssistantSta
             cursorBrush = SolidColor(colors.accent),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onAny = { envoyer() }),
-            modifier = Modifier.weight(1f).heightIn(min = 40.dp).focusRequester(focus).semantics { contentDescription = "Écrire à Talos" },
+            modifier = Modifier.weight(1f).heightIn(min = 40.dp).focusRequester(focus).onFocusChanged { if (it.isFocused) ecrit.prendre() }.semantics { contentDescription = "Écrire à Talos" },
             decorationBox = { champ ->
                 Box(Modifier.padding(vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
                     if (brouillon.champ.text.isEmpty()) Text(

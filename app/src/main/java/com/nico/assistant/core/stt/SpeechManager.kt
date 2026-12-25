@@ -369,7 +369,9 @@ class SpeechManager(context: Context) {
         }
     }.flowOn(Dispatchers.Main.immediate)
 
+    /** Quand la réponse s'écrit, rien ne presse : on lui laisse chercher ses mots. */
     private fun reactivite() = Reactivite.de(ReglagesIa(appContext).reactivite)
+        .let { if (it == Reactivite.RAPIDE && !Prefs(appContext).speakReplies) Reactivite.NORMALE else it }
 
     internal fun buildIntent(preferOffline: Boolean = true, soigne: Boolean = false): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {

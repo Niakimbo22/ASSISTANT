@@ -231,7 +231,7 @@ fun SectionGemini(reglages: ReglagesIa, onValide: (Boolean) -> Unit = {}) {
                         if (cle.isNotBlank()) verifier()
                     }
                 )
-                Text(mode.detail, style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
+                Text("À voix haute : ${mode.detail.replaceFirstChar { it.lowercase() }}", style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -298,13 +298,10 @@ fun SectionModeleLocal() {
 /** Ce que Talos a le droit de faire. */
 @Composable
 fun SectionCapacites(reglages: ReglagesIa) {
-    val context = LocalContext.current
     val colors = Ios.colors
-    val prefs = remember { Prefs(context) }
     var piloter by remember { mutableStateOf(reglages.piloter) }
     var conversation by remember { mutableStateOf(reglages.conversation) }
     var memoire by remember { mutableStateOf(reglages.memoire) }
-    var voix by remember { mutableStateOf(prefs.speakReplies) }
     IosSection(header = "Ce que Talos sait faire", separatorInset = 60.dp) {
         row {
             IosRow(
@@ -330,11 +327,37 @@ fun SectionCapacites(reglages: ReglagesIa) {
                 accessory = IosAccessory.Switch(memoire) { memoire = it; reglages.memoire = it }
             )
         }
+    }
+}
+
+/** Voix ou Texte : comment Talos répond quand on lui parle. Le même choix que sur la carte. */
+@Composable
+fun SectionModes() {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val prefs = remember { Prefs(context) }
+    val reglages = remember { ReglagesIa(context) }
+    val voix by remember { prefs.suivre { speakReplies } }.collectAsState(prefs.speakReplies)
+    val texte by remember { prefs.suivre { texteVisible } }.collectAsState(prefs.texteVisible)
+    var reflechir by remember { mutableStateOf(reglages.reflechirALEcrit) }
+    IosSection(header = "Quand tu lui parles", footer = "Se change aussi sur la carte, quand il t'écoute. Si tu lui écris, il répond toujours par écrit.") {
         row {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                IosSegmented(options = listOf(true to "Voix", false to "Texte"), selected = voix, onSelect = { prefs.speakReplies = it })
+                Text(
+                    if (voix) "Il répond à voix haute, le plus vite possible." else "Il se tait, prend son temps et écrit sa réponse.",
+                    style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp)
+                )
+            }
+        }
+        if (voix) row {
+            IosRow(title = "Afficher aussi le texte", accessory = IosAccessory.Switch(texte) { prefs.texteVisible = it })
+        }
+        if (reglages.geminiPossible) row {
             IosRow(
-                title = "Répondre à voix haute",
-                icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.pink) },
-                accessory = IosAccessory.Switch(voix) { voix = it; prefs.speakReplies = it }
+                title = "Réfléchir plus à l'écrit",
+                subtitle = "Gemini répond mieux, en quelques secondes de plus",
+                accessory = IosAccessory.Switch(reflechir) { reflechir = it; reglages.reflechirALEcrit = it }
             )
         }
     }

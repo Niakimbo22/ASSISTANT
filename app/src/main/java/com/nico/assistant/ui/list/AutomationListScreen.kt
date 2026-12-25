@@ -95,8 +95,8 @@ fun AutomationListScreen(
     onMic: () -> Unit,
     onOpenSettings: () -> Unit,
     onEcrire: () -> Unit = {},
-    /** Rouvre la dernière discussion ; `null` s'il n'y en a pas. */
-    onReprendre: (() -> Unit)? = null,
+    /** Ouvre les discussions passées ; `null` s'il n'y en a pas. */
+    onHistorique: (() -> Unit)? = null,
     topBanner: @Composable () -> Unit = {}
 ) {
     val automations by viewModel.automations.collectAsState()
@@ -122,7 +122,7 @@ fun AutomationListScreen(
         },
         bottomInset = 92.dp,
         overlay = {
-            BarreParler(listening = listening, level = voiceLevel, onMic = onMic, onEcrire = onEcrire, onReprendre = onReprendre)
+            BarreParler(listening = listening, level = voiceLevel, onMic = onMic, onEcrire = onEcrire, onHistorique = onHistorique)
             IosToast(
                 message = deleted?.let { "« ${it.name} » supprimé" },
                 actionLabel = "Annuler",
@@ -397,10 +397,10 @@ private fun BoutonCreer(onClick: () -> Unit) {
     }
 }
 
-/** En bas de l'accueil : écrire à Talos, reprendre la discussion, ou lui parler sans dire son nom. */
+/** En bas de l'accueil : écrire à Talos, revoir les discussions passées, ou lui parler sans dire son nom. */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.BarreParler(
-    listening: Boolean, level: Float, onMic: () -> Unit, onEcrire: () -> Unit, onReprendre: (() -> Unit)?
+    listening: Boolean, level: Float, onMic: () -> Unit, onEcrire: () -> Unit, onHistorique: (() -> Unit)?
 ) {
     val colors = Ios.colors
     Row(
@@ -425,10 +425,10 @@ private fun androidx.compose.foundation.layout.BoxScope.BarreParler(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Écris à Talos…", style = IosType.body, color = colors.secondaryLabel, maxLines = 1, modifier = Modifier.weight(1f))
-            if (onReprendre != null) Box(
-                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onReprendre).semantics { contentDescription = "Reprendre la discussion" },
+            if (onHistorique != null) Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onHistorique).semantics { contentDescription = "Discussions passées" },
                 contentAlignment = Alignment.Center
-            ) { Icon(Symbols.ForumFilled, null, tint = colors.secondaryLabel, modifier = Modifier.size(24.dp)) }
+            ) { Icon(Symbols.History, null, tint = colors.secondaryLabel, modifier = Modifier.size(24.dp)) }
         }
         Spacer(Modifier.width(12.dp))
         MicButton(listening, level, onMic)

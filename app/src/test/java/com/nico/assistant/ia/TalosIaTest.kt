@@ -82,6 +82,18 @@ class TalosIaTest {
     private val reecouter = Reponse("", listOf(AppelOutil(CatalogueOutils.REECOUTER)))
 
     @Test
+    fun `passer de la voix a l ecrit garde le fil`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(Reponse("Léonard de Vinci."), Reponse("77 centimètres sur 53."), Reponse("Au Louvre.")))
+        val ia = TalosIa(FauxEnv(listOf(gemini)))
+        ia.traiter("qui a peint la Joconde")
+        ia.traiter("elle mesure combien", pose = true)
+        assertTrue(gemini.systemeRecu, "Léonard de Vinci" in gemini.systemeRecu.orEmpty())
+        val ouvertures = gemini.ouvertures
+        ia.traiter("elle est où", pose = true)
+        assertEquals("même mode : même session", ouvertures, gemini.ouvertures)
+    }
+
+    @Test
     fun `l IA trouve la phrase bizarre et la fait reecouter`() = runTest {
         val gemini = FauxCerveau("Gemini", listOf(reecouter, Reponse("C'est celui qu'on accuse à la place des autres.")))
         val r = TalosIa(FauxEnv(listOf(gemini))).traiter("bouquet misère", reecouter = { "Bouc émissaire" })

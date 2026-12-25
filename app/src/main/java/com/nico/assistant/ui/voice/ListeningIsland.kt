@@ -2,6 +2,7 @@ package com.nico.assistant.ui.voice
 
 import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.ui.ecrire.BarreEcrire
+import com.nico.assistant.ui.ecrire.ChoixMode
 import com.nico.assistant.ui.ecrire.DiscussionPleine
 import com.nico.assistant.ui.ecrire.Ecrit
 import com.nico.assistant.ui.ecrire.Outils
@@ -137,7 +138,7 @@ fun BoxScope.ListeningIsland(
     val ouverte by Discussion.ouverte.collectAsState()
     val pleine = ouverte && ecrit?.discussionVisible == true
     val echanges by Discussion.de(LocalContext.current).echanges.collectAsState()
-    val agrandir: (() -> Unit)? = if (ecrit?.discussionVisible == true && echanges.isNotEmpty()) ({ Discussion.ouverte.value = true }) else null
+    val agrandir: (() -> Unit)? = if (ecrit?.discussionVisible == true && (echanges.isNotEmpty() || state is AssistantState.Ecriture)) ({ Discussion.ouverte.value = true }) else null
     // Une phrase mal entendue se corrige en la touchant.
     val corriger: ((String) -> Unit)? = ecrit?.ouvrir
 
@@ -189,11 +190,11 @@ fun BoxScope.ListeningIsland(
                             if (cartes.isNotEmpty()) {
                                 Column(Modifier.heightIn(max = hauteur).verticalScroll(rememberScrollState())) {
                                     CartesDuHaut(cartes)
-                                    current.lastReply?.let { Text(it, style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(vertical = 10.dp)) }
+                                    current.lastReply?.takeIf { ecrit?.texteCache != true }?.let { Text(it, style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(vertical = 10.dp)) }
                                     CartesDuBas(cartes)
                                 }
                                 Spacer(Modifier.height(12.dp))
-                            } else current.lastReply?.let { reply ->
+                            } else current.lastReply?.takeIf { ecrit?.texteCache != true }?.let { reply ->
                                 Text(reply, style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 3)
                                 Spacer(Modifier.height(12.dp))
                             }
@@ -201,18 +202,25 @@ fun BoxScope.ListeningIsland(
                                 orb = { TalosOrb(size = 44.dp, active = true, level = current.level) },
                                 text = current.partial.ifBlank { if (current.lastReply != null) "À toi…" else "Je t'écoute…" },
                                 secondary = current.partial.isBlank(),
+                                caption = ecrit?.mode?.detail?.takeIf { current.lastReply == null && current.partial.isBlank() },
+                                lignesLegende = 2,
                                 onStop = onStop,
-                                autres = { if (ecrit != null) BoutonClavier { ecrit.ouvrir("") } }
+                                autres = { if (ecrit != null && current.lastReply != null) BoutonClavier { ecrit.ouvrir("") } }
                             )
+                            // En pleine conversation, la carte reste légère.
+                            if (ecrit != null && current.lastReply == null) ChoixMode(ecrit, Modifier.padding(top = 14.dp))
                         }
-                        is AssistantState.Ecriture -> Line(
-                            orb = { TalosOrb(size = 44.dp) },
-                            text = if (current.malEntendu) "J'ai mal entendu ?" else if (current.brouillon.isNotEmpty()) "Modifie ta phrase" else "Dis-moi tout",
-                            caption = if (current.malEntendu) "Corrige ta phrase, je m'en souviendrai" else "Je te réponds par écrit",
-                            lignesLegende = 2,
-                            onStop = onStop,
-                            autres = { if (agrandir != null) BoutonAgrandir(agrandir) }
-                        )
+                        is AssistantState.Ecriture -> {
+                            Line(
+                                orb = { TalosOrb(size = 44.dp) },
+                                text = if (current.malEntendu) "J'ai mal entendu ?" else if (current.brouillon.isNotEmpty()) "Modifie ta phrase" else "Dis-moi tout",
+                                caption = if (current.malEntendu) "Corrige ta phrase, je m'en souviendrai" else "Je te réponds par écrit",
+                                lignesLegende = 2,
+                                onStop = onStop,
+                                autres = { if (agrandir != null) BoutonAgrandir(agrandir) }
+                            )
+                            if (ecrit != null && current.brouillon.isEmpty()) ChoixMode(ecrit, Modifier.padding(top = 14.dp))
+                        }
                         is AssistantState.Thinking -> {
                             Line(
                                 orb = { TalosOrb(size = 44.dp, active = true) },
@@ -265,7 +273,14 @@ fun BoxScope.ListeningIsland(
                         is AssistantState.Failed -> {
                             Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = current.message, onStop = onStop)
                             Spacer(Modifier.height(12.dp))
-                            Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.fillMaxWidth())
+                            Row {
+                                // La voix est en panne : le clavier, lui, marche toujours.
+                                if (ecrit?.actif == false) {
+                                    Pill("Écrire", primary = false, onClick = { ecrit.ouvrir("") }, modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.weight(1f))
+                            }
                         }
                         is AssistantState.Done -> {
                             val report = current.report
@@ -305,6 +320,7 @@ fun BoxScope.ListeningIsland(
         pleine, state, ecrit, brouillon,
         onFermer = {
             Discussion.ouverte.value = false
+            Discussion.historiqueOuvert.value = false
             onStop()
         },
         onConfirm = onConfirm, onChoose = onChoose, onRetry = onRetry
@@ -377,6 +393,11 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
             )
             if (ecrit != null) Icon(Symbols.Edit, null, tint = colors.tertiaryLabel, modifier = Modifier.padding(start = 6.dp).size(15.dp))
         }
+        if (ecrit != null && !ecrit.actif && ecrit.voix) IosBarButton(
+            icon = Symbols.Notes, onClick = { ecrit.montrerTexte(!ecrit.texteVisible) },
+            color = if (ecrit.texteVisible) colors.accent else colors.secondaryLabel,
+            contentDescription = if (ecrit.texteVisible) "Cacher le texte" else "Afficher le texte"
+        )
         if (agrandir != null) BoutonAgrandir(agrandir)
         IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Fermer")
     }
@@ -385,7 +406,9 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         CartesDuHaut(cartes)
-        TexteRiche(answer.riche.ifBlank { answer.reply })
+        if (ecrit?.texteCache != true) TexteRiche(answer.riche.ifBlank { answer.reply })
+        // Rien à lire : l'orbe prend la place et parle.
+        else if (cartes.isEmpty()) Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) { TalosOrb(size = 116.dp, active = true, level = 4f) }
         CartesDuBas(cartes)
     }
     // Ce qu'une carte montre déjà ne se répète pas en dessous.

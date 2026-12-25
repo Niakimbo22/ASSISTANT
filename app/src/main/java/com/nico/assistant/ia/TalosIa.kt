@@ -58,6 +58,9 @@ interface EnvironnementIa {
     /** Cerveaux utilisables, par ordre de préférence. Vide : IA désactivée ou pas configurée. */
     fun cerveaux(): List<Cerveau>
 
+    /** @param pose la réponse sera lue, pas dite : le cerveau peut réfléchir plus longtemps */
+    fun cerveaux(pose: Boolean): List<Cerveau> = cerveaux()
+
     /**
      * @param invite quelqu'un d'autre que l'utilisateur parle : rien de personnel
      * @param verrouille téléphone verrouillé et voix pas reconnue : rien que l'inoffensif
@@ -103,6 +106,9 @@ class TalosIa(
     private var cerveauSession: Cerveau? = null
     private var outilsSession: List<OutilIa> = emptyList()
     private var dernierUsage = 0L
+
+    /** Le cerveau de la conversation est celui qui prend son temps. */
+    private var posee = false
 
     /** Derniers échanges, pour changer de cerveau en cours de route sans perdre le fil. */
     private val fil = ArrayDeque<Pair<String, String>>()
@@ -176,6 +182,7 @@ class TalosIa(
      * @param verrouille téléphone verrouillé et voix pas reconnue
      * @param reecouter rend ce qui a vraiment été dit ; `null` s'il faut le lui faire redire
      * @param note à savoir pour cette phrase seulement : il écrit au clavier, il se corrige
+     * @param pose la réponse sera lue, pas dite : on peut réfléchir davantage
      * @param passe la discussion affichée, pour la reprendre quand le fil s'est perdu
      */
     suspend fun traiter(
@@ -188,9 +195,10 @@ class TalosIa(
         verrouille: Boolean = false,
         reecouter: (suspend () -> String?)? = null,
         note: String = "",
+        pose: Boolean = false,
         passe: List<Pair<String, String>> = emptyList()
     ): ResultatIa {
-        val candidats = env.cerveaux()
+        val candidats = env.cerveaux(pose)
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
         if (!enConversation) {
             oublierFil()
@@ -210,6 +218,12 @@ class TalosIa(
             oublierFil()
             avecInvite = invite
             verrouillee = verrouille
+        }
+
+        // De la voix à l'écrit, ou l'inverse : un autre cerveau prend la suite, et le fil lui est rappelé.
+        if (pose != posee) {
+            fermerSession()
+            posee = pose
         }
 
         // La conversation garde son cerveau, sauf s'il n'était qu'un remplaçant : l'IA du

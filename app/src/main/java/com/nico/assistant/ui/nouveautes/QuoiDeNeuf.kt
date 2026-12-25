@@ -67,11 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("⌨️", "Écris-moi", "En bas de l'accueil, ou avec le petit clavier quand je t'écoute. Je réponds sans faire de bruit"),
-    Nouveaute("💬", "On garde la discussion", "Agrandis la carte pour tout relire et continuer. « Nouvelle » l'efface"),
-    Nouveaute("✏️", "J'ai mal entendu ?", "Touche ta phrase et corrige-la. La prochaine fois, je comprendrai du premier coup"),
-    Nouveaute("📌", "Des widgets tout neufs", "Une barre pour m'écrire, un bouton pour me parler. Réglages, Sur l'écran d'accueil"),
-    Nouveaute("📣", "J'entends mieux mon nom", "Même avec du bruit ou de la musique")
+    Nouveaute("🎛️", "Trois façons de discuter", "Voix, Texte ou Écrire : choisis sur la carte, quand je t'écoute"),
+    Nouveaute("🗣️", "Voix, sans le texte", "Touche les petites lignes à côté de ma réponse pour cacher ce que je dis"),
+    Nouveaute("🧠", "À l'écrit, je réfléchis plus", "À voix haute je vais vite, par écrit je prends quelques secondes de plus"),
+    Nouveaute("💬", "Une page blanche à chaque fois", "Tes anciennes discussions sont rangées à part : rouvre-les, ou efface-les"),
+    Nouveaute("📌", "Des widgets tout neufs", "Une barre pour m'écrire, un bouton pour me parler. Réglages, Sur l'écran d'accueil")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

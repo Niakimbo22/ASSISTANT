@@ -45,8 +45,8 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
-/** Combien le modèle réfléchit avant de répondre : pour parler, pour un petit plan, pour un vrai casse-tête. */
-enum class Reflexion { MINIMALE, LEGERE, POUSSEE }
+/** Combien le modèle réfléchit avant de répondre : pour parler, pour un petit plan, pour écrire, pour un vrai casse-tête. */
+enum class Reflexion { MINIMALE, LEGERE, POSEE, POUSSEE }
 
 /** Réponse HTTP brute. */
 data class ReponseHttp(val code: Int, val corps: String)
@@ -154,6 +154,9 @@ class CerveauGemini(
     /** Les modèles les plus rapides, avec juste assez de réflexion pour un petit plan. */
     override fun vif(): Cerveau = CerveauGemini(cle, ModeGemini.RAPIDE.ordre.first(), http, ModeGemini.RAPIDE.ordre, horloge, Reflexion.LEGERE)
 
+    /** Pour une réponse à lire : un modèle plus malin, qui prend le temps de réfléchir. */
+    fun pose(): Cerveau = CerveauGemini(cle, ModeGemini.MALIN.ordre.first(), http, ModeGemini.MALIN.ordre, horloge, Reflexion.POSEE)
+
     /** Le modèle qui a répondu en dernier. */
     var dernierModele: String = modele
         private set
@@ -235,7 +238,7 @@ class CerveauGemini(
             val dire = { e: Essai, morceau: String -> if (gagnant.compareAndSet(null, e) || gagnant.get() === e) surTexte(morceau) }
             val a = Essai(premier, this, dire).also { enCours = it }
             // Une vraie horloge : le réseau, lui, n'avance pas plus vite dans un test.
-            val patience = if (second == null) null else async(Dispatchers.Default) { delay(SECOURS_MS) }
+            val patience = if (second == null) null else async(Dispatchers.Default) { delay(if (reflexion == Reflexion.POSEE) SECOURS_POSE_MS else SECOURS_MS) }
             val aTemps = patience == null || select {
                 a.debut.onAwait { true }
                 a.reponse.onAwait { true }
@@ -320,7 +323,7 @@ class CerveauGemini(
         private suspend fun demander(essai: Essai): ReponseHttp {
             val modele = essai.modele
             val niveau = if (cleReflexion(modele) in SANS_REFLEXION) null else FormatGemini.reflexion(modele, reflexion)
-            val requete = FormatGemini.requete(systeme, contenus.toList(), outils, niveau, profond)
+            val requete = FormatGemini.requete(systeme, contenus.toList(), outils, niveau, reflexion)
             return http.postFlux("$BASE/models/$modele:streamGenerateContent?alt=sse", mapOf("x-goog-api-key" to cle), requete.toString(), essai::recu)
         }
 
@@ -346,6 +349,9 @@ class CerveauGemini(
 
         /** Sans un mot au bout de ce délai, on demande aussi à un second modèle. */
         private const val SECOURS_MS = 1_800L
+
+        /** Celui qui réfléchit se tait plus longtemps, sans être en panne. */
+        private const val SECOURS_POSE_MS = 9_000L
         private const val PAUSE_LENT_MS = 90_000L
         private const val PAUSE_SURCHARGE_MS = 60_000L
         private const val PAUSE_QUOTA_MS = 5 * 60_000L
@@ -477,8 +483,8 @@ object FormatGemini {
      * Gemini 3 se règlent par niveau, les 2.5 par budget ; Flash-Lite 2.5 ne réfléchit pas.
      */
     fun reflexion(modele: String, voulue: Reflexion = Reflexion.MINIMALE): JsonObject? = if (voulue != Reflexion.MINIMALE) when {
-        modele.startsWith("gemini-3") -> buildJsonObject { put("thinkingLevel", if (voulue == Reflexion.POUSSEE) "high" else "low") }
-        modele.startsWith("gemini-2.5") -> buildJsonObject { put("thinkingBudget", if (voulue == Reflexion.POUSSEE) 8192 else 1024) }
+        modele.startsWith("gemini-3") -> buildJsonObject { put("thinkingLevel", when (voulue) { Reflexion.POUSSEE -> "high"; Reflexion.POSEE -> "medium"; else -> "low" }) }
+        modele.startsWith("gemini-2.5") -> buildJsonObject { put("thinkingBudget", when (voulue) { Reflexion.POUSSEE -> 8192; Reflexion.POSEE -> 3072; else -> 1024 }) }
         else -> null
     } else when {
         modele.startsWith("gemini-3") -> buildJsonObject { put("thinkingLevel", if ("lite" in modele) "minimal" else "low") }
@@ -524,7 +530,7 @@ object FormatGemini {
         }
     }
 
-    fun requete(systeme: String, contenus: List<JsonObject>, outils: List<OutilIa>, reflexion: JsonObject? = null, profond: Boolean = false): JsonObject = buildJsonObject {
+    fun requete(systeme: String, contenus: List<JsonObject>, outils: List<OutilIa>, reflexion: JsonObject? = null, voulue: Reflexion = Reflexion.MINIMALE): JsonObject = buildJsonObject {
         putJsonObject("systemInstruction") {
             putJsonArray("parts") { add(buildJsonObject { put("text", systeme) }) }
         }
@@ -537,7 +543,7 @@ object FormatGemini {
         putJsonObject("generationConfig") {
             put("temperature", 0.7)
             // La réflexion compte dans ce plafond : trop bas, la réponse s'arrête en pleine phrase.
-            put("maxOutputTokens", if (profond) 32_768 else 4096)
+            put("maxOutputTokens", when (voulue) { Reflexion.POUSSEE -> 32_768; Reflexion.POSEE -> 16_384; else -> 4096 })
             reflexion?.let { put("thinkingConfig", it) }
         }
     }

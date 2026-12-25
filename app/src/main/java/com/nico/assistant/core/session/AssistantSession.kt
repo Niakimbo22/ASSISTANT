@@ -17,6 +17,7 @@ import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.MainActivity
 import com.nico.assistant.core.moteur.Accord
@@ -58,6 +59,10 @@ object AssistantSession {
 
     private const val TAG = "NICO_SESSION"
 
+    /** Le temps de lire une petite question avant que le micro ne se rouvre. */
+    private const val LIRE_LA_QUESTION_MS = 1_200L
+    private const val QUESTION_COURTE = 120
+
     /** Entre la fin de sa phrase et la réouverture du micro. */
     private const val TEMPS_MORT_MS = 350L
 
@@ -73,12 +78,21 @@ object AssistantSession {
     private lateinit var appContext: Context
 
     private val pipeline: AssistantPipeline by lazy {
-        AssistantPipeline.create(appContext, speaker, voiceYesNo = { autre -> ecouterAccordSiVoix(autre) }, auClavier = { _ecrit.value })
+        AssistantPipeline.create(appContext, speaker, voiceYesNo = { autre -> ecouterAccordSiVoix(autre) }, auClavier = { _ecrit.value }, phraseRecue = { if (enTexte) _ecrit.value = true })
     }
+
+    /** Il tape, ou vient d'ouvrir le clavier : inutile d'écouter sa réponse. */
+    private val tape = MutableStateFlow(false)
+
+    /** Demandé depuis le bouton des écouteurs, le téléphone dans la poche : la réponse se dit, quel que soit le mode. */
+    private var sansEcran = false
+
+    /** Mode Texte : on lui parle, il répond par écrit. */
+    private val enTexte get() = !sansEcran && !Prefs(appContext).speakReplies
 
     private val _ecrit = MutableStateFlow(false)
 
-    /** L'échange se fait au clavier : le micro reste fermé et Talos répond par écrit (choix de Nico). */
+    /** La réponse s'écrit : Talos se tait et la carte reste ouverte. Toujours au clavier ; à la voix, en mode Texte. */
     val ecrit: StateFlow<Boolean> = _ecrit.asStateFlow()
 
     private val _lecture = MutableStateFlow<String?>(null)
@@ -97,7 +111,7 @@ object AssistantSession {
     /** Respecte le réglage « Réponses à voix haute ». */
     private val speaker = object : Speaker {
         private val tts get() = TtsManager.shared(appContext)
-        private val aVoixHaute get() = !_ecrit.value && Prefs(appContext).speakReplies
+        private val aVoixHaute get() = !_ecrit.value && (sansEcran || Prefs(appContext).speakReplies)
 
         override fun speak(text: String) {
             if (aVoixHaute) tts.speak(text)
@@ -121,6 +135,15 @@ object AssistantSession {
             Vocabulaire.rafraichir(appContext)
             // Un schéma finit de se dessiner après la réponse : il rejoint la discussion.
             scope.launch { Cartes.flux.collect { discussion.montrer(it) } }
+            // La carte s'est refermée : la prochaine fois repart à neuf.
+            scope.launch {
+                pipeline.state.collect {
+                    if (it is AssistantState.Idle) {
+                        _ecrit.value = false
+                        tape.value = false
+                    }
+                }
+            }
             scope.launch { pipeline.state.collect { if (it is AssistantState.Thinking) _demande.value = it.heard } }
             scope.launch { pipeline.state.collect { if (it is AssistantState.Running && !it.surPlace) derniereAction = System.currentTimeMillis() } }
         }
@@ -143,6 +166,8 @@ object AssistantSession {
         job?.cancel()
         taireLecture()
         _ecrit.value = false
+        tape.value = false
+        sansEcran = parEcouteurs
         val tts = TtsManager.shared(appContext)
         // Talos parlait encore : il se tait, sinon le micro l'entendrait.
         tts.stop()
@@ -184,22 +209,37 @@ object AssistantSession {
         var coupe = dejaCoupe
         var current = pipeline.state.value
         var derniere = current as? AssistantState.Answered
-        while (!_ecrit.value && (coupe || (current as? AssistantState.Answered)?.followUp == true)) {
+        while (coupe || rouvrir(current)) {
             // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
-            if (!coupe) delay(TEMPS_MORT_MS)
-            if (_ecrit.value) break
+            if (!coupe) delay(if (_ecrit.value) LIRE_LA_QUESTION_MS else TEMPS_MORT_MS)
+            if (tape.value) break
+            _ecrit.value = false
             coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply, parEcouteurs = ecouteurs, bip = true)
             current = pipeline.state.value
             (current as? AssistantState.Answered)?.let { derniere = it }
         }
-        // Personne n'a rien ajouté : on lui laisse regarder les images.
-        if (current is AssistantState.Idle && !pipeline.arrete && Cartes.flux.value.isNotEmpty()) derniere?.let(pipeline::remontrer)
+        // Personne n'a rien ajouté : on lui laisse regarder les images, ou lire la question.
+        if (current is AssistantState.Idle && !pipeline.arrete && (enTexte || Cartes.flux.value.isNotEmpty())) derniere?.let {
+            pipeline.remontrer(it)
+            _ecrit.value = enTexte
+        }
+    }
+
+    /**
+     * Le micro se rouvre-t-il tout seul ? À l'écrit, seulement si Talos vient de poser une petite
+     * question : sinon la carte changerait pendant qu'on lit. Le bouton micro, lui, est toujours là.
+     */
+    private fun rouvrir(etat: AssistantState): Boolean {
+        val reponse = (etat as? AssistantState.Answered)?.takeIf { it.followUp } ?: return false
+        if (!_ecrit.value) return true
+        return !tape.value && reponse.reply.length < QUESTION_COURTE && reponse.reply.trimEnd().endsWith("?")
     }
 
     /** Lance un raccourci sans qu'on l'ait dit : il peut poser ses questions et écouter les réponses. */
     fun essayer(context: Context, automation: Automation) {
         init(context)
         _ecrit.value = false
+        tape.value = false
         sansPhrase { pipeline.essayer(automation) }
     }
 
@@ -214,7 +254,7 @@ object AssistantSession {
             try {
                 discussion.commencer()
                 faire()
-                consigner(ecrit = _ecrit.value)
+                consigner(ecrit = tape.value)
                 if ((pipeline.state.value as? AssistantState.Answered)?.followUp == true) tts.awaitSilence(timeoutMs = 120_000)
                 poursuivre()
             } catch (e: CancellationException) {
@@ -251,7 +291,7 @@ object AssistantSession {
                 }
                 discussion.commencer()
                 pipeline.listenAndRun(followUp, lastReply, discret, avant)
-                consigner(ecrit = _ecrit.value, suite = followUp)
+                consigner(ecrit = tape.value, suite = followUp)
                 if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = 120_000)
             }
             // Demande entendue : les écouteurs repassent en bonne qualité pour la réponse.
@@ -339,16 +379,16 @@ object AssistantSession {
 
     /** Une réponse sans suite reste le temps d'être lue, puis la carte se referme. */
     private suspend fun rangerReponse() {
-        // Au clavier, c'est lui qui referme.
-        if (_ecrit.value) return
         val reponse = pipeline.state.value as? AssistantState.Answered ?: return
-        val lecture = if (Cartes.flux.value.isNotEmpty()) 25_000L else if (Prefs(appContext).speakReplies) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
+        // À l'écrit, c'est lui qui referme. Sauf « Lampe allumée », demandé à la voix : vu, et rangé.
+        if (tape.value || _ecrit.value && reponse.brain != AssistantPipeline.SUR_LE_TELEPHONE) return
+        val lecture = if (Cartes.flux.value.isNotEmpty()) 25_000L else if (!enTexte) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
         // La carte ne disparaît jamais pendant qu'il parle encore.
         TtsManager.shared(appContext).awaitSilence(timeoutMs = 120_000)
         delay(lecture)
         // Une image ou la météo en plein écran se regarde le temps qu'on veut.
         Cartes.agrandie.first { it == null }
-        if (!_ecrit.value) pipeline.ranger(reponse)
+        if (!tape.value) pipeline.ranger(reponse)
     }
 
     /** Referme la carte une fois la phrase en cours terminée (résultat d'un raccourci). */
@@ -370,6 +410,7 @@ object AssistantSession {
         TtsManager.shared(appContext).stop()
         pipeline.cancel()
         _ecrit.value = false
+        tape.value = false
     }
 
     // --- Au clavier ---------------------------------------------------------------
@@ -381,9 +422,11 @@ object AssistantSession {
     fun clavier(context: Context, brouillon: String = "") {
         init(context)
         val etat = pipeline.state.value
-        val dejaLa = _ecrit.value
-        _ecrit.value = true
-        TtsManager.shared(appContext).stop()
+        val dejaLa = tape.value
+        // Il arrive pour écrire : page blanche, l'ancienne discussion ne vient pas brouiller la nouvelle.
+        val arrive = etat is AssistantState.Idle || etat is AssistantState.Listening && etat.lastReply == null
+        if (arrive && brouillon.isEmpty() && !Discussion.ouverte.value) pageBlanche()
+        prendreLeClavier()
         taireLecture()
         if (brouillon.isEmpty() && (occupe(etat) || etat is AssistantState.Answered || etat is AssistantState.Confirming)) return
         // Le micro attendait un nom : il se ferme, les choix restent à l'écran.
@@ -392,6 +435,14 @@ object AssistantSession {
         job?.cancel()
         scope.launch { pipeline.prechauffer() }
         pipeline.ecrire(brouillon)
+    }
+
+    /** Il touche le champ de la carte : ce qui est affiché reste, Talos se tait et n'écoute plus. */
+    fun prendreLeClavier() {
+        if (!::appContext.isInitialized) return
+        _ecrit.value = true
+        tape.value = true
+        TtsManager.shared(appContext).stop()
     }
 
     /** Talos travaille : la phrase suivante attend, ou on l'arrête. */
@@ -404,6 +455,7 @@ object AssistantSession {
         val phrase = texte.trim()
         if (phrase.isEmpty()) return
         _ecrit.value = true
+        tape.value = true
         if (pipeline.repondreALaQuestion(phrase)) return
         val choix = pipeline.state.value as? AssistantState.Choosing
         choix?.let { pickAnswer(listOf(phrase), it.choices) }?.let { return choose(it, choix.heard) }
@@ -427,7 +479,7 @@ object AssistantSession {
 
     /** Bouton « Réessayer » : au clavier, la même phrase repart ; à la voix, il réécoute. */
     fun reessayer(context: Context) {
-        if (!_ecrit.value || dernierTexte.isEmpty()) return listen(context)
+        if (!tape.value || dernierTexte.isEmpty()) return listen(context)
         discussion.echanges.value.lastOrNull()?.takeIf { it.souci && it.toi == dernierTexte }?.let { discussion.retirer(it.id) }
         ecrire(context, dernierTexte)
     }
@@ -442,6 +494,7 @@ object AssistantSession {
         if (_demande.value.isNotBlank()) discussion.ajouter(_demande.value, dit.ifBlank { "Arrêté." }, souci = dit.isBlank())
         pipeline.cancel()
         _ecrit.value = true
+        tape.value = true
         pipeline.ecrire(clavier = false)
     }
 
@@ -480,6 +533,8 @@ object AssistantSession {
     private fun consigner(ecrit: Boolean, suite: Boolean = false) {
         val etat = pipeline.state.value
         val cartes = Cartes.flux.value
+        // À la voix, le fil se perd au bout de quelques minutes : la discussion affichée aussi.
+        if (!ecrit && !Discussion.ouverte.value && discussion.perimee(TalosIa.FIL_MS)) discussion.nouvelle()
         when (etat) {
             is AssistantState.Answered -> {
                 val discute = ecrit || suite || Discussion.ouverte.value || etat.followUp || etat.brain != AssistantPipeline.SUR_LE_TELEPHONE
@@ -497,13 +552,36 @@ object AssistantSession {
         if (::appContext.isInitialized) pipeline.answerConfirmation(yes)
     }
 
-    /** Repart de zéro : la discussion affichée s'efface et l'IA oublie le fil, pas ce qu'elle a mémorisé. */
+    /** La discussion en cours part dans l'historique, et l'IA en oublie le fil. */
+    private fun pageBlanche() {
+        pipeline.forgetConversation()
+        discussion.nouvelle()
+    }
+
+    /** Rouvre une ancienne discussion : l'IA en retrouve les derniers échanges. */
+    fun reprendre(context: Context, id: Long) {
+        init(context)
+        cancel()
+        pipeline.forgetConversation()
+        discussion.reprendre(id)
+        Discussion.historiqueOuvert.value = false
+    }
+
+    /** Depuis l'accueil : l'historique, en plein écran. */
+    fun historique(context: Context) {
+        init(context)
+        pageBlanche()
+        Discussion.historiqueOuvert.value = true
+        Discussion.ouverte.value = true
+    }
+
+    /** Repart de zéro : la discussion se range et l'IA oublie le fil, pas ce qu'elle a mémorisé. */
     fun newConversation() {
         if (!::appContext.isInitialized) return
         val auClavier = _ecrit.value
         cancel()
-        pipeline.forgetConversation()
-        discussion.vider()
+        pageBlanche()
+        Discussion.historiqueOuvert.value = false
         if (auClavier) clavier(appContext)
     }
 
@@ -530,11 +608,11 @@ object AssistantSession {
 
     /** Pendant un échange écrit, ou dès que le clavier s'ouvre, la question ne se répond plus à la voix. */
     private suspend fun ecouterAccordSiVoix(autre: (String) -> Boolean): Accord? = coroutineScope {
-        if (_ecrit.value) return@coroutineScope null
+        if (tape.value) return@coroutineScope null
         val oral = async { ecouterAccord(autre) }
         val clavier = launch {
             // Il ouvre le clavier pendant la question : le micro se ferme, les boutons restent.
-            _ecrit.first { it }
+            tape.first { it }
             oral.cancel()
         }
         try {

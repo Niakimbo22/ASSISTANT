@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -61,7 +62,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.core.discussion.Conversation
 import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.discussion.Echange
 import com.nico.assistant.core.matching.MatchResult
@@ -109,7 +112,11 @@ internal fun DiscussionPleine(
         val cartes by discussion.cartes.collectAsState()
         val foyer = LocalFocusManager.current
         val colors = Ios.colors
-        BackHandler(onBack = onFermer)
+        val anciennes by discussion.historique.collectAsState()
+        val historique by Discussion.historiqueOuvert.collectAsState()
+        val context = LocalContext.current
+        fun rouvrir(id: Long) = AssistantSession.reprendre(context, id)
+        BackHandler { if (historique) Discussion.historiqueOuvert.value = false else onFermer() }
         IosBackground {
             Column(
                 Modifier
@@ -120,14 +127,23 @@ internal fun DiscussionPleine(
             ) {
                 Box(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp)) {
                     IosBarButton(icon = Symbols.KeyboardArrowDown, onClick = onFermer, contentDescription = "Fermer la discussion", modifier = Modifier.align(Alignment.CenterStart))
-                    Text("Talos", style = IosType.headline, color = colors.label, modifier = Modifier.align(Alignment.Center))
-                    if (echanges.isNotEmpty()) IosBarButton(
-                        text = "Nouvelle", onClick = AssistantSession::newConversation, contentDescription = "Nouvelle discussion, efface celle-ci",
-                        modifier = Modifier.align(Alignment.CenterEnd)
-                    )
+                    Text(if (historique) "Discussions" else "Talos", style = IosType.headline, color = colors.label, modifier = Modifier.align(Alignment.Center))
+                    Row(Modifier.align(Alignment.CenterEnd)) {
+                        if (!historique && anciennes.isNotEmpty()) IosBarButton(
+                            icon = Symbols.History, onClick = {
+                                foyer.clearFocus()
+                                Discussion.historiqueOuvert.value = true
+                            }, contentDescription = "Discussions passées"
+                        )
+                        if (historique || echanges.isNotEmpty()) IosBarButton(icon = Symbols.Add, onClick = AssistantSession::newConversation, contentDescription = "Nouvelle discussion")
+                    }
+                }
+                if (historique) {
+                    Historique(echanges, anciennes, Modifier.weight(1f), onContinuer = { Discussion.historiqueOuvert.value = false }, onRouvrir = ::rouvrir, onEffacer = discussion::supprimer)
+                    return@IosBackground
                 }
                 val direct = enDirect(state)
-                if (echanges.isEmpty() && !direct) Accueil(Modifier.weight(1f)) { ecrit.envoyer(it, false) }
+                if (echanges.isEmpty() && !direct) Accueil(Modifier.weight(1f), anciennes, ::rouvrir) { ecrit.envoyer(it, false) }
                 else {
                     val liste = rememberLazyListState()
                     // Une nouvelle demande : on revient en bas, même si on relisait plus haut.
@@ -319,7 +335,7 @@ internal fun moment(quand: Long, maintenant: Long): String {
 
 /** Rien encore : quoi lui écrire, en un toucher. */
 @Composable
-private fun Accueil(modifier: Modifier, onExemple: (String) -> Unit) {
+private fun Accueil(modifier: Modifier, anciennes: List<Conversation>, onRouvrir: (Long) -> Unit, onExemple: (String) -> Unit) {
     val colors = Ios.colors
     Column(
         modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp, vertical = 24.dp),
@@ -343,6 +359,58 @@ private fun Accueil(modifier: Modifier, onExemple: (String) -> Unit) {
                     .clickable(role = Role.Button) { onExemple(exemple) }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
             )
+        }
+        if (anciennes.isNotEmpty()) {
+            Text("Reprendre", style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 22.dp, bottom = 2.dp))
+            anciennes.take(2).forEach { c ->
+                Row(
+                    Modifier.widthIn(max = 340.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { onRouvrir(c.id) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Symbols.History, null, tint = colors.secondaryLabel, modifier = Modifier.size(18.dp))
+                    Text(c.titre, style = IosType.subheadline, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Toutes les discussions, la plus récente d'abord. Toucher une ligne la rouvre. */
+@Composable
+private fun Historique(
+    enCours: List<Echange>, anciennes: List<Conversation>, modifier: Modifier,
+    onContinuer: () -> Unit, onRouvrir: (Long) -> Unit, onEffacer: (Long) -> Unit
+) {
+    // Effacer se touche deux fois : ça ne se rattrape pas.
+    var aEffacer by remember { mutableStateOf<Long?>(null) }
+    LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (enCours.isNotEmpty()) item(key = "en cours") { Ligne(Conversation(enCours), "En cours", false, onContinuer, null) }
+        items(anciennes, key = { it.id }) { c ->
+            Ligne(c, moment(c.quand, System.currentTimeMillis()), aEffacer == c.id, { onRouvrir(c.id) }) {
+                if (aEffacer == c.id) onEffacer(c.id) else aEffacer = c.id
+            }
+        }
+        if (enCours.isEmpty() && anciennes.isEmpty()) item {
+            Text("Rien pour l'instant", style = IosType.subheadline, color = Ios.colors.secondaryLabel, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 60.dp))
+        }
+    }
+}
+
+@Composable
+private fun Ligne(c: Conversation, quand: String, confirmer: Boolean, onClick: () -> Unit, onEffacer: (() -> Unit)?) {
+    val colors = Ios.colors
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.cell).clickable(role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(c.titre, style = IosType.headline, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(c.echanges.last().talos.replace('\n', ' '), style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            Text(quand, style = IosType.caption, color = colors.tertiaryLabel, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (onEffacer != null) {
+            if (confirmer) IosBarButton(text = "Effacer", onClick = onEffacer, color = colors.red)
+            else Outil(Symbols.Delete, "Effacer cette discussion", false, onEffacer)
         }
     }
 }

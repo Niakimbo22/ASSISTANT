@@ -251,6 +251,8 @@ class RecetteTest {
         assertEquals("{\"thinkingLevel\":\"high\"}", FormatGemini.reflexion("gemini-3.8-flash", Reflexion.POUSSEE).toString())
         assertEquals("{\"thinkingLevel\":\"low\"}", FormatGemini.reflexion("gemini-3.8-flash").toString())
         assertEquals("{\"thinkingBudget\":8192}", FormatGemini.reflexion("gemini-2.5-flash", Reflexion.POUSSEE).toString())
+        assertEquals("{\"thinkingLevel\":\"medium\"}", FormatGemini.reflexion("gemini-3.8-flash", Reflexion.POSEE).toString())
+        assertEquals("{\"thinkingLevel\":\"minimal\"}", FormatGemini.reflexion("gemini-3.5-flash-lite").toString())
     }
 
     @Test

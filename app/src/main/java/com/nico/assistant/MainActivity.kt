@@ -208,6 +208,7 @@ private fun AppRoot(
     val voiceState by voiceViewModel.state.collectAsState()
     val ecrit = rememberEcrit()
     val echanges by Discussion.de(context).echanges.collectAsState()
+    val anciennes by Discussion.de(context).historique.collectAsState()
     val shizukuState by ShizukuManager.shared().state.collectAsState()
     val talosStatus by TalosService.status.collectAsState()
     val resume = rememberResumeCount()
@@ -396,7 +397,7 @@ private fun AppRoot(
                         },
                         onOpenSettings = { push(Screen.SETTINGS) },
                         onEcrire = { ecrit.ouvrir("") },
-                        onReprendre = if (echanges.isEmpty()) null else ({ Discussion.ouverte.value = true }),
+                        onHistorique = if (echanges.isEmpty() && anciennes.isEmpty()) null else ({ AssistantSession.historique(context) }),
                         topBanner = { BandeauMiseAJour() }
                     )
 
