@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.core.view.WindowCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -51,6 +53,8 @@ class NavigationTest {
             avancer()
             compose.onNodeWithText("Intelligence").assertExists()
 
+            compose.onNodeWithText("Intelligence").performTouchInput { swipeUp(startY = 0f, endY = -350f, durationMillis = 600) }
+            avancer()
             compose.onNodeWithText("Clair").performClick()
             avancer()
             scenario.onActivity {

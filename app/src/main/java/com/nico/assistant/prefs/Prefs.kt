@@ -1,6 +1,11 @@
 package com.nico.assistant.prefs
 
 import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Accès centralisé aux préférences (SharedPreferences).
@@ -118,10 +123,23 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_WAKE_CHIME, true)
         set(value) = sp.edit().putBoolean(KEY_WAKE_CHIME, value).apply()
 
-    /** L'assistant répond à voix haute (sinon : seulement à l'écran et en vibrant). */
+    /** Mode Voix : quand on lui parle, il répond à voix haute. Sinon, mode Texte : il écrit sa réponse. */
     var speakReplies: Boolean
         get() = sp.getBoolean(KEY_SPEAK_REPLIES, true)
         set(value) = sp.edit().putBoolean(KEY_SPEAK_REPLIES, value).apply()
+
+    /** En mode Voix, afficher aussi ce qu'il dit. */
+    var texteVisible: Boolean
+        get() = sp.getBoolean(KEY_TEXTE_VISIBLE, true)
+        set(value) = sp.edit().putBoolean(KEY_TEXTE_VISIBLE, value).apply()
+
+    /** Une valeur, et ses changements : la carte et les réglages montrent toujours la même chose. */
+    fun <T> suivre(lire: Prefs.() -> T): Flow<T> = callbackFlow {
+        val ecoute = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> trySend(lire()) }
+        sp.registerOnSharedPreferenceChangeListener(ecoute)
+        trySend(lire())
+        awaitClose { sp.unregisterOnSharedPreferenceChangeListener(ecoute) }
+    }.distinctUntilChanged()
 
     /** Apparence : AUTO, LIGHT ou DARK (nom de l'énum `Appearance`). */
     var appearance: String
@@ -136,6 +154,7 @@ class Prefs(context: Context) {
         // Doit correspondre au chemin déclaré dans backup_rules.xml.
         const val FILE = "nico_assistant_prefs"
         private const val KEY_MUSIC_PKG = "music_package"
+        private const val KEY_TEXTE_VISIBLE = "texte_visible"
         private const val KEY_AUTO_LISTEN = "auto_listen"
         private const val KEY_CONFIDENT = "match_confident"
         private const val KEY_FLOOR = "match_floor"

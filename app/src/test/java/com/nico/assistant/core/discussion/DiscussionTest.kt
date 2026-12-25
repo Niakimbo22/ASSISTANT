@@ -24,7 +24,7 @@ class DiscussionTest {
     private fun ouvrir() = Discussion(fichier, { maintenant }) { it() }
 
     @Test
-    fun `on la retrouve en rouvrant, et Nouvelle l efface pour de bon`() {
+    fun `on la retrouve en rouvrant, et tout effacer efface pour de bon`() {
         ouvrir().ajouter("salut", "Bonjour Nico.", pourIa = "Bonjour Nico.")
         val apres = ouvrir()
         assertEquals("Bonjour Nico.", apres.echanges.value.single().talos)
@@ -58,6 +58,38 @@ class DiscussionTest {
         d.commencer()
         d.montrer(listOf(Carte.Horloge("10:00", "Minuteur")))
         assertTrue(d.cartes.value[premier.id]!!.single() is Carte.Schema)
+    }
+
+    @Test
+    fun `une nouvelle discussion range l ancienne, qu on peut rouvrir ou effacer`() {
+        val d = ouvrir()
+        d.nouvelle()
+        assertTrue("rien à ranger", d.historique.value.isEmpty())
+        d.ajouter("salut", "Bonjour.", pourIa = "Bonjour.")
+        maintenant += 60_000
+        d.nouvelle()
+        assertTrue("l'IA repart sans contexte", d.pourIa().isEmpty())
+        d.ajouter("quelle heure est-il", "14 h.", pourIa = "14 h.")
+
+        // Rouverte après un redémarrage, elle retrouve son contexte et l'autre se range.
+        val apres = ouvrir()
+        val vieille = apres.historique.value.single()
+        assertEquals("Salut", vieille.titre)
+        apres.reprendre(vieille.id)
+        assertEquals(listOf("salut" to "Bonjour."), apres.pourIa())
+        assertEquals("Quelle heure est-il", apres.historique.value.single().titre)
+
+        apres.supprimer(apres.historique.value.single().id)
+        assertTrue(ouvrir().historique.value.isEmpty())
+        assertEquals("salut", ouvrir().echanges.value.single().toi)
+    }
+
+    @Test
+    fun `la discussion du build 142 part dans l historique`() {
+        fichier.writeText("""[{"id":5,"toi":"salut","talos":"Bonjour.","quand":5}]""")
+        val d = ouvrir()
+        assertTrue(d.echanges.value.isEmpty())
+        assertEquals("Salut", d.historique.value.single().titre)
     }
 
     @Test

@@ -76,6 +76,8 @@ class EnvironnementAndroid(
 
     override fun cerveaux(): List<Cerveau> = cerveaux(app, reglages)
 
+    override fun cerveaux(pose: Boolean): List<Cerveau> = cerveaux().map { if (pose && reglages.reflechirALEcrit && it is CerveauGemini) it.pose() else it }
+
     override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
         if (cerveau !is CerveauGemini || erreur.type != ErreurCerveau.Type.MODELE) return null
         // Google a renommé ou retiré le modèle : on redemande la liste une fois.

@@ -688,9 +688,27 @@ class PipelineMoteurTest {
         assertFalse(reponse(p).aGarder)
     }
 
+    @Test
+    fun `en mode Texte, une phrase dite prend le temps de la reflexion, pas en mode Voix`() = runTest {
+        val vocal = pipeline()
+        vocal.handle("raconte-moi une histoire")
+        assertFalse(demandeIa.last(), "lue à l'écran" in demandeIa.last())
+        assertEquals(listOf(false), posees)
+        vocal.forgetConversation()
+
+        var ecran = false
+        val texte = pipeline(auClavier = { ecran }, phraseRecue = { ecran = true })
+        texte.handle("raconte-moi une autre histoire")
+        assertTrue(demandeIa.last(), "lue à l'écran" in demandeIa.last())
+        assertFalse(demandeIa.last(), "au clavier" in demandeIa.last())
+        assertEquals(listOf(false, true), posees)
+    }
+
+    private val posees = mutableListOf<Boolean>()
+
     private var systemeRecu = ""
 
-    private fun pipeline(avecIa: Boolean = true, passe: List<Pair<String, String>> = emptyList(), createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
+    private fun pipeline(avecIa: Boolean = true, passe: List<Pair<String, String>> = emptyList(), auClavier: () -> Boolean = { false }, phraseRecue: () -> Unit = {}, createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
         speech = SpeechManager(context),
         engine = MatchEngine(repository),
         executor = ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse),
@@ -708,7 +726,9 @@ class PipelineMoteurTest {
         reecoute = { _, hypotheses -> transcrits += hypotheses; justes.removeFirst() },
         accordReecoute = accord,
         reentendus = Reentendus.de(context),
-        passe = { passe }
+        passe = { tapee -> if (tapee) passe else emptyList() },
+        auClavier = auClavier,
+        phraseRecue = phraseRecue
     )
 
     private val cerveau = object : Cerveau {
@@ -723,6 +743,7 @@ class PipelineMoteurTest {
     private val ia by lazy {
         TalosIa(object : EnvironnementIa {
             override fun cerveaux() = listOf(cerveau)
+            override fun cerveaux(pose: Boolean) = cerveaux().also { posees += pose }
             override suspend fun systeme(compact: Boolean, invite: Boolean, verrouille: Boolean) = ""
             override suspend fun outils(invite: Boolean, verrouille: Boolean) = emptyList<OutilIa>()
             override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String) = ResultatOutil(appel, true, "")

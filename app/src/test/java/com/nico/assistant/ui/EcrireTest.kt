@@ -19,6 +19,7 @@ import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.session.MicArbiter
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.ui.assist.AssistActivity
 import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
 import org.junit.After
@@ -45,6 +46,7 @@ class EcrireTest {
     @After
     fun ranger() {
         Discussion.ouverte.value = false
+        Discussion.historiqueOuvert.value = false
         AssistantSession.cancel()
         // La session vit autant que le processus : le micro est rendu avant le test suivant.
         shadowOf(Looper.getMainLooper()).idle()
@@ -91,17 +93,23 @@ class EcrireTest {
 
             compose.onNodeWithContentDescription("Voir toute la discussion").performClick()
             avancer { Discussion.ouverte.value }
-            compose.onNodeWithText("Nouvelle").assertIsDisplayed()
             compose.onNodeWithText("quelle heure est-il").assertIsDisplayed()
             compose.onAllNodesWithText(reponse, substring = true).onFirst().assertExists()
 
-            compose.onNodeWithText("Nouvelle").performClick()
+            compose.onNodeWithContentDescription("Nouvelle discussion").performClick()
             avancer { Discussion.de(app).echanges.value.isEmpty() }
             compose.onNodeWithText("Écris-moi comme tu me parles").assertIsDisplayed()
 
             compose.onNodeWithContentDescription("Fermer la discussion").performClick()
             avancer { etat() is AssistantState.Idle }
             assertFalse(AssistantSession.ecrit.value)
+
+            // Rangée, pas effacée : on la rouvre depuis l'historique de l'accueil.
+            compose.onNodeWithContentDescription("Discussions passées").performClick()
+            avancer { Discussion.historiqueOuvert.value }
+            compose.onNodeWithText("Quelle heure est-il").performClick()
+            avancer { Discussion.de(app).echanges.value.size == 1 }
+            compose.onNodeWithText("quelle heure est-il").assertIsDisplayed()
         }
     }
 
@@ -120,6 +128,19 @@ class EcrireTest {
             avancer { etat() is AssistantState.Ecriture }
             compose.onNodeWithText("blablabla").assertExists()
         }
+    }
+
+    @Test
+    fun `changer de mode sur la carte, et il s en souvient`() {
+        val prefs = Prefs(app)
+        compose.mainClock.autoAdvance = false
+        ActivityScenario.launch<AssistActivity>(Intent(app, AssistActivity::class.java).setAction(AssistActivity.ACTION_ECRIRE)).use {
+            avancer { etat() is AssistantState.Ecriture }
+            compose.onNodeWithText("Texte").performClick()
+            avancer { !AssistantSession.ecrit.value }
+            assertFalse(prefs.speakReplies)
+        }
+        prefs.speakReplies = true
     }
 
     @Test

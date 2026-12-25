@@ -117,7 +117,7 @@ class CapturesEcrans {
             onMakeDefault = {},
                 listening = false,
                 voiceLevel = 0f,
-                onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}, onReprendre = {}
+                onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}, onHistorique = {}
             )
         }
     }
@@ -405,20 +405,38 @@ class CapturesEcrans {
         )
     }
 
-    private fun parEcrit(nom: String, appearance: Appearance, etat: AssistantState, pleine: Boolean = false, demande: String = "", garder: Boolean = true) {
-        if (garder) discussion() else com.nico.assistant.core.discussion.Discussion.de(app).vider()
+    private fun parEcrit(nom: String, appearance: Appearance, etat: AssistantState, pleine: Boolean = false, demande: String = "", garder: Boolean = true, actif: Boolean = etat !is AssistantState.Listening, voix: Boolean = true, texteVisible: Boolean = true, remplir: (() -> Unit)? = null) {
+        if (remplir != null) remplir() else if (garder) discussion() else com.nico.assistant.core.discussion.Discussion.de(app).vider()
         com.nico.assistant.core.discussion.Discussion.ouverte.value = pleine
         capture(nom, appearance) {
             com.nico.assistant.ui.theme.IosBackground {}
             Box(Modifier.fillMaxSize()) {
                 ListeningIsland(
                     state = etat, onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {},
-                    ecrit = com.nico.assistant.ui.ecrire.Ecrit(actif = etat !is AssistantState.Listening, demande = demande)
+                    ecrit = com.nico.assistant.ui.ecrire.Ecrit(actif = actif, demande = demande, voix = voix, texteVisible = texteVisible)
                 )
             }
         }
         com.nico.assistant.core.discussion.Discussion.ouverte.value = false
+        com.nico.assistant.core.discussion.Discussion.historiqueOuvert.value = false
     }
+
+    private fun anciennes() = com.nico.assistant.core.discussion.Discussion.de(app).apply {
+        discussion()
+        nouvelle()
+        ajouter("une idée de repas pour ce soir avec des pâtes", "Des pâtes au citron et parmesan : dix minutes, et presque rien à acheter.")
+        nouvelle()
+        ajouter("comment on calcule un pourcentage", "Tu divises la partie par le total, puis tu multiplies par 100.")
+    }
+
+    @Test
+    fun ecrireHistorique() {
+        com.nico.assistant.core.discussion.Discussion.historiqueOuvert.value = true
+        parEcrit("99a-historique-sombre", Appearance.DARK, AssistantState.Ecriture(), pleine = true, remplir = ::anciennes)
+    }
+
+    @Test
+    fun ecrirePageBlanche() = parEcrit("99b-page-blanche-clair", Appearance.LIGHT, AssistantState.Ecriture(), pleine = true, remplir = { anciennes().nouvelle() })
 
     private val ecrite = AssistantState.Answered(
         "c'est quoi un bouc émissaire", "Un bouc émissaire est quelqu'un qu'on accuse à la place des vrais responsables.", emptyList(), "Gemini", followUp = true,
@@ -435,6 +453,20 @@ class CapturesEcrans {
     @Test fun ecrirePleineVide() = parEcrit("87-ecrire-discussion-vide", Appearance.DARK, AssistantState.Ecriture(), pleine = true, garder = false)
     @Test fun ecrireQuestion() = parEcrit("88-ecrire-question", Appearance.LIGHT, AssistantState.Confirming("appelle papa", "J'appelle Papa ?", "06 11 11 11 11"))
     @Test fun ecrireQuestionPleine() = parEcrit("89-ecrire-question-pleine", Appearance.DARK, AssistantState.Confirming("appelle papa", "J'appelle Papa ?", "06 11 11 11 11"), pleine = true)
+
+    private val dite = ecrite.copy(enCours = true, followUp = false)
+
+    @Test fun modeVoix() = parEcrit("92-mode-voix-sombre", Appearance.DARK, AssistantState.Listening("", 3f))
+    @Test fun modeTexte() = parEcrit("93-mode-texte-clair", Appearance.LIGHT, AssistantState.Listening("", 3f), voix = false)
+    @Test fun modeEcrire() = parEcrit("94-mode-ecrire-clair", Appearance.LIGHT, AssistantState.Ecriture())
+    @Test fun voixAvecTexte() = parEcrit("95-voix-avec-texte", Appearance.DARK, dite, actif = false)
+    @Test fun voixSansTexte() = parEcrit("96-voix-sans-texte", Appearance.DARK, dite, actif = false, texteVisible = false)
+    @Test fun voixSansTexteClair() = parEcrit("97-voix-sans-texte-clair", Appearance.LIGHT, dite, actif = false, texteVisible = false)
+
+    @Test
+    fun reglagesModes() = capture("98-reglages-modes", Appearance.LIGHT) {
+        com.nico.assistant.ui.theme.IosBackground { androidx.compose.foundation.layout.Column(Modifier.padding(top = 60.dp)) { com.nico.assistant.ui.ia.SectionModes() } }
+    }
 
     private fun widgets(nom: String, appearance: Appearance) = capture(nom, appearance) {
         @Composable

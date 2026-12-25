@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.matching.MatchThresholds
 import com.nico.assistant.core.trigger.WidgetEcrire
+import com.nico.assistant.ui.ia.SectionModes
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.maj.EtatMiseAJour
@@ -91,7 +92,6 @@ fun SystemSettingsScreen(
     val majEnCours by PiloteMiseAJour.verificationEnCours.collectAsState()
     val resume = rememberResumeCount()
 
-    var speakReplies by remember { mutableStateOf(prefs.speakReplies) }
     var chime by remember { mutableStateOf(prefs.wakeChime) }
     var musicPackage by remember { mutableStateOf(prefs.musicPackage) }
     var musicPicker by remember { mutableStateOf(false) }
@@ -185,16 +185,6 @@ fun SystemSettingsScreen(
                 }
                 row {
                     IosRow(
-                        title = "Répondre à voix haute",
-                        icon = { IosIconTile(Symbols.RecordVoiceOverFilled, colors.pink) },
-                        accessory = IosAccessory.Switch(speakReplies) {
-                            speakReplies = it
-                            prefs.speakReplies = it
-                        }
-                    )
-                }
-                row {
-                    IosRow(
                         title = "Son au réveil",
                         icon = { IosIconTile(Symbols.NotificationsActiveFilled, colors.red) },
                         accessory = IosAccessory.Switch(chime) {
@@ -204,6 +194,11 @@ fun SystemSettingsScreen(
                     )
                 }
             }
+            IosSectionGap()
+        }
+
+        item(key = "modes") {
+            SectionModes()
             IosSectionGap()
         }
 
