@@ -2,4 +2,7 @@
 <resources>
     <color name="nothing_black">#000000</color>
     <color name="nothing_red">#D71921</color>
+    <!-- Barre « Écris à Talos » de l'écran d'accueil. -->
+    <color name="widget_fond">#FFFFFFFF</color>
+    <color name="widget_texte">#993C3C43</color>
 </resources>

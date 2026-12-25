@@ -113,6 +113,19 @@ Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `c
 - **Mémoire** : Talos relit ce qu'il va noter et attend un « oui » (choix de Nico, après un « Clermont-Ferrand » mal entendu).
 - **Prénom** (`tts/Prononciation`) : plusieurs écritures à écouter, la voix lit celle choisie, l'écran ne change pas.
 
+## Écrire à Talos
+
+Demande de Nico (25/12). Ses choix : sur la carte, sur l'accueil et depuis l'écran du téléphone ; petite carte agrandissable en discussion ; réponse écrite et muette, avec un bouton pour l'écouter ; phrase mal entendue corrigée au doigt et retenue ; une seule discussion gardée, « Nouvelle » l'efface.
+
+- **Entrées** : la barre en bas de l'accueil, le petit clavier de la carte pendant l'écoute, l'icône « Écrire » (appui long sur l'icône de Talos) et la barre `WidgetEcrire`, à poser depuis Réglages › Écrire à Talos. Les deux dernières ouvrent `AssistActivity` avec `ACTION_ECRIRE`, sans ouvrir l'appli ni le micro.
+- **`AssistantSession.ecrit`** : tant qu'il est vrai, le micro reste fermé, `Speaker` est muet, et la carte ne se referme pas seule. Parler (micro, « Talos », bouton power) le repasse à faux. Ouvrir le clavier pendant une réponse à la voix la laisse finir, sans le son.
+- **`AssistantPipeline.repondreAuClavier`** : même chemin qu'à la voix (réflexes, moteur interne, IA), sans doute, sans noms corrigés ni phrase « déjà mal entendue ». L'IA est prévenue que c'est tapé. Une question posée (« J'appelle Papa ? ») se règle aussi en tapant « oui », « non » ou « plutôt maman ».
+- **Corriger** (`corrigerAuClavier`) : toucher la phrase entendue la met dans le champ. La correction rejoint `Reentendus` seulement si la phrase avait été dite et que les deux textes sonnent pareil.
+- **`core/discussion/Discussion`** : 100 échanges au plus, dans `noBackupFilesDir/discussion.json`. À la voix, seules les vraies discussions y vont (« allume la lampe » non), et jamais celles de quelqu'un d'autre. Photos et schémas ne sont pas gardés après la fermeture de l'appli.
+- **Reprendre plus tard** : une phrase tapée rend à l'IA les 5 derniers échanges affichés, même le lendemain. `Echange.pourIa` exclut les messages lus et ce qu'il dit de ses proches. À la voix, le fil se perd toujours au bout de 5 minutes.
+- **Téléphone verrouillé** : la discussion ne s'affiche pas, et une phrase tapée ne vaut pas sa voix : tout ce qui n'est pas inoffensif demande le code.
+- Essai avec le vrai clavier d'Android : `essai/ecrire.py` (partie « ecrire »).
+
 ## Faire connaissance
 
 - **« Parle-moi de toi »** (`ia/Entretien`, `ui/connaissance`) : six questions au plus, à la voix, dans l'accueil ou depuis Réglages › Intelligence. Rien n'est retenu avant que l'utilisateur ait relu la liste. Corriger un prénom dans la liste l'apprend aussi.

@@ -11,4 +11,16 @@
             android:targetPackage="com.nico.talos"
             android:targetClass="com.nico.assistant.MainActivity" />
     </shortcut>
+    <!-- Peut aussi se poser seule sur l'écran d'accueil. -->
+    <shortcut
+        android:shortcutId="ecrire"
+        android:enabled="true"
+        android:icon="@drawable/ic_ecrire"
+        android:shortcutShortLabel="@string/shortcut_ecrire_court"
+        android:shortcutLongLabel="@string/shortcut_ecrire_long">
+        <intent
+            android:action="com.nico.assistant.action.ECRIRE"
+            android:targetPackage="com.nico.talos"
+            android:targetClass="com.nico.assistant.ui.assist.AssistActivity" />
+    </shortcut>
 </shortcuts>

@@ -33,7 +33,9 @@ data class ResultatIa(
     /** Les outils lancés, dans l'ordre, pour apprendre ses habitudes. */
     val lances: List<Lance> = emptyList(),
     /** Talos vient de lui demander de redire sa phrase. */
-    val aRedire: Boolean = false
+    val aRedire: Boolean = false,
+    /** Ce que le cerveau sait de cette réponse, sans le contenu des messages lus. */
+    val connu: String = texte
 )
 
 /** Un outil que l'IA a lancé, et ce que ça a donné. */
@@ -173,6 +175,8 @@ class TalosIa(
      * @param variantes ce que le moteur vocal a aussi cru entendre, pour retrouver un mot écorché
      * @param verrouille téléphone verrouillé et voix pas reconnue
      * @param reecouter rend ce qui a vraiment été dit ; `null` s'il faut le lui faire redire
+     * @param note à savoir pour cette phrase seulement : il écrit au clavier, il se corrige
+     * @param passe la discussion affichée, pour la reprendre quand le fil s'est perdu
      */
     suspend fun traiter(
         phrase: String,
@@ -182,13 +186,17 @@ class TalosIa(
         qui: Locuteur? = null,
         variantes: List<String> = emptyList(),
         verrouille: Boolean = false,
-        reecouter: (suspend () -> String?)? = null
+        reecouter: (suspend () -> String?)? = null,
+        note: String = "",
+        passe: List<Pair<String, String>> = emptyList()
     ): ResultatIa {
         val candidats = env.cerveaux()
         if (candidats.isEmpty()) throw ErreurCerveau("L'IA n'est pas configurée", ErreurCerveau.Type.MODELE)
         if (!enConversation) {
             oublierFil()
             avecInvite = false
+            // Ce que le téléphone vient de faire sera raconté à part.
+            if (!verrouille && qui != Locuteur.AUTRE) fil.addAll(passe.filterNot { p -> faits.any { it.phrase == p.first } }.takeLast(MAX_FIL))
         }
         // Un doute ne change rien à la conversation en cours. Quelqu'un d'autre prend la suite :
         // il repart de zéro, sans entendre ce que Talos sait de l'utilisateur.
@@ -216,7 +224,7 @@ class TalosIa(
         var derniere: ErreurCerveau? = null
         for (cerveau in ordre) {
             try {
-                return tenter(cerveau, phrase, variantes, suivi, confirmateur, parole, reecouter)
+                return tenter(cerveau, phrase, variantes, suivi, confirmateur, parole, reecouter, note)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ErreurCerveau) {
@@ -230,7 +238,7 @@ class TalosIa(
                 val repare = env.reparer(cerveau, e)
                 if (repare != null) {
                     try {
-                        return tenter(repare, phrase, variantes, suivi, confirmateur, parole, reecouter)
+                        return tenter(repare, phrase, variantes, suivi, confirmateur, parole, reecouter, note)
                     } catch (e2: ErreurCerveau) {
                         derniere = e2
                         parole.annuler()
@@ -246,9 +254,9 @@ class TalosIa(
     /** Une réponse illisible ou un pépin du moteur local ne doit pas fermer l'appli : un autre cerveau essaie. */
     private suspend fun tenter(
         cerveau: Cerveau, phrase: String, variantes: List<String>, suivi: (EtapeIa) -> Unit, confirmateur: Confirmateur, parole: Parole,
-        reecouter: (suspend () -> String?)?
+        reecouter: (suspend () -> String?)?, note: String
     ): ResultatIa = try {
-        dialoguer(cerveau, phrase, variantes, suivi, confirmateur, parole, reecouter)
+        dialoguer(cerveau, phrase, variantes, suivi, confirmateur, parole, reecouter, note)
     } catch (e: CancellationException) {
         throw e
     } catch (e: ErreurCerveau) {
@@ -265,7 +273,8 @@ class TalosIa(
         suivi: (EtapeIa) -> Unit,
         confirmateur: Confirmateur,
         parole: Parole,
-        reecouter: (suspend () -> String?)?
+        reecouter: (suspend () -> String?)?,
+        note: String
     ): ResultatIa {
         suivi(EtapeIa.Reflechit(cerveau.nom))
         val s = session?.takeIf { cerveauSession === cerveau } ?: run {
@@ -292,7 +301,7 @@ class TalosIa(
         // Rien de ce qu'a fait l'utilisateur n'est raconté à quelqu'un d'autre, ni l'inverse.
         val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
         val curiosite = if (avecInvite || Personnalite.estUneFin(phrase)) null else env.curiosite()
-        var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite), ::recu)
+        var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite) + note, ::recu)
         phrases.terminer()
         var tours = 0
         val direct = mutableListOf<String>()
@@ -373,7 +382,8 @@ class TalosIa(
             surTelephone = direct.isNotEmpty(),
             riche = if (direct.isEmpty()) reponse.texte.trim() else "",
             lances = lances,
-            aRedire = aRedire
+            aRedire = aRedire,
+            connu = connu
         )
     }
 

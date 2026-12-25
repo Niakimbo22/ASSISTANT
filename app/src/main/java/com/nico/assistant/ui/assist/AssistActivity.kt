@@ -26,12 +26,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.nico.assistant.MainActivity
+import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.delay
+import com.nico.assistant.ui.ecrire.rememberEcrit
 import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.NicoAssistantTheme
 import com.nico.assistant.ui.theme.barresSelon
@@ -72,9 +74,10 @@ class AssistActivity : ComponentActivity() {
                 var started by remember { mutableStateOf(false) }
 
                 // La carte se ferme quand la session revient au repos.
-                LaunchedEffect(state) {
+                val discussion by Discussion.ouverte.collectAsState()
+                LaunchedEffect(state, discussion) {
                     if (state !is AssistantState.Idle) started = true
-                    else if (started) {
+                    else if (started && !discussion) {
                         // Le micro s'est rouvert pour rien : la réponse et ses images reviennent aussitôt.
                         delay(300)
                         finish()
@@ -94,7 +97,8 @@ class AssistActivity : ComponentActivity() {
                         onStop = ::close,
                         onFini = AssistantSession::ranger,
                         onInterrompre = AssistantSession::interrompre,
-                        onRetry = { AssistantSession.listen(this@AssistActivity) },
+                        onRetry = { AssistantSession.reessayer(this@AssistActivity) },
+                        ecrit = rememberEcrit(),
                         onChoose = { result, heard -> AssistantSession.choose(result, heard) },
                         onConfirm = AssistantSession::confirm,
                         onCreateAutomation = { phrase ->
@@ -123,6 +127,8 @@ class AssistActivity : ComponentActivity() {
 
     /** Appelé par le mot d'activation, l'écoute a déjà commencé : on ne fait que la montrer. */
     private fun ecouterSiBesoin(intent: Intent?) {
+        // Icône « Écrire » ou barre de l'écran d'accueil.
+        if (intent?.action == ACTION_ECRIRE) return AssistantSession.clavier(this)
         if (intent?.getBooleanExtra(EXTRA_DEJA_EN_ECOUTE, false) != true) AssistantSession.listen(this, parEcouteurs = duCasque(intent) && MicroEcouteurs.branches(this))
     }
 
@@ -170,7 +176,7 @@ class AssistActivity : ComponentActivity() {
     private fun fermerSiCachee(attente: Long) {
         window.decorView.postDelayed({
             if (!visible && !isFinishing && !deverrouillage) {
-                AssistantSession.quitter()
+                AssistantSession.quitter(pourDeBon = true)
                 finish()
             }
         }, attente)
@@ -188,6 +194,7 @@ class AssistActivity : ComponentActivity() {
     }
 
     private fun close() {
+        Discussion.ouverte.value = false
         AssistantSession.cancel()
         finish()
     }
@@ -199,6 +206,8 @@ class AssistActivity : ComponentActivity() {
     }
 
     companion object {
+        /** Ouvre la carte directement sur le clavier. */
+        const val ACTION_ECRIRE = "com.nico.assistant.action.ECRIRE"
         private const val EXTRA_DEJA_EN_ECOUTE = "deja_en_ecoute"
         private const val TAG = "NICO_WAKE"
         private const val ALLUMAGE_MS = 1_500L

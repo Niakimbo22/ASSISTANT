@@ -1,6 +1,17 @@
 package com.nico.assistant.ui.voice
 
+import com.nico.assistant.core.discussion.Discussion
+import com.nico.assistant.ui.ecrire.BarreEcrire
+import com.nico.assistant.ui.ecrire.DiscussionPleine
+import com.nico.assistant.ui.ecrire.Ecrit
+import com.nico.assistant.ui.ecrire.Outils
+import com.nico.assistant.ui.ecrire.rememberBrouillon
 import com.nico.assistant.ui.reponse.TexteRiche
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.coerceAtLeast
 import com.nico.assistant.ui.reponse.CartesDuHaut
 import com.nico.assistant.ui.reponse.CartesDuBas
 import com.nico.assistant.ia.savoir.Cartes
@@ -89,7 +100,9 @@ fun BoxScope.ListeningIsland(
     /** La carte a fini de servir : la refermer sans couper Talos. */
     onFini: () -> Unit = onStop,
     /** Toucher la réponse coupe Talos, qui réécoute. */
-    onInterrompre: () -> Unit = {}
+    onInterrompre: () -> Unit = {},
+    /** De quoi écrire à Talos ; `null` : la carte ne sait qu'écouter. */
+    ecrit: Ecrit? = null
 ) {
     val haptics = rememberHaptics()
 
@@ -113,33 +126,41 @@ fun BoxScope.ListeningIsland(
 
     val cartes by Cartes.flux.collectAsState()
     // Une réponse avec des images prend plus de place, sans jamais couvrir tout l'écran.
-    val hauteur = (LocalConfiguration.current.screenHeightDp * 0.62f).dp
+    // Le clavier ouvert, elle tient dans ce qui reste.
+    val clavier = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val hauteur = ((LocalConfiguration.current.screenHeightDp.dp - clavier) * 0.62f - if (clavier > 0.dp) 70.dp else 0.dp).coerceAtLeast(120.dp)
+
+    val brouillon = rememberBrouillon()
+    LaunchedEffect(state) {
+        if (state is AssistantState.Ecriture && state.brouillon.isNotEmpty()) brouillon.mettre(state.brouillon, corrige = true)
+    }
+    val ouverte by Discussion.ouverte.collectAsState()
+    val pleine = ouverte && ecrit?.discussionVisible == true
+    val echanges by Discussion.de(LocalContext.current).echanges.collectAsState()
+    val agrandir: (() -> Unit)? = if (ecrit?.discussionVisible == true && echanges.isNotEmpty()) ({ Discussion.ouverte.value = true }) else null
+    // Une phrase mal entendue se corrige en la touchant.
+    val corriger: ((String) -> Unit)? = ecrit?.ouvrir
 
     var shown by remember { mutableStateOf(state) }
     if (state !is AssistantState.Idle) shown = state
 
-    LisereLumineux(state, Modifier.matchParentSize())
+    // Au clavier, la réponse reste affichée longtemps : la lumière s'éteint une fois qu'elle est là.
+    val lue = ecrit?.actif == true && (state as? AssistantState.Answered)?.enCours == false
+    LisereLumineux(if (lue) AssistantState.Idle else state, Modifier.matchParentSize())
 
     AnimatedVisibility(
-        visible = state !is AssistantState.Idle,
+        visible = state !is AssistantState.Idle && !pleine,
         enter = slideInVertically(IosMotion.bouncy()) { it } + fadeIn(),
         exit = slideOutVertically(IosMotion.standard()) { it } + fadeOut(),
         modifier = Modifier
             .align(Alignment.BottomCenter)
-            .windowInsetsPadding(WindowInsets.navigationBars)
+            .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
             .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
     ) {
         val colors = Ios.colors
         val shape = RoundedCornerShape(30.dp)
-        AnimatedContent(
-            targetState = shown,
-            contentKey = { it::class },
-            transitionSpec = {
-                (fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(120)))
-                    .using(SizeTransform(clip = false) { _, _ -> IosMotion.bouncy() })
-            },
-            label = "carte d'écoute",
-            modifier = Modifier
+        Column(
+            Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .shadow(24.dp, shape)
@@ -148,113 +169,146 @@ fun BoxScope.ListeningIsland(
                 // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
                 // Pendant une réponse, il coupe la parole à Talos.
                 .clickable(interactionSource = null, indication = null, onClick = onInterrompre)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-        ) { current ->
-            Column(Modifier.padding(18.dp)) {
-                when (current) {
-                    is AssistantState.Listening -> {
-                        // Le micro se rouvre, les images restent.
-                        if (cartes.isNotEmpty()) {
-                            Column(Modifier.heightIn(max = hauteur).verticalScroll(rememberScrollState())) {
-                                CartesDuHaut(cartes)
-                                current.lastReply?.let { Text(it, style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(vertical = 10.dp)) }
-                                CartesDuBas(cartes)
+        ) {
+            AnimatedContent(
+                targetState = shown,
+                contentKey = { it::class },
+                transitionSpec = {
+                    (fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(120)))
+                        .using(SizeTransform(clip = false) { _, _ -> IosMotion.bouncy() })
+                },
+                label = "carte d'écoute",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            ) { current ->
+                Column(Modifier.padding(18.dp)) {
+                    when (current) {
+                        is AssistantState.Listening -> {
+                            // Le micro se rouvre, les images restent.
+                            if (cartes.isNotEmpty()) {
+                                Column(Modifier.heightIn(max = hauteur).verticalScroll(rememberScrollState())) {
+                                    CartesDuHaut(cartes)
+                                    current.lastReply?.let { Text(it, style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(vertical = 10.dp)) }
+                                    CartesDuBas(cartes)
+                                }
+                                Spacer(Modifier.height(12.dp))
+                            } else current.lastReply?.let { reply ->
+                                Text(reply, style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 3)
+                                Spacer(Modifier.height(12.dp))
                             }
-                            Spacer(Modifier.height(12.dp))
-                        } else current.lastReply?.let { reply ->
-                            Text(reply, style = IosType.subheadline, color = colors.secondaryLabel, maxLines = 3)
-                            Spacer(Modifier.height(12.dp))
-                        }
-                        Line(
-                            orb = { TalosOrb(size = 44.dp, active = true, level = current.level) },
-                            text = current.partial.ifBlank { if (current.lastReply != null) "À toi…" else "Je t'écoute…" },
-                            secondary = current.partial.isBlank(),
-                            onStop = onStop
-                        )
-                    }
-                    is AssistantState.Thinking -> {
-                        Line(
-                            orb = { TalosOrb(size = 44.dp, active = true) },
-                            text = "« ${current.heard} »",
-                            caption = current.brain?.let { "Talos réfléchit · $it" },
-                            // Les étapes comptent plus que la redite.
-                            lignes = if (current.progres != null) 2 else 8,
-                            onStop = onStop
-                        )
-                        // Un raccourci à comprendre prend du temps : on le voit avancer.
-                        current.progres?.let { EtapesReflexion(it, Modifier.fillMaxWidth().padding(top = 16.dp, start = 11.dp)) }
-                    }
-                    is AssistantState.Running -> Line(
-                        orb = {
-                            val type = current.type
-                            if (type != null) ActionIconTile(type, size = 44.dp) else TalosOrb(size = 44.dp, active = true)
-                        },
-                        text = current.name,
-                        caption = if (current.type != null || current.surPlace) "En cours…" else null,
-                        onStop = onStop
-                    )
-                    is AssistantState.Answered -> Answer(current, cartes, hauteur, onStop)
-                    is AssistantState.Confirming -> {
-                        Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, lignesLegende = 5, onStop = onStop)
-                        Spacer(Modifier.height(12.dp))
-                        Row {
-                            Pill("Non", primary = false, onClick = { onConfirm(false) }, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(10.dp))
-                            Pill("Oui, vas-y", primary = true, onClick = { onConfirm(true) }, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    is AssistantState.Choosing -> {
-                        Line(orb = { TalosOrb(size = 44.dp) }, text = "Tu voulais dire…", onStop = onStop)
-                        Spacer(Modifier.height(10.dp))
-                        current.choices.forEach { choice ->
-                            ChoiceButton(choice) { onChoose(choice, current.heard) }
-                        }
-                    }
-                    is AssistantState.NotUnderstood -> {
-                        Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = "Je n'ai pas compris « ${current.heard} ».", onStop = onStop)
-                        Spacer(Modifier.height(12.dp))
-                        Row {
-                            Pill("Réessayer", primary = false, onClick = onRetry, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(10.dp))
-                            Pill("Créer ce réflexe", primary = true, onClick = { onCreateAutomation(current.heard) }, modifier = Modifier.weight(1f))
-                        }
-                    }
-                    is AssistantState.Failed -> {
-                        Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = current.message, onStop = onStop)
-                        Spacer(Modifier.height(12.dp))
-                        Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.fillMaxWidth())
-                    }
-                    is AssistantState.Done -> {
-                        val report = current.report
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(contentAlignment = Alignment.Center) {
-                                val first = report.automation.actions.firstOrNull()
-                                if (first != null) ActionIconTile(first.type, size = 44.dp) else TalosOrb(size = 44.dp)
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(report.automation.name, style = IosType.headline, color = colors.label)
-                                Text(
-                                    report.feedbackText(),
-                                    style = IosType.subheadline,
-                                    color = if (report.success) colors.secondaryLabel else colors.red,
-                                    maxLines = 3
-                                )
-                            }
-                            Icon(
-                                if (report.success) Symbols.CheckCircleFilled else Symbols.WarningFilled,
-                                null,
-                                tint = if (report.success) colors.green else colors.orange,
-                                modifier = Modifier.size(26.dp)
+                            Line(
+                                orb = { TalosOrb(size = 44.dp, active = true, level = current.level) },
+                                text = current.partial.ifBlank { if (current.lastReply != null) "À toi…" else "Je t'écoute…" },
+                                secondary = current.partial.isBlank(),
+                                onStop = onStop,
+                                autres = { if (ecrit != null) BoutonClavier { ecrit.ouvrir("") } }
                             )
                         }
+                        is AssistantState.Ecriture -> Line(
+                            orb = { TalosOrb(size = 44.dp) },
+                            text = if (current.malEntendu) "J'ai mal entendu ?" else if (current.brouillon.isNotEmpty()) "Modifie ta phrase" else "Dis-moi tout",
+                            caption = if (current.malEntendu) "Corrige ta phrase, je m'en souviendrai" else "Je te réponds par écrit",
+                            lignesLegende = 2,
+                            onStop = onStop,
+                            autres = { if (agrandir != null) BoutonAgrandir(agrandir) }
+                        )
+                        is AssistantState.Thinking -> {
+                            Line(
+                                orb = { TalosOrb(size = 44.dp, active = true) },
+                                text = "« ${current.heard} »",
+                                caption = current.brain?.let { "Talos réfléchit · $it" },
+                                // Les étapes comptent plus que la redite.
+                                lignes = if (current.progres != null) 2 else 8,
+                                onTexte = corriger?.takeIf { !ecrit!!.actif }?.let { { it(current.heard) } },
+                                onStop = onStop
+                            )
+                            // Un raccourci à comprendre prend du temps : on le voit avancer.
+                            current.progres?.let { EtapesReflexion(it, Modifier.fillMaxWidth().padding(top = 16.dp, start = 11.dp)) }
+                        }
+                        is AssistantState.Running -> Line(
+                            orb = {
+                                val type = current.type
+                                if (type != null) ActionIconTile(type, size = 44.dp) else TalosOrb(size = 44.dp, active = true)
+                            },
+                            text = current.name,
+                            caption = if (current.type != null || current.surPlace) "En cours…" else null,
+                            onStop = onStop
+                        )
+                        is AssistantState.Answered -> Answer(current, cartes, hauteur, onStop, ecrit, agrandir)
+                        is AssistantState.Confirming -> {
+                            Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, lignesLegende = 5, onStop = onStop, autres = { if (ecrit?.actif == false) BoutonClavier { ecrit.ouvrir("") } })
+                            Spacer(Modifier.height(12.dp))
+                            Row {
+                                Pill("Non", primary = false, onClick = { onConfirm(false) }, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(10.dp))
+                                Pill("Oui, vas-y", primary = true, onClick = { onConfirm(true) }, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        is AssistantState.Choosing -> {
+                            Line(orb = { TalosOrb(size = 44.dp) }, text = "Tu voulais dire…", onStop = onStop)
+                            Spacer(Modifier.height(10.dp))
+                            current.choices.forEach { choice ->
+                                ChoiceButton(choice) { onChoose(choice, current.heard) }
+                            }
+                        }
+                        is AssistantState.NotUnderstood -> {
+                            Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = "Je n'ai pas compris « ${current.heard} ».", onStop = onStop, onTexte = corriger?.let { { it(current.heard) } })
+                            Spacer(Modifier.height(12.dp))
+                            Row {
+                                if (ecrit?.actif == true) Pill("Modifier", primary = false, onClick = { ecrit.ouvrir(current.heard) }, modifier = Modifier.weight(1f))
+                                else Pill("Réessayer", primary = false, onClick = onRetry, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(10.dp))
+                                Pill("Créer ce réflexe", primary = true, onClick = { onCreateAutomation(current.heard) }, modifier = Modifier.weight(1f))
+                            }
+                        }
+                        is AssistantState.Failed -> {
+                            Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = current.message, onStop = onStop)
+                            Spacer(Modifier.height(12.dp))
+                            Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.fillMaxWidth())
+                        }
+                        is AssistantState.Done -> {
+                            val report = current.report
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    val first = report.automation.actions.firstOrNull()
+                                    if (first != null) ActionIconTile(first.type, size = 44.dp) else TalosOrb(size = 44.dp)
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(report.automation.name, style = IosType.headline, color = colors.label)
+                                    Text(
+                                        report.feedbackText(),
+                                        style = IosType.subheadline,
+                                        color = if (report.success) colors.secondaryLabel else colors.red,
+                                        maxLines = 3
+                                    )
+                                }
+                                Icon(
+                                    if (report.success) Symbols.CheckCircleFilled else Symbols.WarningFilled,
+                                    null,
+                                    tint = if (report.success) colors.green else colors.orange,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                        }
+                        AssistantState.Idle -> Unit
                     }
-                    AssistantState.Idle -> Unit
                 }
             }
+            // Hors de l'animation : le champ garde le curseur quand la réponse arrive.
+            if (ecrit?.actif == true) BarreEcrire(ecrit, brouillon, state, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp))
         }
     }
 
+    if (ecrit != null) DiscussionPleine(
+        pleine, state, ecrit, brouillon,
+        onFermer = {
+            Discussion.ouverte.value = false
+            onStop()
+        },
+        onConfirm = onConfirm, onChoose = onChoose, onRetry = onRetry
+    )
     PleinEcran()
 }
 
@@ -266,7 +320,10 @@ private fun Line(
     secondary: Boolean = false,
     caption: String? = null,
     lignes: Int = 8,
-    lignesLegende: Int = 1
+    lignesLegende: Int = 1,
+    /** Toucher le texte (la phrase entendue) le corrige. */
+    onTexte: (() -> Unit)? = null,
+    autres: @Composable () -> Unit = {}
 ) {
     val colors = Ios.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -278,15 +335,25 @@ private fun Line(
                 style = IosType.title3,
                 color = if (secondary) colors.secondaryLabel else colors.label,
                 maxLines = lignes,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (onTexte == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Corriger", onClick = onTexte)
             )
             if (caption != null) {
                 Text(caption, style = IosType.footnote, color = colors.secondaryLabel, maxLines = lignesLegende, modifier = Modifier.padding(top = 2.dp))
             }
         }
+        autres()
         IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Arrêter")
     }
 }
+
+@Composable
+private fun BoutonClavier(onClick: () -> Unit) =
+    IosBarButton(icon = Symbols.Keyboard, onClick = onClick, color = Ios.colors.secondaryLabel, contentDescription = "Écrire")
+
+@Composable
+private fun BoutonAgrandir(onClick: () -> Unit) =
+    IosBarButton(icon = Symbols.OpenInFull, onClick = onClick, color = Ios.colors.secondaryLabel, contentDescription = "Voir toute la discussion")
 
 /**
  * Réponse de l'IA : ce qui se regarde (photo, météo), le texte avec ses mots importants, ce qui
@@ -294,18 +361,27 @@ private fun Line(
  * qui a répondu, et l'écoute qui reprend.
  */
 @Composable
-private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur: Dp, onStop: () -> Unit) {
+private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur: Dp, onStop: () -> Unit, ecrit: Ecrit?, agrandir: (() -> Unit)?) {
     val colors = Ios.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
         TalosOrb(size = 30.dp, active = answer.followUp || answer.enCours)
-        Text(
-            answer.heard.replaceFirstChar { it.uppercase() }, style = IosType.footnote, color = colors.secondaryLabel, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
-        )
+        Row(
+            Modifier.weight(1f).padding(horizontal = 4.dp).clip(RoundedCornerShape(10.dp))
+                .then(if (ecrit == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Corriger") { ecrit.ouvrir(answer.heard) })
+                .heightIn(min = 40.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                answer.heard.replaceFirstChar { it.uppercase() }, style = IosType.footnote, color = colors.secondaryLabel, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
+            )
+            if (ecrit != null) Icon(Symbols.Edit, null, tint = colors.tertiaryLabel, modifier = Modifier.padding(start = 6.dp).size(15.dp))
+        }
+        if (agrandir != null) BoutonAgrandir(agrandir)
         IosBarButton(icon = Symbols.Close, onClick = onStop, color = colors.secondaryLabel, contentDescription = "Fermer")
     }
     Column(
-        Modifier.padding(top = 8.dp).heightIn(max = if (cartes.isEmpty()) 320.dp else hauteur).verticalScroll(rememberScrollState()),
+        Modifier.padding(top = 8.dp).heightIn(max = if (cartes.isEmpty()) minOf(320.dp, hauteur) else hauteur).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         CartesDuHaut(cartes)
@@ -317,6 +393,13 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
     if (etapes.isNotEmpty()) {
         Spacer(Modifier.height(12.dp))
         etapes.take(5).forEach { StepRow(it) }
+    }
+    if (ecrit?.actif == true) {
+        if (!answer.enCours && answer.reply.isNotBlank()) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(answer.brain, style = IosType.caption, color = colors.tertiaryLabel, modifier = Modifier.weight(1f))
+            Outils(answer.reply)
+        }
+        return
     }
     Spacer(Modifier.height(10.dp))
     Text(

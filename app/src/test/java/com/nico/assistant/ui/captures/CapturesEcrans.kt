@@ -115,7 +115,7 @@ class CapturesEcrans {
             onMakeDefault = {},
                 listening = false,
                 voiceLevel = 0f,
-                onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}
+                onToggleTalos = {}, onOpenTalos = {}, onCreate = {}, onEdit = {}, onMic = {}, onOpenSettings = {}, onReprendre = {}
             )
         }
     }
@@ -391,6 +391,57 @@ class CapturesEcrans {
 
     @Test
     fun reponseHorlogeLongue() = reponse("47-reponse-minuteur-long", Appearance.DARK, "minuteur de vingt et une heures quinze", "Minuteur, 21 heures 15.", com.nico.assistant.ia.savoir.Carte.Horloge("21:15:00", "Minuteur"))
+
+    private fun discussion() = com.nico.assistant.core.discussion.Discussion.de(app).apply {
+        vider()
+        ajouter("salut, tu fais quoi de beau ?", "Je t'attendais, Nico. Une question, une idée ?")
+        ajouter("mets un réveil à 7 h demain", "Réveil demain, 7 heures.", cartes = listOf(com.nico.assistant.ia.savoir.Carte.Horloge("07:00", "Réveil")))
+        ajouter(
+            "c'est quoi un bouc émissaire ? donne-moi un exemple et explique d'où ça vient",
+            "Un bouc émissaire est quelqu'un qu'on accuse à la place des vrais responsables.",
+            "Un **bouc émissaire** est quelqu'un qu'on accuse **à la place** des vrais responsables.\n- Exemple : une équipe perd, et tout le monde s'en prend au gardien\n- Origine : un **rite ancien** où un bouc emportait les fautes du groupe"
+        )
+    }
+
+    private fun parEcrit(nom: String, appearance: Appearance, etat: AssistantState, pleine: Boolean = false, demande: String = "", garder: Boolean = true) {
+        if (garder) discussion() else com.nico.assistant.core.discussion.Discussion.de(app).vider()
+        com.nico.assistant.core.discussion.Discussion.ouverte.value = pleine
+        capture(nom, appearance) {
+            com.nico.assistant.ui.theme.IosBackground {}
+            Box(Modifier.fillMaxSize()) {
+                ListeningIsland(
+                    state = etat, onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {},
+                    ecrit = com.nico.assistant.ui.ecrire.Ecrit(actif = etat !is AssistantState.Listening, demande = demande)
+                )
+            }
+        }
+        com.nico.assistant.core.discussion.Discussion.ouverte.value = false
+    }
+
+    private val ecrite = AssistantState.Answered(
+        "c'est quoi un bouc émissaire", "Un bouc émissaire est quelqu'un qu'on accuse à la place des vrais responsables.", emptyList(), "Gemini", followUp = true,
+        riche = "Un **bouc émissaire** est quelqu'un qu'on accuse **à la place** des vrais responsables."
+    )
+
+    @Test fun ecrireCarte() = parEcrit("80-ecrire-carte-sombre", Appearance.DARK, AssistantState.Ecriture())
+    @Test fun ecrireCorriger() = parEcrit("81-ecrire-corriger-clair", Appearance.LIGHT, AssistantState.Ecriture("c'est quoi un bouquet misère", malEntendu = true))
+    @Test fun ecrireReponse() = parEcrit("82-ecrire-reponse-sombre", Appearance.DARK, ecrite)
+    @Test fun ecrireReponseClair() = parEcrit("83-ecrire-reponse-clair", Appearance.LIGHT, ecrite)
+    @Test fun ecrireEcoute() = parEcrit("84-ecrire-depuis-ecoute", Appearance.DARK, AssistantState.Listening("mets un", 3f))
+    @Test fun ecrirePleine() = parEcrit("85-ecrire-discussion-sombre", Appearance.DARK, ecrite, pleine = true)
+    @Test fun ecrirePleineClair() = parEcrit("86-ecrire-discussion-clair", Appearance.LIGHT, AssistantState.Thinking("et le lien avec Pythagore ?", "Gemini"), pleine = true)
+    @Test fun ecrirePleineVide() = parEcrit("87-ecrire-discussion-vide", Appearance.DARK, AssistantState.Ecriture(), pleine = true, garder = false)
+    @Test fun ecrireQuestion() = parEcrit("88-ecrire-question", Appearance.LIGHT, AssistantState.Confirming("appelle papa", "J'appelle Papa ?", "06 11 11 11 11"))
+    @Test fun ecrireQuestionPleine() = parEcrit("89-ecrire-question-pleine", Appearance.DARK, AssistantState.Confirming("appelle papa", "J'appelle Papa ?", "06 11 11 11 11"), pleine = true)
+
+    @Test
+    fun widgetEcrire() = capture("90-widget-ecrire", Appearance.LIGHT) {
+        androidx.compose.ui.viewinterop.AndroidView(
+            { android.view.LayoutInflater.from(it).inflate(com.nico.assistant.R.layout.widget_ecrire, null) },
+            Modifier.padding(16.dp).size(340.dp, 80.dp)
+        )
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.nico.assistant.R.drawable.ic_ecrire), null, Modifier.padding(top = 120.dp, start = 24.dp).size(64.dp))
+    }
 
     @Test
     fun iaConfirmation() = capture("11-ia-confirmation-clair", Appearance.LIGHT) {

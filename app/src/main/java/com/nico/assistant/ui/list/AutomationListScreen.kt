@@ -2,6 +2,7 @@ package com.nico.assistant.ui.list
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -92,6 +94,9 @@ fun AutomationListScreen(
     onEdit: (Automation) -> Unit,
     onMic: () -> Unit,
     onOpenSettings: () -> Unit,
+    onEcrire: () -> Unit = {},
+    /** Rouvre la dernière discussion ; `null` s'il n'y en a pas. */
+    onReprendre: (() -> Unit)? = null,
     topBanner: @Composable () -> Unit = {}
 ) {
     val automations by viewModel.automations.collectAsState()
@@ -117,7 +122,7 @@ fun AutomationListScreen(
         },
         bottomInset = 92.dp,
         overlay = {
-            MicButton(listening = listening, level = voiceLevel, onClick = onMic)
+            BarreParler(listening = listening, level = voiceLevel, onMic = onMic, onEcrire = onEcrire, onReprendre = onReprendre)
             IosToast(
                 message = deleted?.let { "« ${it.name} » supprimé" },
                 actionLabel = "Annuler",
@@ -237,7 +242,7 @@ private fun TalosCard(
         isDefaultAssistant && listening -> "Appui long sur le bouton power, ou dis « $wakeWord »"
         isDefaultAssistant -> "Appui long sur le bouton power pour me parler"
         listening -> "Dis « $wakeWord » pour me parler"
-        else -> "Touche le micro en bas pour me parler"
+        else -> "En bas : écris-moi, ou touche le micro"
     }
     val wakeLine = when (status) {
         is TalosStatus.Problem -> status.problem.message
@@ -392,19 +397,54 @@ private fun BoutonCreer(onClick: () -> Unit) {
     }
 }
 
-/** Gros bouton micro flottant : parler sans dire le mot d'activation. */
+/** En bas de l'accueil : écrire à Talos, reprendre la discussion, ou lui parler sans dire son nom. */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.MicButton(listening: Boolean, level: Float, onClick: () -> Unit) {
+private fun androidx.compose.foundation.layout.BoxScope.BarreParler(
+    listening: Boolean, level: Float, onMic: () -> Unit, onEcrire: () -> Unit, onReprendre: (() -> Unit)?
+) {
+    val colors = Ios.colors
+    Row(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = IosMetrics.ScreenPadding)
+            .padding(bottom = 16.dp)
+            .widthIn(max = 460.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .height(60.dp)
+                .shadow(12.dp, CircleShape)
+                .clip(CircleShape)
+                .background(if (colors.isDark) Color(0xFF33264A) else Color.White)
+                .border(IosMetrics.Hairline, colors.separator, CircleShape)
+                .clickable(role = Role.Button, onClick = onEcrire)
+                .padding(start = 22.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Écris à Talos…", style = IosType.body, color = colors.secondaryLabel, maxLines = 1, modifier = Modifier.weight(1f))
+            if (onReprendre != null) Box(
+                Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onReprendre).semantics { contentDescription = "Reprendre la discussion" },
+                contentAlignment = Alignment.Center
+            ) { Icon(Symbols.ForumFilled, null, tint = colors.secondaryLabel, modifier = Modifier.size(24.dp)) }
+        }
+        Spacer(Modifier.width(12.dp))
+        MicButton(listening, level, onMic)
+    }
+}
+
+/** Parler sans dire le mot d'activation. */
+@Composable
+private fun MicButton(listening: Boolean, level: Float, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) 0.92f else 1f, IosMotion.bouncy(), label = "micro")
     Box(
         Modifier
-            .align(Alignment.BottomCenter)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(bottom = 18.dp)
             .scale(scale)
-            .size(68.dp)
+            .size(60.dp)
             .shadow(16.dp, CircleShape, ambientColor = OrbColors.Violet, spotColor = OrbColors.Violet)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
@@ -413,9 +453,9 @@ private fun androidx.compose.foundation.layout.BoxScope.MicButton(listening: Boo
         contentAlignment = Alignment.Center
     ) {
         if (listening) {
-            TalosOrb(size = 60.dp, active = true, level = level)
+            TalosOrb(size = 54.dp, active = true, level = level)
         } else {
-            Icon(Symbols.MicFilled, contentDescription = "Parler", tint = Color.White, modifier = Modifier.size(30.dp))
+            Icon(Symbols.MicFilled, contentDescription = "Parler", tint = Color.White, modifier = Modifier.size(28.dp))
         }
     }
 }
