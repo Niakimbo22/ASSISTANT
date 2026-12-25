@@ -4,6 +4,8 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -434,14 +436,27 @@ class CapturesEcrans {
     @Test fun ecrireQuestion() = parEcrit("88-ecrire-question", Appearance.LIGHT, AssistantState.Confirming("appelle papa", "J'appelle Papa ?", "06 11 11 11 11"))
     @Test fun ecrireQuestionPleine() = parEcrit("89-ecrire-question-pleine", Appearance.DARK, AssistantState.Confirming("appelle papa", "J'appelle Papa ?", "06 11 11 11 11"), pleine = true)
 
-    @Test
-    fun widgetEcrire() = capture("90-widget-ecrire", Appearance.LIGHT) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            { android.view.LayoutInflater.from(it).inflate(com.nico.assistant.R.layout.widget_ecrire, null) },
-            Modifier.padding(16.dp).size(340.dp, 80.dp)
+    private fun widgets(nom: String, appearance: Appearance) = capture(nom, appearance) {
+        @Composable
+        fun Poser(dessin: Int, x: Int, y: Int, l: Int, h: Int) = androidx.compose.ui.viewinterop.AndroidView(
+            { android.view.LayoutInflater.from(it).inflate(dessin, null) }, Modifier.padding(start = x.dp, top = y.dp).size(l.dp, h.dp)
         )
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.nico.assistant.R.drawable.ic_ecrire), null, Modifier.padding(top = 120.dp, start = 24.dp).size(64.dp))
+        Box(Modifier.fillMaxSize().background(if (appearance == Appearance.DARK) Color(0xFF101418) else Color(0xFFD5D9DC))) {
+            Poser(com.nico.assistant.R.layout.widget_ecrire, 20, 40, 350, 74)
+            Poser(com.nico.assistant.R.layout.widget_parler, 20, 140, 168, 73)
+            Poser(com.nico.assistant.R.layout.widget_parler, 205, 140, 142, 60)
+            Poser(com.nico.assistant.R.layout.widget_parler_grand, 20, 240, 168, 168)
+            Poser(com.nico.assistant.R.layout.widget_parler_orbe, 220, 260, 72, 72)
+        }
     }
+
+    @Test
+    @Config(qualifiers = "+notnight")
+    fun widgetsClair() = widgets("90-widgets-clair", Appearance.LIGHT)
+
+    @Test
+    @Config(qualifiers = "+night")
+    fun widgetsSombre() = widgets("91-widgets-sombre", Appearance.DARK)
 
     @Test
     fun iaConfirmation() = capture("11-ia-confirmation-clair", Appearance.LIGHT) {

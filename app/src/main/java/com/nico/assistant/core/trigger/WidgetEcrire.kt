@@ -24,17 +24,23 @@ class WidgetEcrire : AppWidgetProvider() {
         ids.forEach { manager.updateAppWidget(it, vues) }
     }
 
-    private fun ouvrir(context: Context, code: Int, action: String) =
-        PendingIntent.getActivity(context, code, intent(context, action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-
     companion object {
+        /** Ouvre la carte par-dessus l'écran d'accueil. */
+        internal fun ouvrir(context: Context, code: Int, action: String) =
+            PendingIntent.getActivity(context, code, intent(context, action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
         private fun intent(context: Context, action: String) =
             Intent(context, AssistActivity::class.java).setAction(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-        /** Le lanceur demande où la poser. @return faux s'il ne sait pas le faire */
-        fun poserLaBarre(context: Context): Boolean = runCatching {
+        // Le lanceur demande où poser l'élément ; faux s'il ne sait pas le faire.
+
+        fun poserLaBarre(context: Context) = poser(context, WidgetEcrire::class.java)
+
+        fun poserLeBouton(context: Context) = poser(context, ListenWidgetProvider::class.java)
+
+        private fun poser(context: Context, widget: Class<out AppWidgetProvider>): Boolean = runCatching {
             AppWidgetManager.getInstance(context).let { m ->
-                m.isRequestPinAppWidgetSupported && m.requestPinAppWidget(ComponentName(context, WidgetEcrire::class.java), null, null)
+                m.isRequestPinAppWidgetSupported && m.requestPinAppWidget(ComponentName(context, widget), null, null)
             }
         }.getOrDefault(false)
 

@@ -70,7 +70,7 @@ val NOUVEAUTES: List<Nouveaute> = listOf(
     Nouveaute("⌨️", "Écris-moi", "En bas de l'accueil, ou avec le petit clavier quand je t'écoute. Je réponds sans faire de bruit"),
     Nouveaute("💬", "On garde la discussion", "Agrandis la carte pour tout relire et continuer. « Nouvelle » l'efface"),
     Nouveaute("✏️", "J'ai mal entendu ?", "Touche ta phrase et corrige-la. La prochaine fois, je comprendrai du premier coup"),
-    Nouveaute("📌", "Sur ton écran d'accueil", "Une barre ou une icône pour m'écrire. Réglages, Écrire à Talos"),
+    Nouveaute("📌", "Des widgets tout neufs", "Une barre pour m'écrire, un bouton pour me parler. Réglages, Sur l'écran d'accueil"),
     Nouveaute("📣", "J'entends mieux mon nom", "Même avec du bruit ou de la musique")
 )
 
