@@ -1169,7 +1169,7 @@ class AssistantPipeline(
         }
 
         /** Câblage standard, tel qu'utilisé par l'app. */
-        fun create(context: Context, speaker: Speaker, voiceYesNo: (suspend ((String) -> Boolean) -> Accord?)? = null, auClavier: () -> Boolean = { false }): AssistantPipeline {
+        fun create(context: Context, speaker: Speaker, auClavier: () -> Boolean = { false }, voiceYesNo: (suspend ((String) -> Boolean) -> Accord?)? = null): AssistantPipeline {
             val repository = AutomationRepository.from(context)
             val executor = ActionExecutor(
                 appContext = context.applicationContext,
