@@ -66,5 +66,5 @@ for n in range(1, 41):
         verifier(f"note {n} entière", False, "absente" if eu is None else f"{len(eu)} lignes sur {len(attendu)}")
 if not rates: verifier("les 40 notes sont entières, dans leurs mots et leurs cases", True)
 c = plantages()
-verifier("Keep n'a rien vu passer (ni création, ni suppression, ni case)", KEEP not in c, c[:600])
+verifier("Keep n'a rien vu passer (ni création, ni suppression, ni case)", KEEP not in c, c[:600] if KEEP in c else "")
 print(f"BILAN {rates}")

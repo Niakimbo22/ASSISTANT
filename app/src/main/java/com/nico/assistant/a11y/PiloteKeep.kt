@@ -244,12 +244,15 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
         fun liste(racine: Vu): Vu? = if (champs(racine).isNotEmpty()) null
         else racine.tous().filter { it.defilable && cartes(it).isNotEmpty() }.maxByOrNull { it.surface }
 
+        /** Android dit « touchable » la rangée entière, alors que c'est la note dedans qui s'ouvre. */
+        private fun rangee(v: Vu): Boolean = v.enfants.asSequence().flatMap { it.tous() }.any { it.cliquable && it.hauteur * 2 >= v.hauteur && it.largeur * 3 >= v.largeur }
+
         /** Les notes à l'écran, chacune avec ce qui la reconnaît. */
         fun cartes(liste: Vu): List<Pair<String, Vu>> {
             val sortie = ArrayList<Pair<String, Vu>>()
             val deja = HashMap<String, Int>()
             fun parcourir(v: Vu) {
-                if (v !== liste && v.cliquable && !v.cherche() && v.largeur * 100 >= liste.largeur * 22 && v.tous().none { it.champ || (it !== v && it.defilable) }) {
+                if (v !== liste && v.cliquable && !rangee(v) && !v.cherche() && v.largeur * 100 >= liste.largeur * 22 && v.tous().none { it.champ || (it !== v && it.defilable) }) {
                     val dit = v.dit()
                     if (dit.isNotBlank() && dit.trim().lowercase() !in INTERTITRES) {
                         // Deux notes qui commencent pareil, l'une sous l'autre : la deuxième compte aussi.

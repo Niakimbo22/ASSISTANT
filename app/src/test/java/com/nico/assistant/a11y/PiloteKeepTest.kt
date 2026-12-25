@@ -165,4 +165,12 @@ class PiloteKeepTest {
     fun `la recherche n est jamais une note`() {
         assertNull(PiloteKeep.liste(Vu(defilable = true, droite = 1000, bas = 1000, enfants = listOf(Vu(texte = "Rechercher", cliquable = true, droite = 1000, bas = 100)))))
     }
+
+    @Test
+    fun `une rangée touchable n'est pas une note, celles qu'elle contient si`() {
+        fun note(t: String, x: Int) = Vu(cliquable = true, gauche = x, droite = x + 500, haut = 100, bas = 400, enfants = listOf(Vu(texte = t, gauche = x, droite = x + 400, haut = 100, bas = 150)))
+        val rang = Vu(cliquable = true, droite = 1000, haut = 100, bas = 420, enfants = listOf(note("Une", 0), note("Deux", 500)))
+        val liste = Vu(defilable = true, droite = 1000, bas = 2000, enfants = listOf(rang))
+        assertEquals(listOf("Une", "Deux"), PiloteKeep.cartes(liste).map { it.first })
+    }
 }
