@@ -77,6 +77,7 @@ object CopieKeep {
                 val fait = p.copier { pastille.dire(it) }
                 rapport = "Talos ${version(app, app.packageName)}, Android ${Build.VERSION.SDK_INT}, ${Build.MANUFACTURER} ${Build.MODEL}, " +
                     "Keep ${version(app, KEEP)}\n${fait.journal}"
+                fait.journal.lineSequence().take(150).forEach { Log.d(TAG, it) }
                 Log.i(TAG, "${fait.notes.size} notes copiées, ${fait.ratees} incomplètes")
                 when {
                     fait.notes.isNotEmpty() -> envoyer(app, fait)
@@ -148,7 +149,12 @@ object CopieKeep {
             if (MusicAccessibilityService.racine()?.packageName == KEEP) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         }
 
-        private fun agir(v: Vu, action: Int) = runCatching { (v.touche as? AccessibilityNodeInfo)?.performAction(action) }.getOrNull() == true
+        private fun agir(v: Vu, action: Int): Boolean {
+            val n = v.touche as? AccessibilityNodeInfo ?: return false
+            val fait = runCatching { n.performAction(action) }.onFailure { Log.w(TAG, "Geste impossible", it) }.getOrDefault(false)
+            Log.i(TAG, "geste $action : $fait, frais ${runCatching { n.refresh() }.getOrNull()}, ${n.className} ${n.isClickable} ${n.isVisibleToUser} ${n.actionList?.size} ${v.haut}-${v.bas}")
+            return fait
+        }
 
         /** @param dansCarte tout y est lu, même ce qui dépasse en bas : sinon la carte changerait de tête en défilant */
         private fun lire(n: AccessibilityNodeInfo, profondeur: Int, dansCarte: Boolean): Vu {
