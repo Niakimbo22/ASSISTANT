@@ -273,7 +273,14 @@ fun BoxScope.ListeningIsland(
                         is AssistantState.Failed -> {
                             Line(orb = { TalosOrb(size = 44.dp, idle = true) }, text = current.message, onStop = onStop)
                             Spacer(Modifier.height(12.dp))
-                            Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.fillMaxWidth())
+                            Row {
+                                // La voix est en panne : le clavier, lui, marche toujours.
+                                if (ecrit?.actif == false) {
+                                    Pill("Écrire", primary = false, onClick = { ecrit.ouvrir("") }, modifier = Modifier.weight(1f))
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Pill("Réessayer", primary = true, onClick = onRetry, modifier = Modifier.weight(1f))
+                            }
                         }
                         is AssistantState.Done -> {
                             val report = current.report
