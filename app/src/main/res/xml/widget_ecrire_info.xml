@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/shortcut_ecrire_long"
+    android:initialLayout="@layout/widget_ecrire"
+    android:minWidth="180dp"
+    android:minHeight="50dp"
+    android:minResizeWidth="110dp"
+    android:previewLayout="@layout/widget_ecrire"
+    android:resizeMode="horizontal"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen" />

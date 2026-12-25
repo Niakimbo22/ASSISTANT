@@ -50,6 +50,7 @@ import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.ui.settings.Partage
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -614,7 +615,82 @@ class PipelineMoteurTest {
         assertEquals(null, Reentendus.de(context).juste("bouquet misère"))
     }
 
-    private fun pipeline(avecIa: Boolean = true, createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
+    // --- Au clavier -------------------------------------------------------------
+
+    @Test
+    fun `une phrase tapee est la bonne, et l IA sait qu elle est tapee`() = runTest {
+        Reentendus.de(context).retenir("bouquet misère", "bouc émissaire")
+        val p = pipeline()
+        p.repondreAuClavier("bouquet misère")
+        assertTrue(demandeIa.single(), demandeIa.single().startsWith("bouquet misère\n[Il t'écrit au clavier"))
+        assertEquals("bouquet misère", reponse(p).heard)
+        assertEquals("Réponse de l'IA.", reponse(p).pourIa)
+    }
+
+    @Test
+    fun `corrigee au clavier, la phrase mal entendue est retenue`() = runTest {
+        val p = pipeline()
+        p.handle("c'est quoi un bouquet misère")
+        p.corrigerAuClavier("C'est quoi un bouc émissaire ?")
+        assertEquals("C'est quoi un bouc émissaire ?", reponse(p).heard)
+        assertTrue(demandeIa.last(), "il la corrige" in demandeIa.last())
+        assertEquals("C'est quoi un bouc émissaire ?", Reentendus.de(context).juste("c'est quoi un bouquet misère"))
+
+        // Se relire et retaper n'apprend rien : il n'y avait pas de voix.
+        p.repondreAuClavier("c'est quoi un trou")
+        p.corrigerAuClavier("c'est quoi un trou noir")
+        assertEquals(null, Reentendus.de(context).juste("c'est quoi un trou"))
+    }
+
+    @Test
+    fun `une question posee se regle au clavier, d un oui ou d une correction`() = runTest {
+        oui = null
+        val p = pipeline()
+        assertFalse(p.repondreALaQuestion("oui"))
+        val envoi = launch { p.repondreAuClavier("envoie un sms à papa j'arrive") }
+        p.state.first { it is AssistantState.Confirming }
+        assertTrue(p.repondreALaQuestion("non, appelle papa"))
+        p.state.first { it is AssistantState.Confirming && "J'appelle" in it.question }
+        assertTrue(fait.isEmpty())
+        assertTrue(p.repondreALaQuestion("oui"))
+        envoi.join()
+        assertEquals(ActionType.CALL_NUMBER, fait.single().first)
+    }
+
+    @Test
+    fun `une precision demandee se tape`() = runTest {
+        val p = pipeline()
+        p.repondreAuClavier("mets un minuteur")
+        assertTrue(fait.isEmpty())
+        p.repondreAuClavier("10 minutes")
+        assertEquals(ActionType.SET_TIMER, fait.single().first)
+    }
+
+    @Test
+    fun `reprise plus tard, la discussion ecrite garde son fil, pas la voix`() = runTest {
+        val p = pipeline(passe = listOf("qui a peint la Joconde" to "Léonard de Vinci."))
+        p.handle("et elle mesure combien ce tableau")
+        assertFalse(systemeRecu, "Léonard" in systemeRecu)
+        p.forgetConversation()
+        val q = pipeline(passe = listOf("qui a peint la Joconde" to "Léonard de Vinci."))
+        q.repondreAuClavier("et elle mesure combien ce tableau")
+        assertTrue(systemeRecu, "Léonard" in systemeRecu)
+    }
+
+    @Test
+    fun `ce qui est prive ne rejoint pas ce que l IA relira`() = runTest {
+        ncos = setOf(AppNcos.PING)
+        lireDesMessages()
+        val p = pipeline()
+        p.repondreAuClavier("lis mes messages")
+        assertEquals(EnvironnementAndroid.MESSAGES_LUS, reponse(p).pourIa)
+        p.handle("raconte-moi une blague", qui = CompletableDeferred(Locuteur.AUTRE))
+        assertFalse(reponse(p).aGarder)
+    }
+
+    private var systemeRecu = ""
+
+    private fun pipeline(avecIa: Boolean = true, passe: List<Pair<String, String>> = emptyList(), createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
         speech = SpeechManager(context),
         engine = MatchEngine(repository),
         executor = ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse),
@@ -631,12 +707,14 @@ class PipelineMoteurTest {
         createur = createur,
         reecoute = { _, hypotheses -> transcrits += hypotheses; justes.removeFirst() },
         accordReecoute = accord,
-        reentendus = Reentendus.de(context)
+        reentendus = Reentendus.de(context),
+        passe = { passe }
     )
 
     private val cerveau = object : Cerveau {
         override val nom = "Gemini"
         override suspend fun ouvrir(systeme: String, outils: List<OutilIa>) = object : SessionCerveau {
+            init { systemeRecu = systeme }
             override suspend fun envoyer(texte: String) = Reponse("Réponse de l'IA.").also { demandeIa += texte }
             override suspend fun rendre(resultats: List<ResultatOutil>) = Reponse("ok")
         }

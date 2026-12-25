@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.matching.MatchThresholds
+import com.nico.assistant.core.trigger.WidgetEcrire
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.maj.EtatMiseAJour
@@ -216,6 +217,34 @@ fun SystemSettingsScreen(
                             onSelect = onAppearanceChange
                         )
                     }
+                }
+            }
+            IosSectionGap()
+        }
+
+        item(key = "ecrire") {
+            var refus by remember { mutableStateOf(false) }
+            IosSection(
+                header = "Écrire à Talos",
+                footer = if (refus) "Ton écran d'accueil ne le permet pas d'ici. Appui long dessus, puis Widgets, puis Talos."
+                else "Pour lui écrire en un toucher, sans ouvrir l'appli. Il répond par écrit, sans parler.",
+                separatorInset = 60.dp
+            ) {
+                row {
+                    IosRow(
+                        title = "Mettre la barre sur l'écran d'accueil",
+                        icon = { IosIconTile(Symbols.Keyboard, colors.blue) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = { refus = !WidgetEcrire.poserLaBarre(context) }
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Mettre l'icône « Écrire »",
+                        icon = { IosIconTile(Symbols.Edit, colors.indigo) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = { refus = !WidgetEcrire.poserLIcone(context) }
+                    )
                 }
             }
             IosSectionGap()

@@ -63,7 +63,7 @@ enum class PhaseLisere(val tour: Float, val base: Float) {
             is AssistantState.Listening -> ECOUTE
             is AssistantState.Thinking, is AssistantState.Running -> TRAVAIL
             is AssistantState.Answered, is AssistantState.Choosing, is AssistantState.Confirming -> PAROLE
-            is AssistantState.Done, is AssistantState.NotUnderstood, is AssistantState.Failed, AssistantState.Idle -> null
+            is AssistantState.Done, is AssistantState.NotUnderstood, is AssistantState.Failed, is AssistantState.Ecriture, AssistantState.Idle -> null
         }
     }
 }

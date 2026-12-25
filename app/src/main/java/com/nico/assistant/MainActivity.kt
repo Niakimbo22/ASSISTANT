@@ -38,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.Backend
+import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.wake.TalosService
@@ -46,6 +47,7 @@ import com.nico.assistant.maj.PiloteMiseAJour
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuManager
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ui.ecrire.rememberEcrit
 import com.nico.assistant.ui.editor.EditorScreen
 import com.nico.assistant.ui.ia.AccueilIaScreen
 import com.nico.assistant.ui.ia.ReglagesIaScreen
@@ -204,6 +206,8 @@ private fun AppRoot(
     val logsViewModel: LogsViewModel = viewModel()
 
     val voiceState by voiceViewModel.state.collectAsState()
+    val ecrit = rememberEcrit()
+    val echanges by Discussion.de(context).echanges.collectAsState()
     val shizukuState by ShizukuManager.shared().state.collectAsState()
     val talosStatus by TalosService.status.collectAsState()
     val resume = rememberResumeCount()
@@ -391,6 +395,8 @@ private fun AppRoot(
                             if (voiceState is AssistantState.Idle) voiceViewModel.listen() else voiceViewModel.reset()
                         },
                         onOpenSettings = { push(Screen.SETTINGS) },
+                        onEcrire = { ecrit.ouvrir("") },
+                        onReprendre = if (echanges.isEmpty()) null else ({ Discussion.ouverte.value = true }),
                         topBanner = { BandeauMiseAJour() }
                     )
 
@@ -479,7 +485,8 @@ private fun AppRoot(
                 onStop = voiceViewModel::reset,
                 onFini = voiceViewModel::ranger,
                 onInterrompre = voiceViewModel::interrompre,
-                onRetry = voiceViewModel::listen,
+                onRetry = voiceViewModel::reessayer,
+                ecrit = ecrit,
                 onChoose = voiceViewModel::choose,
                 onConfirm = voiceViewModel::confirm,
                 // La phrase non reconnue ouvre l'éditeur déjà pré-rempli : le catalogue se

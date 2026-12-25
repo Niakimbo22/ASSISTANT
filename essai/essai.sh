@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, voix maj, film ou cle.
+# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, voix, maj, film ou cle.
 # Le micro simulé n'est pas fiable, et la dictée française n'y est pas installée : les phrases sont données par écrit.
 PARTIE=$1; R=$PWD/resultats; mkdir -p "$R"
 SDK=$ANDROID_HOME; IMG="system-images;android-${API:-35};google_apis;x86_64"
@@ -49,6 +49,10 @@ fin() {
 
 case $PARTIE in
 cle) . essai/cle.sh ;;
+ecrire)
+  installer vrai.apk
+  python3 essai/ecrire.py "$R" | tee "$R/ecrire.txt"
+  grep -q "BILAN 0" "$R/ecrire.txt" || ko=1 ;;
 film)
   adb install apk/vrai.apk
   python3 essai/film.py "$R" | tee "$R/film.txt"; adb pull /sdcard/film.mp4 "$R/film.mp4"

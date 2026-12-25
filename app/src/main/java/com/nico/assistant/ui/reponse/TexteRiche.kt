@@ -62,13 +62,13 @@ internal fun surligner(texte: String, couleur: Color): AnnotatedString = buildAn
     }
 }
 
-/** La réponse écrite : mots importants surlignés, puces et étapes de couleur. */
+/** La réponse écrite : mots importants surlignés, puces et étapes de couleur. [discret] : jamais en gros, dans une discussion. */
 @Composable
-internal fun TexteRiche(riche: String, modifier: Modifier = Modifier) {
+internal fun TexteRiche(riche: String, modifier: Modifier = Modifier, discret: Boolean = false) {
     val colors = Ios.colors
     val teintes = listOf(colors.blue, colors.purple, colors.orange, colors.green, colors.pink, colors.teal)
     val blocs = MiseEnForme.blocs(riche)
-    val court = blocs.size == 1 && riche.length < 90
+    val court = !discret && blocs.size == 1 && riche.length < 90
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocs.forEachIndexed { i, bloc ->
             when (bloc) {

@@ -67,11 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("📣", "J'entends mieux mon nom", "Même avec du bruit ou de la musique, et sans rouvrir l'appli après une mise à jour"),
-    Nouveaute("👂", "Je t'entends mieux", "Un doute sur un mot ? Gemini peut réécouter ta phrase, si tu es d'accord"),
-    Nouveaute("✍️", "Je mets la ponctuation", "Je te comprends mieux, et tes messages sont propres"),
-    Nouveaute("📤", "Envoie-moi à tes amis", "Le fichier directement, par WhatsApp ou Quick Share. Réglages, Partager"),
-    Nouveaute("🧠", "Les raccourcis deviennent des réflexes", "Tu me dis une phrase, je sais quoi faire. Le bouton est tout en haut")
+    Nouveaute("⌨️", "Écris-moi", "En bas de l'accueil, ou avec le petit clavier quand je t'écoute. Je réponds sans faire de bruit"),
+    Nouveaute("💬", "On garde la discussion", "Agrandis la carte pour tout relire et continuer. « Nouvelle » l'efface"),
+    Nouveaute("✏️", "J'ai mal entendu ?", "Touche ta phrase et corrige-la. La prochaine fois, je comprendrai du premier coup"),
+    Nouveaute("📌", "Sur ton écran d'accueil", "Une barre ou une icône pour m'écrire. Réglages, Écrire à Talos"),
+    Nouveaute("📣", "J'entends mieux mon nom", "Même avec du bruit ou de la musique")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

@@ -5,5 +5,10 @@
     <string name="widget_listen_label">ÉCOUTER</string>
     <string name="shortcut_listen_short">Écouter</string>
     <string name="shortcut_listen_long">Lancer l\'écoute</string>
+    <string name="shortcut_ecrire_court">Écrire</string>
+    <string name="shortcut_ecrire_long">Écrire à Talos</string>
+    <string name="widget_ecrire_nom">Écrire à Talos</string>
+    <string name="widget_ecrire_texte">Écris à Talos…</string>
+    <string name="widget_parler">Parler à Talos</string>
     <string name="tile_listen_label">Écouter</string>
 </resources>
