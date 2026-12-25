@@ -27,6 +27,14 @@ object Interrupteurs {
 
     /** Passé ce délai, on demande à voir aussi ce qu'Android cache aux services. */
     private const val CACHE_MS = 1_200L
+
+    /** La liste des appareils met un moment à se remplir. */
+    private const val LISTE_MS = 2_500L
+
+    /** Des écouteurs mettent quelques secondes à répondre. */
+    private const val RELIER_MS = 12_000L
+    private val TOUT_AFFICHER = listOf("tout afficher", "tout voir", "voir tout", "afficher tout", "see all", "show all")
+
     /** Un Wi-Fi lent à s'allumer : retoucher trop tôt le couperait. */
     private const val CHANGER_MS = 4_000L
 
@@ -97,13 +105,89 @@ object Interrupteurs {
         val fait = etat() == voulu
         Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
         // Réussi : on rend l'écran d'avant. Raté : on laisse les réglages ouverts, l'utilisateur finit.
-        if (fait) for (i in 0..ouverts) {
+        if (fait) rendre(ouverts)
+        return fait
+    }
+
+    /** Ce qu'a donné [connecter]. */
+    enum class Liaison { FAITE, SANS_REPONSE, IMPOSSIBLE }
+
+    /**
+     * Touche un appareil Bluetooth déjà associé dans la liste d'Android, puis rend l'écran d'avant.
+     *
+     * @param noms ceux sous lesquels il peut être écrit
+     * @param connecte le vrai état. Relié, le même toucher ouvrirait ses réglages : on le relit juste avant.
+     * @return IMPOSSIBLE : introuvable, ou pas le droit de toucher l'écran. À l'appelant d'ouvrir la liste
+     */
+    suspend fun connecter(context: Context, noms: List<String>, connecte: () -> Boolean): Liaison {
+        if (connecte()) return Liaison.FAITE
+        if (!MusicAccessibilityService.isRunning()) return Liaison.IMPOSSIBLE
+        if (context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) return Liaison.IMPOSSIBLE
+        val normes = noms.map { TextNormalizer.normalize(it).trim() }.filter { it.isNotEmpty() }
+        if (normes.isEmpty()) return Liaison.IMPOSSIBLE
+        refermerLeVolet()
+        val ouvert = runCatching {
+            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }.isSuccess
+        if (!ouvert) return Liaison.IMPOSSIBLE
+
+        var ouverts = 0
+        var appareil = attendre(LISTE_MS) { appareil(normes) } ?: descendre(normes)
+        if (appareil == null) {
+            // Le premier écran n'en montre que trois : la suite est derrière « Tout afficher ».
+            val suite = remonter(TOUT_AFFICHER)
+            if (suite != null && cliquer(suite)) {
+                ouverts++
+                delay(350)
+                appareil = attendre(LISTE_MS) { appareil(normes) } ?: descendre(normes)
+            }
+        }
+        // Il a pu revenir tout seul entre-temps.
+        val touche = appareil != null && !connecte() && cliquer(appareil)
+        if (touche) attendre(RELIER_MS) { true.takeIf { connecte() } }
+        val fait = connecte()
+        Log.i(TAG, "Appareil Bluetooth : ${if (fait) "connecté" else if (touche) "touché, sans réponse" else "introuvable dans la liste"}")
+        if (fait || touche) rendre(ouverts)
+        return if (fait) Liaison.FAITE else if (touche) Liaison.SANS_REPONSE else Liaison.IMPOSSIBLE
+    }
+
+    private fun appareil(normes: List<String>): Element? = racineDesReglages()?.let { ligne(lire(it, 0), normes) }
+
+    private fun cliquer(e: Element) = runCatching { e.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true
+
+    /** Plus bas dans la liste : ce qui n'est pas à l'écran n'existe pas pour un service. */
+    private suspend fun descendre(normes: List<String>): Element? {
+        repeat(6) {
+            if (!defiler(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) return null
+            delay(300)
+            appareil(normes)?.let { return it }
+        }
+        return null
+    }
+
+    private suspend fun remonter(normes: List<String>): Element? {
+        repeat(7) {
+            appareil(normes)?.let { return it }
+            if (!defiler(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return null
+            delay(300)
+        }
+        return null
+    }
+
+    private fun defiler(sens: Int): Boolean {
+        fun parcourir(n: AccessibilityNodeInfo, profondeur: Int): Boolean =
+            (n.isScrollable && n.performAction(sens)) || (profondeur < 40 && (0 until n.childCount).any { i -> n.getChild(i)?.let { parcourir(it, profondeur + 1) } == true })
+        return runCatching { racineDesReglages()?.let { parcourir(it, 0) } }.getOrNull() == true
+    }
+
+    /** Rend l'écran d'avant, en refermant les [ouverts] écrans de réglages et le premier. */
+    private suspend fun rendre(ouverts: Int) {
+        for (i in 0..ouverts) {
             // Seulement si les réglages sont devant : un « retour » de trop fermerait l'appli de l'utilisateur.
             if ("settings" !in MusicAccessibilityService.racine()?.packageName?.toString().orEmpty()) break
             MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(300)
         }
-        return fait
     }
 
     /** La fenêtre « Autoriser » d'Android vient de s'ouvrir : Talos l'accepte, c'est lui qui l'a demandée. */

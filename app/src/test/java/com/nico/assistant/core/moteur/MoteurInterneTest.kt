@@ -2,6 +2,8 @@ package com.nico.assistant.core.moteur
 
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.apps.AppEntry
+import com.nico.assistant.core.appareils.Appareil
+import com.nico.assistant.core.appareils.Genre
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -18,6 +20,8 @@ class MoteurInterneTest {
         var ncos: Set<com.nico.assistant.ncos.AppNcos> = emptySet()
     ) : Repertoire {
         override fun ncos() = ncos
+        var appareils = emptyList<Appareil>()
+        override fun appareils() = appareils
         override fun contacts() = contacts
         override fun applis() = listOf(
             "YouTube", "RVX Music", "Spotify", "WhatsApp", "Appareil photo", "Paramètres", "Messages", "Chrome",
@@ -247,6 +251,38 @@ class MoteurInterneTest {
         "active ne pas déranger" to "TOGGLE_DND on",
         "mets le téléphone en silencieux" to "SET_VOLUME ring 0"
     )
+
+    @Test
+    fun `connecter un appareil`() {
+        verifier(
+            "connecte mes écouteurs" to "CONNECT_BLUETOOTH écouteurs",
+            "connecte-toi à mes écouteurs Nothing Ear" to "CONNECT_BLUETOOTH écouteurs Nothing Ear",
+            "tu peux connecter mon casque s'il te plaît" to "CONNECT_BLUETOOTH écouteurs",
+            "connecte le téléphone à l'enceinte" to "CONNECT_BLUETOOTH enceinte",
+            "connecte mes écouteurs au téléphone" to "CONNECT_BLUETOOTH écouteurs",
+            "active le bluetooth et connecte mes écouteurs" to "TOGGLE_BLUETOOTH on | CONNECT_BLUETOOTH écouteurs"
+        )
+        laisser("connecte-toi au wifi", "connecte-toi à Internet", "connecte mes écouteurs à la télé", "connecte les écouteurs de ma copine", "connecte Nothing Ear", "ne connecte pas mes écouteurs")
+        telephone.appareils = listOf(Appareil("Nothing Ear", Genre.ECOUTEURS), Appareil("Salon", Genre.ENCEINTE))
+        verifier(
+            "connecte Nothing Ear" to "CONNECT_BLUETOOTH Nothing Ear",
+            "connecte mes écouteurs nothing" to "CONNECT_BLUETOOTH Nothing Ear",
+            "connecte-toi à l'enceinte du salon" to "CONNECT_BLUETOOTH Salon"
+        )
+    }
+
+    @Test
+    fun `ouvrir la musique et regler le son, ce n est pas un titre`() = verifier(
+        "ouvre Spotify et mets le son à 50" to "LAUNCH_APP app.spotify | SET_VOLUME music 50",
+        "mets ne pas déranger et lance ma musique" to "TOGGLE_DND on | MEDIA_CONTROL play",
+        "mets ne pas déranger et fais-moi un café" to "IA"
+    )
+
+    @Test
+    fun `le texte puis la personne`() {
+        assertEquals("SEND_SMS 0611111111 J'arrive", resume(comprendre("envoie j'arrive à papa")))
+        laisser("envoie la photo à papa", "envoie-lui ça à papa", "envoie des fleurs à papa")
+    }
 
     @Test
     fun `une condition, un lieu ou une negation, c est pour l IA`() = laisser(

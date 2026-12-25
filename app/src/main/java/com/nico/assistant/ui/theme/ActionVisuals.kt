@@ -43,6 +43,7 @@ val ActionGlyph.icon: ImageVector
         ActionGlyph.PLAY_PAUSE -> Symbols.PlayPause
         ActionGlyph.WIFI -> Symbols.Wifi
         ActionGlyph.BLUETOOTH -> Symbols.Bluetooth
+        ActionGlyph.BLUETOOTH_CONNECTED -> Symbols.BluetoothConnected
         ActionGlyph.DO_NOT_DISTURB -> Symbols.DoNotDisturbOnFilled
         ActionGlyph.AIRPLANE -> Symbols.FlightFilled
         ActionGlyph.ROTATION -> Symbols.ScreenRotation

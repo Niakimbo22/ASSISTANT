@@ -47,6 +47,16 @@ class InterrupteursTest {
     }
 
     @Test
+    fun `l appareil a connecter, pas sa roue de reglages`() {
+        val roue = Element("Nothing Ear, configurer les détails", cliquable = true)
+        val ear = Element("", cliquable = true, enfants = listOf(texte("Nothing Ear"), texte("Enregistré"), roue))
+        val autre = Element("", cliquable = true, enfants = listOf(texte("Nothing Ear (a)"), texte("Enregistré")))
+        val ecran = Element("", enfants = listOf(texte("Appareils connectés"), autre, ear, Element("", cliquable = true, enfants = listOf(texte("Tout afficher")))))
+        assertSame(ear, Interrupteurs.ligne(ecran, listOf("nothing ear")))
+        assertNull(Interrupteurs.ligne(ecran, listOf("jbl")))
+    }
+
+    @Test
     fun `chez Nothing, le Bluetooth est deux ecrans plus loin`() {
         val preferences = Element("", cliquable = true, enfants = listOf(texte("Préférences de connexion"), texte("Bluetooth, Android Auto, NFC")))
         val tout = Element("", cliquable = true, enfants = listOf(texte("Tout afficher"), texte("Le Bluetooth sera activé")))

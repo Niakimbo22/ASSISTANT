@@ -2,6 +2,7 @@ package com.nico.assistant.core.executor
 
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.action.impl.ConnectBluetoothAction
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.data.model.Automation
@@ -40,6 +41,8 @@ data class ExecutionReport(
      */
     fun feedbackText(): String {
         blockedBy?.let { return "${automation.name} : $it non remplie" }
+        // Il reste un geste à faire : « OK » laisserait croire que tout est réglé.
+        if (failures.isEmpty()) outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message?.takeIf { m -> m.startsWith("${ConnectBluetoothAction.A_TOUCHER} ") } }?.let { return "$it." }
         // La phrase choisie annonce une réussite : jamais quand rien n'a marché ou que l'essentiel a raté.
         val reussi = !stoppedEarly && failures.none { it.spec.critical } && (succeeded > 0 || total == 0)
         automation.feedbackText?.takeIf { it.isNotBlank() && reussi }?.let {
@@ -57,7 +60,7 @@ data class ExecutionReport(
         return when {
             success -> "OK, ${automation.name}"
             // Une raison qui est déjà une phrase se dit telle quelle.
-            succeeded == 0 && errorMessage?.endsWith('.') == true -> errorMessage!!
+            errorMessage?.endsWith('.') == true -> errorMessage!!
             succeeded == 0 -> "${automation.name} a échoué" + errorMessage?.let { " : $it" }.orEmpty()
             else -> "${automation.name}, $succeeded action${plural(succeeded)} sur $total"
         }

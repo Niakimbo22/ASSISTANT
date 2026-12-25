@@ -33,9 +33,25 @@ class Phrase private constructor(private val original: String, val norme: String
     val vide: Boolean get() = norme.isEmpty()
 
     /** Où l'original marque une pause : « allume la lampe, coupe le son ». Positions dans [norme]. */
-    fun virgules(): List<Int> = norme.indices.filter { norme[it] == ' ' && original[index[it]] in ",;.!?" }
+    fun virgules(): List<Int> = norme.indices.filter { i -> norme[i] == ' ' && original.substring(index[i], index[i + 1]).any { it in ",;.!?" } }
+
+    /**
+     * La phrase commence par une citation : « "je pars", coupe le wifi ». @return les mots cités
+     * (vides s'il n'y a rien entre les guillemets), et tout ce qui suit
+     */
+    fun citation(): Pair<Phrase, Phrase>? {
+        val debut = index.firstOrNull() ?: return null
+        val ouvrant = original.substring(0, debut).trimEnd().lastOrNull() ?: return null
+        val fermants = FERMANTS[ouvrant] ?: return null
+        val fin = (debut until original.length).firstOrNull { original[it] in fermants && !(original[it] in "'’" && original.getOrNull(it + 1)?.isLetter() == true) } ?: return null
+        val coupe = index.indexOfFirst { it >= fin }.takeIf { it >= 0 } ?: norme.length
+        return sous(0 until coupe) to depuis(coupe)
+    }
 
     companion object {
+        /** Ce qui peut refermer chaque guillemet : les claviers en mélangent volontiers. */
+        private val FERMANTS = mapOf('"' to "\"”“", '“' to "”\"“", '”' to "”\"", '„' to "”“\"", '«' to "»", '‘' to "’'", '\'' to "'’")
+
         fun de(texte: String): Phrase {
             val norme = StringBuilder()
             val index = ArrayList<Int>()

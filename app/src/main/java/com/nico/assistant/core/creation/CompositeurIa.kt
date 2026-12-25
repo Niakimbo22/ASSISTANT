@@ -55,15 +55,29 @@ data class Demande(
  */
 class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: List<Action>) {
 
-    /** @return `null` si aucun cerveau n'a répondu d'utilisable */
+    /**
+     * Le modèle rapide d'abord, quand il attend à voix haute ou que rien n'est compliqué ; son plan
+     * est contrôlé. La réflexion poussée ensuite. Si elle ne répond pas, mieux vaut un plan rapide
+     * à relire que rien du tout : Talos redit toujours ce qu'il a compris.
+     *
+     * @return `null` si aucun cerveau n'a répondu d'utilisable
+     */
     suspend fun composer(demande: Demande): Idee? {
         val permises = actions.filter { it.type !in EXCLUES }
         val existantes = Existantes(demande.actuel?.actions.orEmpty())
-        if (demande.vite) {
-            demander(cerveaux.take(1).map { it.vif() }, VITE_MS, demande, permises, existantes)?.takeIf { sansOubli(it, demande) }?.let { return it }
+        suspend fun vite(delai: Long) = demander(cerveaux.take(1).map { it.vif() }, delai, demande, permises, existantes)
+        val dabord = demande.vite || (demande.actuel == null && demande.question == null && Compositeur.estSimple(demande.texte))
+        var brouillon: Idee? = null
+        if (dabord) {
+            brouillon = vite(if (demande.vite) VITE_MS else SIMPLE_MS)
+            brouillon?.takeIf { sansOubli(it, demande) }?.let { return it }
             demande.suivi(Phase.APPROFONDIR)
         }
-        return demander(cerveaux.map { it.approfondi() }, DELAI_MS, demande, permises, existantes)
+        demander(cerveaux.map { it.approfondi() }, DELAI_MS, demande, permises, existantes)?.let { return it }
+        return brouillon ?: if (dabord) null else {
+            demande.suivi(Phase.SECOURS)
+            vite(SIMPLE_MS)
+        }
     }
 
     private suspend fun demander(cerveaux: List<Cerveau>, delai: Long, demande: Demande, permises: List<Action>, existantes: Existantes): Idee? {
@@ -102,8 +116,11 @@ class CompositeurIa(private val cerveaux: List<Cerveau>, private val actions: Li
     }
 
     internal companion object {
-        /** Une réflexion poussée prend couramment dix à trente secondes. */
-        private const val DELAI_MS = 90_000L
+        /** Une réflexion poussée prend couramment dix à trente secondes. Au-delà d'une minute, elle ne viendra plus. */
+        private const val DELAI_MS = 60_000L
+
+        /** Devant l'écran, sur une demande sans piège : le modèle rapide a un peu plus de temps qu'à la voix. */
+        private const val SIMPLE_MS = 15_000L
 
         /** Le temps qu'on accepte d'attendre un assistant qui parle. Ensuite, on lui laisse le temps de bien faire. */
         private const val VITE_MS = 9_000L

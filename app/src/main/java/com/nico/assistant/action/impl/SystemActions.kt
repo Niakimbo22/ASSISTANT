@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.nico.assistant.a11y.Interrupteurs
@@ -123,7 +124,11 @@ class ToggleBluetoothAction : SystemToggleAction() {
         (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter?.isEnabled
 
     override suspend fun fallback(ctx: ExecutionContext, enabled: Boolean): ActionResult =
-        if (ctx.peutOuvrir() && demander(ctx.context, enabled)) ActionResult.Success("Fenêtre Bluetooth ouverte")
+        if (ctx.peutOuvrir() && demander(ctx.context, enabled)) {
+            // Celle-ci attend l'utilisateur. Une fenêtre acceptée par Talos, ou pour couper, ne compte pas.
+            if (enabled) demandeLe = SystemClock.elapsedRealtime()
+            ActionResult.Success("Fenêtre Bluetooth ouverte")
+        }
         else ctx.launch(Intent(Settings.ACTION_BLUETOOTH_SETTINGS), "Réglages Bluetooth ouverts")
 
     /** Avec le pilotage de l'écran, Talos accepte lui-même la fenêtre d'Android. */
@@ -139,6 +144,13 @@ class ToggleBluetoothAction : SystemToggleAction() {
         // Désactiver : même fenêtre, depuis Android 13. Son nom n'est pas dans le kit public.
         val demande = if (enabled) BluetoothAdapter.ACTION_REQUEST_ENABLE else "android.bluetooth.adapter.action.REQUEST_DISABLE"
         return runCatching { context.startActivity(Intent(demande).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+
+    companion object {
+        @Volatile private var demandeLe = Long.MIN_VALUE / 2
+
+        /** La fenêtre pour allumer le Bluetooth est sans doute encore ouverte, devant l'utilisateur. */
+        fun vientDeDemander(): Boolean = SystemClock.elapsedRealtime() - demandeLe < 10_000L
     }
 }
 

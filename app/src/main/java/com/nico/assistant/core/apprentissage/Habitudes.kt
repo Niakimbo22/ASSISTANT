@@ -68,7 +68,7 @@ class Habitudes(context: Context) {
         /** Rien qui parte vers quelqu'un, rien qui efface, rien qui dépende du jour ou de l'heure. */
         private val APPRENABLES = setOf(
             ActionType.LAUNCH_APP, ActionType.OPEN_SETTINGS, ActionType.OPEN_URL, ActionType.NAVIGATE_TO,
-            ActionType.PLAY_MUSIC_SEARCH, ActionType.MEDIA_CONTROL, ActionType.TOGGLE_WIFI, ActionType.TOGGLE_BLUETOOTH, ActionType.TOGGLE_DND,
+            ActionType.PLAY_MUSIC_SEARCH, ActionType.MEDIA_CONTROL, ActionType.TOGGLE_WIFI, ActionType.TOGGLE_BLUETOOTH, ActionType.CONNECT_BLUETOOTH, ActionType.TOGGLE_DND,
             ActionType.TOGGLE_ROTATION, ActionType.TOGGLE_TORCH, ActionType.SET_VOLUME, ActionType.SET_BRIGHTNESS, ActionType.SET_TIMER
         )
 

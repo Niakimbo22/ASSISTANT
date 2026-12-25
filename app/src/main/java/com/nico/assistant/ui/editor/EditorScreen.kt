@@ -552,7 +552,7 @@ internal fun ActionRow(
 /** Trois phrases qui marchent sans Internet, à toucher pour essayer. */
 private val EXEMPLES = listOf(
     "Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h",
-    "Quand je dis je pars, coupe le Wi-Fi et active le Bluetooth",
+    "Quand je dis « je pars », coupe le Wi-Fi et connecte mes écouteurs",
     "Quand je dis cinéma, active Ne pas déranger et baisse la luminosité"
 )
 

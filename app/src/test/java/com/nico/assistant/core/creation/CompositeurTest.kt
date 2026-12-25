@@ -50,6 +50,39 @@ class CompositeurTest {
     )
 
     @Test
+    fun `des guillemets disent ou finit la phrase`() = verifier(
+        // La phrase de Nico, mot pour mot, fautes comprises.
+        "Quand je te dis \"Connecte mes écouteurs\", tu active le bluetooth et te connecte à mes écouteurs \"Nothing Ear\"" to "connecte mes écouteurs -> TOGGLE_BLUETOOTH + CONNECT_BLUETOOTH",
+        "Quand je dis \"Je pars\", coupe le Wi-Fi, active le Bluetooth et lance Deezer" to "je pars -> TOGGLE_WIFI + TOGGLE_BLUETOOTH + LAUNCH_APP",
+        "Lorsque je dis « film », éteins la lumière, coupe le son" to "film -> TOGGLE_TORCH + SET_VOLUME",
+        "Quand je dis “coupe tout”, coupe le son, coupe le wifi" to "coupe tout -> SET_VOLUME + TOGGLE_WIFI",
+        "Quand je te dis 'j'arrive', envoie \"j'arrive\" à papa" to "j'arrive -> SEND_SMS",
+        "Quand je te dis \"go\", tu dois lancer Deezer" to "go -> LAUNCH_APP",
+        "Ouvre Deezer quand je te dis \"go\"" to "go -> LAUNCH_APP",
+        "\"Go\" : ouvre Deezer" to "go -> LAUNCH_APP",
+        "Quand je dis \"salut\", dis \"salut Nico, ça va et toi\" et ouvre Netflix" to "salut -> SPEAK + LAUNCH_APP"
+    )
+
+    @Test
+    fun `la phrase a dire n avale jamais un bout de la demande`() = verifier(
+        "quand je te dis bonne nuit active ne pas déranger coupe le bluetooth et mets un réveil à 7 heures 30" to "bonne nuit -> TOGGLE_DND + TOGGLE_BLUETOOTH + SET_ALARM",
+        "quand je dis bonne nuit coupe le wifi, coupe le son" to "bonne nuit -> TOGGLE_WIFI + SET_VOLUME",
+        "quand je te dis go, tu vas lancer Deezer et tu vas mettre le son à 50" to "go -> LAUNCH_APP + SET_VOLUME",
+        "quand je te dis go il faut que tu lances deezer et que tu mettes le son à 50" to "go -> LAUNCH_APP + SET_VOLUME",
+        "Quand je dis salle de sport, mets ne pas déranger et lance ma musique" to "salle de sport -> TOGGLE_DND + MEDIA_CONTROL",
+        "je voudrais que quand je te dis go tu ouvres deezer" to "go -> LAUNCH_APP",
+        "quand je te dis allez on y va tu coupes le wifi tu actives le bluetooth et tu lances deezer" to "allez on y va -> TOGGLE_WIFI + TOGGLE_BLUETOOTH + LAUNCH_APP",
+        "quand je te dis debout tu me donnes l'heure" to "debout -> SPEAK",
+        "quand je te dis tu dors tu coupes le son" to "tu dors -> SET_VOLUME"
+    )
+
+    @Test
+    fun `l ordre d abord s explique aussi`() {
+        assertTrue(Compositeur.explique("Ouvre Deezer quand je te dis go"))
+        assertFalse(Compositeur.explique("dis-moi ce que tu fais quand je dis stop, et comment"))
+    }
+
+    @Test
     fun `un niveau net plutot qu un ecart`() {
         val actions = compositeur.composer("quand je dis film, coupe le son, baisse la luminosité et monte le son").actions
         assertEquals("0", actions[0].params["level"])

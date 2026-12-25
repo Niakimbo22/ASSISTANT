@@ -256,17 +256,24 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 
 « Réflexe » est le mot montré et dit depuis le 24/12/2026 (choix de Nico). Dans le code et ce document, c'est toujours un raccourci (`Automation`).
 
-- « Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h » : `Compositeur` découpe et traduit sur le téléphone, avec le moteur interne. Sans ponctuation (dictée), il cherche où la suite devient une demande comprise.
-- Dès qu'il y a un choix, une condition, une question ou une longue explication (`Compositeur.estSimple`), tout part à l'IA **en réflexion poussée** (`Cerveau.approfondi` : modèles Flash d'abord, `thinkingLevel: high`, 90 s au plus). Corriger un raccourci existant passe toujours par elle.
+- « Quand je dis bonne nuit, coupe le son et mets un réveil à 7 h » : `Compositeur` découpe et traduit sur le téléphone, avec le moteur interne. Où finit la phrase à dire, dans cet ordre : des **guillemets** (`Phrase.citation`), « tu » ou « alors », le premier verbe à partir duquel tout est compris, la première virgule. Une phrase à dire ne contient donc jamais un bout de la demande.
+- Dès qu'il y a un choix, une condition, une question ou une longue explication (`Compositeur.estSimple`), tout part à l'IA **en réflexion poussée** (`Cerveau.approfondi` : modèles Flash d'abord, `thinkingLevel: high`, 60 s au plus, un second modèle appelé en renfort après 18 s de silence). Corriger un raccourci existant passe toujours par elle.
+- Une demande sans piège que le téléphone n'a pas comprise passe d'abord par le modèle rapide (15 s au plus), contrôlé comme à la voix. Et si la réflexion poussée ne répond pas, le modèle rapide prend le relais (`Phase.SECOURS`) : Talos ne rend la main sans rien que si aucun modèle ne répond.
 - `CompositeurIa` rend du JSON, vérifié étape par étape ; le reste est jeté. Commandes système et intents bruts exclus : l'IA ne voit pas leur contenu, elle peut seulement les garder.
 - Pendant la réflexion, l'écran montre des étapes tirées de la demande (`Avancement` : ses heures, sa question, la météo…). Leur rythme est minuté tant que le cerveau réfléchit en silence ; « J'écris ton raccourci » et « Je vérifie » attendent les vrais signaux (`Phase`).
 - S'il manque une information, elle pose UNE question au lieu d'inventer.
 - **Talos redit ce qu'il a compris** (`core/recette/Recit.kt`), d'après les vraies actions et jamais d'après le texte de l'IA. L'utilisateur valide, ou corrige en parlant.
 - À la voix aussi : « Talos, quand je te dis bonne nuit, coupe le son » (`Compositeur.explique`, puis `AssistantPipeline.batir`). Le micro attend plus longtemps pendant une explication (`FinDeParole`).
-- **À la voix, il doit être rapide** : `Cerveau.vif` d'abord (modèle le plus rapide, réflexion légère, 9 s au plus). Son plan est contrôlé (`CompositeurIa.sansOubli` : rien d'incompris, chaque heure citée s'y retrouve) ; sinon seulement, réflexion poussée. Dans l'appli, c'est toujours la réflexion poussée.
+- **À la voix, il doit être rapide** : `Cerveau.vif` d'abord (modèle le plus rapide, réflexion légère, 9 s au plus). Son plan est contrôlé (`CompositeurIa.sansOubli` : rien d'incompris, chaque heure citée s'y retrouve) ; sinon seulement, réflexion poussée.
 - « On peut créer un réflexe ? » (`Compositeur.annonce`) : réponse immédiate, sans IA, puis il écoute l'explication avec 2 s de patience.
 - Sans IA, une demande compliquée est refusée franchement : pas de faux raccourci.
 - « Quand je branche mon casque… » n'est pas un raccourci vocal : renvoyé vers Propositions.
+
+### Connecter un appareil Bluetooth (`CONNECT_BLUETOOTH`, `core/appareils/`)
+
+- « Connecte mes écouteurs », « connecte-toi à l'enceinte JBL » : par son nom, ou par ce qu'il est (écouteurs, enceinte, voiture). Plusieurs possibles : Talos les cite et demande le nom.
+- Android n'a pas de commande pour ça. Talos allume le Bluetooth, attend 7 s que l'appareil revienne seul (le cas courant), puis le touche dans la liste d'Android (`Interrupteurs.connecter`, avec le pilotage de l'écran). Sans ce pilotage, ou écran verrouillé, il ouvre la liste et dit quoi toucher.
+- La vraie connexion se lit auprès d'Android (`AppareilsBluetooth.estConnecte`), jamais supposée. À vérifier sur un vrai téléphone : le téléphone simulé n'a pas d'appareil associé.
 
 ### Un raccourci qui parle (`core/recette/`)
 
