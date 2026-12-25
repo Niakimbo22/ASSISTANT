@@ -67,10 +67,9 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("🎧", "Connecte mes écouteurs", "J'allume le Bluetooth et je relie tes écouteurs, ton enceinte ou ta voiture"),
-    Nouveaute("✍️", "Des réflexes mieux compris", "Mets la phrase à dire entre guillemets : je ne la mélange plus avec la suite"),
-    Nouveaute("⚡", "Créés bien plus vite", "La plupart de tes réflexes se font tout de suite, même sans Internet"),
-    Nouveaute("🧹", "Un réflexe ne part pas ?", "Vérifie la phrase qu'il attend : elle a pu être mal découpée avant cette mise à jour")
+    Nouveaute("📒", "Tes notes Google Keep dans Trace", "J'ouvre chaque note et je la recopie en entier, même les longues"),
+    Nouveaute("👉", "Où ça se lance", "Réglages › Applis NC.OS › Copier Google Keep, ou directement depuis Trace"),
+    Nouveaute("🔒", "Tout reste sur ton téléphone", "Tes notes vont de Keep à Trace, nulle part ailleurs")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

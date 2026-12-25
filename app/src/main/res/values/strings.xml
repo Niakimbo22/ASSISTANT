@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Talos</string>
     <string name="a11y_service_label">Talos</string>
-    <string name="a11y_service_description">Permet à Talos de changer le Wi-Fi, le Bluetooth et le mode avion à ta place, de piloter l\'application de musique (recherche, saisie du titre, lecture) et d\'exécuter les actions d\'écran que tu demandes à la voix : capture d\'écran, retour, accueil, notifications, verrouillage, toucher un texte affiché et écrire dans un champ.</string>
+    <string name="a11y_service_description">Permet à Talos de changer le Wi-Fi, le Bluetooth et le mode avion à ta place, de piloter l\'application de musique (recherche, saisie du titre, lecture) et d\'exécuter les actions d\'écran que tu demandes à la voix : capture d\'écran, retour, accueil, notifications, verrouillage, toucher un texte affiché et écrire dans un champ. Si tu le demandes, il recopie aussi tes notes Google Keep dans Trace.</string>
     <string name="shortcut_listen_short">Écouter</string>
     <string name="shortcut_listen_long">Lancer l\'écoute</string>
     <string name="shortcut_ecrire_court">Écrire</string>

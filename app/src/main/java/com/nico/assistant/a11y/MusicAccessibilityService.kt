@@ -495,6 +495,9 @@ class MusicAccessibilityService : AccessibilityService() {
             }
         }
 
+        /** Le service connecté, pour poser une fenêtre par-dessus l'écran ; `null` sinon. */
+        internal fun service(): AccessibilityService? = instance
+
         /** Le service est-il actuellement actif (connecté) ? */
         fun isRunning(): Boolean = instance != null
 

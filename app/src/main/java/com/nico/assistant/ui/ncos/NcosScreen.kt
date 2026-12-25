@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.nico.assistant.a11y.CopieKeep
 import com.nico.assistant.ncos.AppNcos
 import com.nico.assistant.ncos.ClientNcos
 import com.nico.assistant.ncos.EtatNcos
@@ -29,6 +30,23 @@ import kotlinx.coroutines.launch
 fun NcosScreen(onBack: () -> Unit) {
     IosScreen(title = "Applis NC.OS", largeTitle = false, leading = { IosBackButton("Réglages", onBack) }) {
         item(key = "applis") { SectionNcos() }
+        item(key = "keep") { SectionKeep() }
+    }
+}
+
+/** Seulement si Trace est là : c'est elle qui reçoit les notes. */
+@Composable
+private fun SectionKeep() {
+    val context = LocalContext.current
+    val resume = rememberResumeCount()
+    val la = remember(resume) { CopieKeep.installe(context, CopieKeep.TRACE) }
+    if (la) IosSection(footer = "Chaque note en entier, même les longues.") {
+        row {
+            IosRow(
+                title = "Copier Google Keep dans Trace", icon = { AppIcon(CopieKeep.TRACE, size = 30.dp) }, accessory = IosAccessory.Chevron,
+                onClick = { context.startActivity(CopieKeepActivity.intention(context)) }
+            )
+        }
     }
 }
 

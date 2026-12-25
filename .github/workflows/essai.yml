@@ -7,7 +7,7 @@ on:
       partie:
         description: "Quoi essayer"
         type: choice
-        options: [commandes et verrou, tout, commandes, verrou, ecrans, ecrire, voix, maj, film, signature]
+        options: [commandes et verrou, tout, commandes, verrou, ecrans, ecrire, keep, voix, maj, film, signature]
   push:
     branches: ["essai-telephone"]
 
@@ -27,7 +27,7 @@ jobs:
           PARTIE: ${{ inputs.partie || 'tout' }}
         run: |
           case "$PARTIE" in
-            tout) P='["commandes","verrou","ecrans","ecrire","voix","maj","film","cle","cle9","cle13"]' ;;
+            tout) P='["commandes","verrou","ecrans","ecrire","keep","voix","maj","film","cle","cle9","cle13"]' ;;
             signature) P='["cle","cle9","cle13"]' ;;
             commandes\ et\ verrou) P='["commandes","verrou"]' ;;
             *) P="[\"$PARTIE\"]" ;;
