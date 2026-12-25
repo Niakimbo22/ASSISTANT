@@ -34,26 +34,44 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
 
     fun composer(texte: String): Idee {
         val p = Phrase.de(texte.trim())
+        // « "bonne nuit" : coupe le son »
+        p.citation()?.let { (dit, suite) -> if (!dit.vide && !suite.vide) return demande(suite).copy(phrase = declencheur(dit)) }
+        // « Dire "go" : ouvre Deezer »
+        if (p.norme.startsWith("dire ")) p.depuis("dire ".length).citation()?.let { (dit, suite) -> if (!dit.vide && !suite.vide) return demande(suite).copy(phrase = declencheur(dit)) }
         DEBUT.find(p.norme)?.let { m -> return couper(p.depuis(m.range.last + 1)) }
         FIN.find(p.norme)?.let { m ->
-            return demande(p.sous(0 until m.range.first)).copy(phrase = declencheur(p.sous(m.groups[1]!!.range)))
+            val dit = p.sous(m.groups[1]!!.range)
+            return demande(p.sous(0 until m.range.first)).copy(phrase = declencheur(dit.citation()?.first?.takeIf { !it.vide } ?: dit))
         }
         return demande(p)
     }
 
     /**
-     * Où finit la phrase à dire, où commence la demande ? Une virgule ou « alors » le dit. À la
-     * dictée il n'y a rien : c'est là où la suite devient une demande comprise.
+     * Où finit la phrase à dire, où commence la demande ? Des guillemets le disent à coup sûr.
+     * Sinon une virgule, ou « tu », « alors ». À la dictée il n'y a parfois rien : c'est le premier
+     * verbe à partir duquel toute la suite est comprise.
      */
     private fun couper(p: Phrase): Idee {
-        val nettes = (SUITE.findAll(p.norme).map { it.range.first } + p.virgules()).sorted().toList()
-        val espaces = p.norme.indices.filter { p.norme[it] == ' ' }
+        p.citation()?.let { (dit, suite) -> if (!dit.vide && !suite.vide) return demande(suite).copy(phrase = declencheur(dit)) }
+
+        // Au-delà de la première virgule, c'est déjà la demande.
+        val virgule = p.virgules().firstOrNull()
+        val annonce = SUITE.find(p.norme)?.range?.first?.takeIf { virgule == null || it < virgule }
+        val verbes = VERBE.findAll(p.norme).map { it.range.first }.filter { (virgule == null || it < virgule) && (annonce == null || it < annonce) }
+            // « on mets » : le verbe appartient encore à ce qu'il dira.
+            .filter { p.norme.substring(0, it).substringAfterLast(' ') !in INACHEVE }
         fun a(i: Int) = declencheur(p.sous(0 until i)) to p.depuis(i + 1)
-        // Trop longue, ce n'est plus une phrase à dire : c'est l'explication elle-même.
-        val essais = (nettes + espaces).distinct().asSequence().map(::a).filter { (dit, _) -> dit != null && mots(dit) <= PHRASE_MAX }
-        // Tout compris d'un coup, sinon le premier découpage net, sinon rien n'est compris.
-        essais.forEach { (dit, suite) -> demande(suite).takeIf { it.complete }?.let { return it.copy(phrase = dit) } }
-        val (dit, suite) = nettes.map(::a).firstOrNull { (dit, _) -> dit != null && mots(dit) <= PHRASE_MAX }
+        fun essayer(i: Int): Idee? {
+            val (dit, suite) = a(i)
+            if (dit == null || mots(dit) > PHRASE_MAX) return null
+            return demande(suite).takeIf { it.complete }?.copy(phrase = dit)
+        }
+        (listOfNotNull(annonce) + verbes + listOfNotNull(virgule)).distinct().forEach { i -> essayer(i)?.let { return it } }
+        // Un verbe inattendu : n'importe où, mais jamais en laissant un bout de demande dans la phrase à dire.
+        if (annonce == null) p.norme.indices.filter { p.norme[it] == ' ' && (virgule == null || it < virgule) && !VERBE.containsMatchIn(p.norme.substring(0, it) + " ") }
+            .forEach { i -> essayer(i)?.let { return it } }
+
+        val (dit, suite) = listOfNotNull(annonce, virgule).map(::a).firstOrNull { (dit, _) -> dit != null && mots(dit) <= PHRASE_MAX }
             ?: return Idee(null, emptyList(), listOf(p.brut()))
         return demande(suite).copy(phrase = dit)
     }
@@ -62,16 +80,17 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
         p.brut().trim(' ', ',', '«', '»', '"', '“', '”', '.', ':').replace(Regex("^(?:que |qu['’])", RegexOption.IGNORE_CASE), "").takeIf { it.isNotBlank() }?.lowercase()
 
     private fun demande(p: Phrase): Idee {
-        val morceaux = morceaux(sansSujet(p))
+        val q = sansSujet(p)
+        val morceaux = morceaux(q)
         val actions = mutableListOf<ActionSpec>()
         val incompris = mutableListOf<String>()
         var i = 0
         while (i < morceaux.size) {
             // Le plus long d'abord : « envoie j'arrive et à tout de suite à papa » est une seule demande.
             val pris = (morceaux.size downTo i + 1).firstNotNullOfOrNull { fin ->
-                entiere(morceaux.subList(i, fin).joinToString(" et ") { it.brut(ponctuation = true) }.let(Phrase::de))?.let { fin to it }
+                entiere(q.sous(morceaux[i].first..morceaux[fin - 1].last))?.let { fin to it }
             }
-            if (pris == null) incompris += morceaux[i++].brut() else {
+            if (pris == null) incompris += q.sous(morceaux[i++]).brut() else {
                 actions += pris.second
                 i = pris.first
             }
@@ -79,16 +98,18 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
         return Idee(null, actions, incompris)
     }
 
-    private fun morceaux(p: Phrase): List<Phrase> {
-        val coupes = (LIAISONS.findAll(p.norme).map { it.range } + p.virgules().map { it..it }).sortedBy { it.first }
+    /** Où commence et finit chaque demande : à une virgule, à « et », ou au verbe suivant quand on dicte sans pause. */
+    private fun morceaux(p: Phrase): List<IntRange> {
+        val ordres = (SUITE.findAll(p.norme) + VERBE.findAll(p.norme)).map { it.range.first }.filter { p.norme.substring(0, it).substringAfterLast(' ') !in INACHEVE + SUJETS }
+        val coupes = (LIAISONS.findAll(p.norme).map { it.range } + p.virgules().map { it..it } + ordres.map { it..it }).sortedWith(compareBy({ it.first }, { -it.last }))
         var debut = 0
-        val liste = mutableListOf<Phrase>()
+        val liste = mutableListOf<IntRange>()
         for (c in coupes) {
             if (c.first < debut) continue
-            liste += p.sous(debut until c.first)
+            liste += debut until c.first
             debut = c.last + 1
         }
-        return (liste + p.depuis(debut)).filterNot { it.vide }
+        return (liste + listOf(debut until p.norme.length)).filterNot { it.isEmpty() }
     }
 
     /** Les actions de [p], ou `null` s'il en manque un bout. */
@@ -98,9 +119,13 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
         DIRE.matchEntire(q.norme)?.let { m ->
             // « dis bonne nuit et coupe le son » : la suite est une autre demande.
             val quoi = q.sous(m.groups[1]!!.range)
-            return if (LIAISONS.containsMatchIn(quoi.norme)) null else listOf(parler(quoi.brut(ponctuation = true).replaceFirstChar { it.uppercase() }))
+            // « dis "bonjour" ouvre Deezer » : seul ce qui est entre guillemets se dit.
+            quoi.citation()?.let { (cite, reste) -> return if (cite.vide || !reste.vide) null else listOf(parler(cite.brut(ponctuation = true).replaceFirstChar { it.uppercase() })) }
+            return if (LIAISONS.containsMatchIn(quoi.norme) || quoi.virgules().isNotEmpty()) null else listOf(parler(quoi.brut(ponctuation = true).replaceFirstChar { it.uppercase() }))
         }
-        val commandes = comprendre(q.brut(ponctuation = true)) ?: return null
+        val dit = q.brut(ponctuation = true)
+        // « tu donnes l'heure » vaut « donne l'heure ».
+        val commandes = comprendre(dit) ?: PRESENT.find(dit)?.let { comprendre(dit.removeRange(it.groups[1]!!.range)) } ?: return null
         return commandes.flatMap { c -> traduire(c) ?: return null }.takeIf { it.isNotEmpty() }
     }
 
@@ -133,15 +158,39 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
     private fun parler(texte: String) = ActionSpec(type = ActionType.SPEAK, params = mapOf(SpeakAction.PARAM_TEXT to texte))
 
     /** « alors tu coupes le son » → « coupes le son ». */
-    private fun sansSujet(p: Phrase): Phrase = SUJET.find(p.norme)?.let { p.depuis(it.range.last + 1) } ?: p
+    private fun sansSujet(p: Phrase): Phrase = (POUR_MOI.find(p.norme) ?: SUJET.find(p.norme))?.let { p.depuis(it.range.last + 1) } ?: p
 
     companion object {
-        private const val QUAND = "(?:quand|lorsque|si|des que|chaque fois que|a chaque fois que)"
+        private const val QUAND = "(?:quand|lorsque|si|des que|(?:a )?chaque fois que)"
         private const val JE_DIS = "(?:je|j)(?: (?:te|t))? (?:dis|dit|dirai|dirais|lance|demande)(?: juste| simplement)?"
-        private val DEBUT = Regex("^(?:.{0,40}?\\b(?:reflexe|raccourci|routine|automatisation|action)(?: pour que| qui fait que| ou)? )?(?:et )?$QUAND $JE_DIS ")
-        private val FIN = Regex(" $QUAND $JE_DIS (.+)$")
-        private val SUITE = Regex(" (?=(?:alors|tu|je veux que tu|il faut que tu|fais) )")
-        private val SUJET = Regex("^(?:(?:alors|et|que|tu|je veux que tu|il faut que tu)(?: |$))+(?!me |m |nous )")
+
+        /** Ce qu'on dit avant d'expliquer : « Talos, je voudrais que quand… ». */
+        private const val AVANT = "(?:(?:talos|alors|ok|bon|euh|donc|et|maintenant|desormais|a partir de maintenant|la prochaine fois(?: que)?|(?:retiens|note|sache|apprends|j aimerais|je voudrais|je veux|il faut|faut) que) )*"
+        private val DEBUT = Regex("^$AVANT(?:.{0,40}?\\b(?:reflexe|raccourci|routine|automatisation|action)(?: pour que| qui fait que| ou)? )?(?:et )?$QUAND $JE_DIS (?:que )?")
+        private val FIN = Regex(" $QUAND $JE_DIS (?:que )?(.+)$")
+
+        private const val TU = "(?:tu (?:vas|dois|devras|peux|pourrais)|(?:je (?:veux|voudrais)|j aimerais|il faut|faut|faudrait|il faudrait)(?: que)? tu(?: me)?(?= )|tu)"
+        private val SUITE = Regex(" (?:alors|$TU|que tu)(?= )")
+        private val SUJET = Regex("^(?:(?:alors|et|puis|ensuite|apres|aussi|que|$TU)(?: |$))+(?!me |m |nous )")
+
+        /** « tu me donnes l'heure », « tu m'ouvres Deezer » : un ordre. « tu m'appelles » parle de lui. */
+        private val POUR_MOI = Regex("^(?:(?:et|que|alors) )*tu (?:me |m )(?=(?:donn|dis|dit|lis|lit|ouvr|lanc|montr|mont|met|allum|eteins|coup|baiss|jou|connect)\\w* )")
+
+        /** Le « s » de « tu donnes », absent de l'impératif. */
+        private val PRESENT = Regex("^\\p{L}+e(s) ")
+
+        /** Un ordre qui commence, à l'impératif ou après « tu ». */
+        private val VERBE = Regex(
+            " (?=(?:(?:re)?(?:mets?|coup(?:e|es)|activ(?:e|es)|desactiv(?:e|es)|allum(?:e|es)|etein(?:s|t)|lanc(?:e|es)|ouvr(?:e|es)|ferm(?:e|es)|mont(?:e|es)|baiss(?:e|es)|augment(?:e|es)|diminu(?:e|es)|" +
+                "connect(?:e|es)|envo(?:ie|ies)|ecris|appell(?:e|es)|jou(?:e|es)|arret(?:e|es)|enlev(?:e|es)|regl(?:e|es)|programm(?:e|es)|verrouill(?:e|es)|dis|donn(?:e|es)|prends?|fais)) )"
+        )
+
+        /** Après ces mots, la phrase à dire n'est pas finie. */
+        private val INACHEVE = setOf("on", "je", "j", "il", "elle", "ils", "elles", "nous", "vous", "te", "t", "me", "m", "se", "s", "le", "la", "les", "l", "un", "une", "des", "du", "de", "d", "a", "au", "et", "que", "qu", "ne", "n", "mon", "ma", "mes", "en", "y")
+
+        /** Le verbe qui suit est déjà le leur. */
+        private val SUJETS = setOf("tu", "alors", "vas", "dois", "devras", "peux", "pourrais", "faut", "faudrait", "veux", "voudrais")
+
         private val LIAISONS = Regex(" (?:et puis|et ensuite|et apres|puis|ensuite|et) ")
         private val DIRE = Regex("(?:dis|dit|di|repond(?:s|re)?|dire)(?: moi)? (.+)")
 
@@ -169,10 +218,10 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
             return reste.split(' ').size <= 25 && !NUANCE.containsMatchIn(reste)
         }
 
-        private val EXPLIQUE = Regex(
-            "^(?:(?:talos|alors|ok|bon|euh|donc|et|maintenant|desormais|a partir de maintenant|la prochaine fois(?: que)?|(?:retiens|note|sache|apprends|j aimerais|je voudrais|je veux|il faut) que) )*" +
-                "(?:quand|lorsque|si|des que|(?:a )?chaque fois que) (?:je|j)(?: (?:te|t))? (?:dis|dit|dirai|dirais)(?: juste| simplement)? .+ .+"
-        )
+        private val EXPLIQUE = Regex("^$AVANT$QUAND (?:je|j)(?: (?:te|t))? (?:dis|dit|dirai|dirais)(?: juste| simplement)? .+ .+")
+
+        /** « Ouvre Deezer quand je te dis go » : l'ordre d'abord. */
+        private val EXPLIQUE_APRES = Regex("^(?:talos )?(?!.*\\b(?:quoi|comment|pourquoi|quel|quelle)\\b)${VERBE.pattern.trim()}.+ $QUAND je (?:te )?dis .+")
         private val VEUT_UN_RACCOURCI = Regex(
             "^(?:.{0,30} )?(?:(?:cree|creer|ajoute|ajouter|programme|programmer|enregistre|enregistrer)(?: moi)? (?:un |une )?(?:nouveau |nouvelle )?(?:reflexe|raccourci|routine|automatisation|action)|" +
                 // « Faire une action », « une routine sportive » : souvent tout autre chose.
@@ -188,7 +237,7 @@ class Compositeur(private val comprendre: (String) -> List<Commande>?) {
         private val FORMULES = setOf("s", "il", "te", "plait", "stp", "talos", "ensemble", "maintenant", "la", "avec", "moi", "toi", "vocal", "merci", "ou", "pas", "hein", "personnalise", "pour")
 
         /** « Quand je te dis bonne nuit, coupe le son » : il explique, il ne commande pas. */
-        fun explique(texte: String): Boolean = Phrase.normer(texte).let { EXPLIQUE.matches(it) || VEUT_UN_RACCOURCI.matches(it) }
+        fun explique(texte: String): Boolean = Phrase.normer(texte).let { EXPLIQUE.matches(it) || EXPLIQUE_APRES.matches(it) || VEUT_UN_RACCOURCI.matches(it) }
 
         /** « Quand je branche mon casque, mets ma musique » : pas un raccourci vocal. */
         fun estUnMoment(texte: String): Boolean = Phrase.normer(texte).let { MOMENT.containsMatchIn(it) && !DEBUT.containsMatchIn(it) }

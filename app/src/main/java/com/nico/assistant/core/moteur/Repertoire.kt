@@ -5,6 +5,8 @@ import android.os.SystemClock
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.apps.AppRepository
+import com.nico.assistant.core.appareils.Appareil
+import com.nico.assistant.core.appareils.AppareilsBluetooth
 import com.nico.assistant.core.apprentissage.Repere
 import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.matching.FuzzyMatcher
@@ -33,6 +35,9 @@ interface Repertoire {
     /** Applis NC.OS installées. Pas encore raccordée, l'appli est nommée et Talos dit comment faire. */
     fun ncos(): Set<AppNcos> = emptySet()
 
+    /** Ses appareils Bluetooth déjà associés ; vide si on ne peut pas les lire. */
+    fun appareils(): List<Appareil> = emptyList()
+
     /** Ce que Talos a appris : qui est « ma copine », où est « la maison ». */
     fun reperes(): List<Repere> = emptyList()
 
@@ -54,6 +59,8 @@ class RepertoireAndroid(context: Context) : Repertoire {
     @Volatile private var luesA = 0L
 
     override fun ncos(): Set<AppNcos> = ClientNcos.installees(app)
+
+    override fun appareils(): List<Appareil> = AppareilsBluetooth(app).lister().orEmpty()
 
     override fun reperes(): List<Repere> = Reperes.de(app).tous.value
 

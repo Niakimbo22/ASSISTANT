@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Où en est vraiment le cerveau. Il ne dit rien tant qu'il réfléchit, puis son plan arrive d'un coup. */
-enum class Phase { REFLEXION, ECRITURE, REPRISE, VERIFICATION, APPROFONDIR }
+enum class Phase { REFLEXION, ECRITURE, REPRISE, VERIFICATION, APPROFONDIR, SECOURS }
 
 /** @param faites les étapes passées, dans l'ordre */
 data class Progres(val faites: List<String>, val enCours: String)
@@ -51,6 +51,7 @@ class Avancement(private val lignes: List<String>, private val phase: StateFlow<
                 Phase.REPRISE -> passer(REPREND)
                 Phase.VERIFICATION -> passer(VERIFIE)
                 Phase.APPROFONDIR -> passer(APPROFONDIT)
+                Phase.SECOURS -> passer(SECOURT)
             }
         }
     }
@@ -66,6 +67,7 @@ class Avancement(private val lignes: List<String>, private val phase: StateFlow<
         const val REPREND = "Je corrige ce que je viens d'écrire"
         const val VERIFIE = "Je vérifie chaque étape"
         const val APPROFONDIT = "C'est subtil, j'y réfléchis mieux"
+        const val SECOURT = "Je m'y prends autrement"
         const val LONG = "C'est plus long que d'habitude, je continue"
 
         fun de(demande: Demande, phase: MutableStateFlow<Phase>) = Avancement(lignes(demande), phase, demande.vite)

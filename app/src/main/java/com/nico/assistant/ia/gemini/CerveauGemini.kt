@@ -144,8 +144,6 @@ class CerveauGemini(
 
     override val nom = "Gemini"
 
-    private val profond get() = reflexion == Reflexion.POUSSEE
-
     /** Les modèles qui réfléchissent d'abord, quel que soit le mode choisi pour la conversation. */
     override fun approfondi(): Cerveau = CerveauGemini(
         cle, ModeGemini.MALIN.ordre.first(), if (http === TransportHttp.DEFAUT) TransportHttp.PATIENT else http, ModeGemini.MALIN.ordre, horloge, Reflexion.POUSSEE
@@ -238,7 +236,9 @@ class CerveauGemini(
             val dire = { e: Essai, morceau: String -> if (gagnant.compareAndSet(null, e) || gagnant.get() === e) surTexte(morceau) }
             val a = Essai(premier, this, dire).also { enCours = it }
             // Une vraie horloge : le réseau, lui, n'avance pas plus vite dans un test.
-            val patience = if (second == null) null else async(Dispatchers.Default) { delay(if (reflexion == Reflexion.POSEE) SECOURS_POSE_MS else SECOURS_MS) }
+            val patience = if (second == null) null else async(Dispatchers.Default) {
+                delay(when (reflexion) { Reflexion.POUSSEE -> SECOURS_POUSSE_MS; Reflexion.POSEE -> SECOURS_POSE_MS; else -> SECOURS_MS })
+            }
             val aTemps = patience == null || select {
                 a.debut.onAwait { true }
                 a.reponse.onAwait { true }
@@ -276,7 +276,7 @@ class CerveauGemini(
             val restants = candidats().toMutableList()
             try {
                 while (restants.isNotEmpty()) {
-                    val (essai, recue) = courir(restants.first(), restants.getOrNull(1).takeIf { !profond }, surTexte)
+                    val (essai, recue) = courir(restants.first(), restants.getOrNull(1), surTexte)
                     val candidat = essai.modele
                     var flux = essai.flux
                     var reponse = recue
@@ -352,6 +352,9 @@ class CerveauGemini(
 
         /** Celui qui réfléchit se tait plus longtemps, sans être en panne. */
         private const val SECOURS_POSE_MS = 9_000L
+
+        /** Une réflexion poussée est longue ; passé ce délai, c'est plus souvent un modèle surchargé. */
+        private const val SECOURS_POUSSE_MS = 18_000L
         private const val PAUSE_LENT_MS = 90_000L
         private const val PAUSE_SURCHARGE_MS = 60_000L
         private const val PAUSE_QUOTA_MS = 5 * 60_000L

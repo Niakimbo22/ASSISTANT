@@ -5,6 +5,7 @@ import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.AiTaskAction
 import com.nico.assistant.action.impl.AskAction
 import com.nico.assistant.action.impl.CallNumberAction
+import com.nico.assistant.action.impl.ConnectBluetoothAction
 import com.nico.assistant.action.impl.LaunchAppAction
 import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.NavigateToAction
@@ -16,6 +17,7 @@ import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.SpeakAction
 import com.nico.assistant.action.impl.ToggleParam
 import com.nico.assistant.action.impl.WaitAction
+import com.nico.assistant.core.appareils.Appareils
 import com.nico.assistant.core.condition.Condition
 import com.nico.assistant.core.condition.ConditionRules
 import com.nico.assistant.core.condition.ConditionSpecs
@@ -66,6 +68,7 @@ object Recit {
             ActionType.SET_BRIGHTNESS -> niveau(a, "la luminosité")
             ActionType.TOGGLE_WIFI -> bascule(a, "le Wi-Fi")
             ActionType.TOGGLE_BLUETOOTH -> bascule(a, "le Bluetooth")
+            ActionType.CONNECT_BLUETOOTH -> "je connecte ${Appareils.dire(p(ConnectBluetoothAction.PARAM_DEVICE))}"
             ActionType.TOGGLE_DND -> bascule(a, "Ne pas déranger")
             ActionType.TOGGLE_AIRPLANE -> bascule(a, "le mode avion")
             ActionType.TOGGLE_ROTATION -> bascule(a, "la rotation automatique")

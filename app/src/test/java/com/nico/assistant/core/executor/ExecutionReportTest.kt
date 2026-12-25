@@ -32,6 +32,13 @@ class ExecutionReportTest {
     }
 
     @Test
+    fun `un echec explique vaut mieux qu un compte`() {
+        val r = report(ActionResult.Success("Bluetooth activé"), ActionResult.Failure("Nothing Ear ne répond pas."))
+        assertEquals("Nothing Ear ne répond pas.", r.feedbackText())
+        assertEquals("Touche « Nothing Ear » dans la liste.", report(ActionResult.Success("Bluetooth activé"), ActionResult.Success("Touche « Nothing Ear » dans la liste")).feedbackText())
+    }
+
+    @Test
     fun `un echec total le dit franchement`() {
         val report = report(ActionResult.Failure("rien"), ActionResult.Failure("non plus"))
 

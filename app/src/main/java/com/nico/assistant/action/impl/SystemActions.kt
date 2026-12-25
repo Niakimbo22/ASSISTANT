@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.nico.assistant.a11y.Interrupteurs
@@ -139,6 +140,14 @@ class ToggleBluetoothAction : SystemToggleAction() {
         // Désactiver : même fenêtre, depuis Android 13. Son nom n'est pas dans le kit public.
         val demande = if (enabled) BluetoothAdapter.ACTION_REQUEST_ENABLE else "android.bluetooth.adapter.action.REQUEST_DISABLE"
         return runCatching { context.startActivity(Intent(demande).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+            .also { if (it) demandeLe = SystemClock.elapsedRealtime() }
+    }
+
+    companion object {
+        @Volatile private var demandeLe = Long.MIN_VALUE / 2
+
+        /** La fenêtre d'Android est sans doute encore ouverte, devant l'utilisateur. */
+        fun vientDeDemander(): Boolean = SystemClock.elapsedRealtime() - demandeLe < 10_000L
     }
 }
 

@@ -224,6 +224,41 @@ class RecetteTest {
     }
 
     @Test
+    fun `dans l appli, sans piege, le rapide suffit`() = runTest {
+        val simple = "quand je te dis dodo, éteins la télé et mets un réveil à 7 h"
+        val rapide = Faux("""{"phrase": "dodo", "etapes": [{"type": "SET_ALARM", "params": {"time": "07:00"}}]}""")
+        assertEquals(1, CompositeurIa(listOf(rapide), ActionRegistry.all).composer(Demande(simple))!!.actions.size)
+        assertEquals(1, rapide.vif)
+        assertFalse(rapide.pousse)
+    }
+
+    /** La réflexion poussée ne répond jamais. */
+    private class Muet(private val rapide: String) : Cerveau {
+        override val nom = "Gemini"
+        private var profond = false
+        override fun vif() = Muet(rapide)
+        override fun approfondi() = Muet(rapide).also { it.profond = true }
+        override suspend fun ouvrir(systeme: String, outils: List<OutilIa>) = object : SessionCerveau {
+            override suspend fun envoyer(texte: String): Reponse {
+                if (profond) delay(Long.MAX_VALUE)
+                return Reponse(rapide)
+            }
+            override suspend fun rendre(resultats: List<ResultatOutil>) = Reponse("")
+        }
+    }
+
+    @Test
+    fun `si la reflexion ne vient pas, il s y prend autrement au lieu d abandonner`() = runTest {
+        val phases = mutableListOf<Phase>()
+        val plan = """{"phrase": "demain boulot", "etapes": [{"type": "SET_ALARM", "params": {"time": "07:00"}}]}"""
+        val debut = testScheduler.currentTime
+        assertEquals("demain boulot", CompositeurIa(listOf(Muet(plan)), ActionRegistry.all).composer(Demande(explication) { phases += it })!!.phrase)
+        assertTrue(Phase.SECOURS in phases)
+        assertTrue("une minute et quelque, pas plus", testScheduler.currentTime - debut <= 75_000)
+        assertEquals("à la voix, son premier plan ressert", "demain boulot", CompositeurIa(listOf(Muet(plan)), ActionRegistry.all).composer(Demande(explication, vite = true))!!.phrase)
+    }
+
+    @Test
     fun `annoncer un reflexe n est pas l expliquer`() {
         for (s in listOf("on peut créer un raccourci", "Talos, crée un réflexe", "j'aimerais créer une nouvelle action s'il te plaît", "ajoute une routine")) {
             assertTrue(s, Compositeur.explique(s))

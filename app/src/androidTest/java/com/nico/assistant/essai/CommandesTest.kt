@@ -45,6 +45,9 @@ class CommandesTest : Essai() {
         dire("coupe le wifi") { !wifi.isWifiEnabled }
         dire("rallume le wifi") { wifi.isWifiEnabled }
         dire("coupe le bluetooth") { !bt.adapter.isEnabled }
+        // Aucun appareil associé ici : il allume quand même le Bluetooth, et dit franchement ce qui manque.
+        dire("connecte mes écouteurs Nothing Ear") { bt.adapter.isEnabled && dit.any { d -> "Je ne trouve pas tes écouteurs Nothing Ear" in d } }
+        dire("coupe le bluetooth") { !bt.adapter.isEnabled }
         dire("active le bluetooth") { bt.adapter.isEnabled }
         sh("dumpsys battery unplug")
         val pm = ctx.getSystemService(PowerManager::class.java)

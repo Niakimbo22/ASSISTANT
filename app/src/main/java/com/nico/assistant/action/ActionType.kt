@@ -37,6 +37,7 @@ enum class ActionType(
     TOGGLE_WIFI(ActionGlyph.WIFI),
     TOGGLE_BLUETOOTH(ActionGlyph.BLUETOOTH),
     TOGGLE_DND(ActionGlyph.DO_NOT_DISTURB),
+    CONNECT_BLUETOOTH(ActionGlyph.BLUETOOTH_CONNECTED),
     TOGGLE_AIRPLANE(ActionGlyph.AIRPLANE),
     TOGGLE_ROTATION(ActionGlyph.ROTATION),
     TOGGLE_TORCH(ActionGlyph.TORCH),

@@ -23,6 +23,7 @@ enum class ActionGlyph {
     PLAY_PAUSE,
     WIFI,
     BLUETOOTH,
+    BLUETOOTH_CONNECTED,
     DO_NOT_DISTURB,
     AIRPLANE,
     ROTATION,

@@ -8,6 +8,7 @@ import com.nico.assistant.action.impl.GlobalAction
 import com.nico.assistant.action.impl.TakeScreenshotAction
 import com.nico.assistant.action.impl.TapTextAction
 import com.nico.assistant.action.impl.TypeTextAction
+import com.nico.assistant.action.impl.ConnectBluetoothAction
 import com.nico.assistant.action.impl.CopyToClipboardAction
 import com.nico.assistant.action.impl.CreateNoteAction
 import com.nico.assistant.action.impl.LaunchAppAction
@@ -75,6 +76,7 @@ object ActionRegistry {
         // SHIZUKU, avec repli quand il n'est pas prêt
         ToggleWifiAction(),
         ToggleBluetoothAction(),
+        ConnectBluetoothAction(),
         ToggleDndAction(),
         ToggleAirplaneAction(),
         ToggleRotationAction(),
