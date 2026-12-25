@@ -1,5 +1,5 @@
 """Copie de Google Keep dans Trace, de bout en bout, avec le faux Keep (essai/fauxkeep)."""
-import json, sys, time
+import json, re, sys, time
 from adbtel import P, sh, photo, attendre, ecran, devant, plantages
 
 R = sys.argv[1]
@@ -44,7 +44,10 @@ time.sleep(3); photo(f"{R}/keep-4-fin.png")
 print(f"copie finie en {duree:.0f} s, devant : {devant()}")
 verifier("Trace s'ouvre à la fin", devant() == TRACE, devant())
 for _ in range(6):
-    b = attendre("Les ajouter|L'ajouter|Passer|Suivant|Continuer|Commencer|C'est parti", 20)
+    time.sleep(2)
+    # La feuille entière est « touchable » aussi : le bouton est le plus petit.
+    bons = [n for n in ecran() if n.touchable and re.search("Les ajouter|Passer", n.nom)]
+    b = min(bons, key=lambda n: (n.b[2] - n.b[0]) * (n.b[3] - n.b[1]), default=None)
     photo(f"{R}/keep-5-trace-{_}.png")
     if not b: break
     b.toucher(); time.sleep(3)
