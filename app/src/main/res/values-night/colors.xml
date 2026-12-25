@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_fond">#FF33264A</color>
-    <color name="widget_texte">#B3EBEBF5</color>
+    <color name="widget_fond">#FF3A2A5E</color>
+    <color name="widget_fond_bas">#FF1A1230</color>
+    <color name="widget_filet">#2EFFFFFF</color>
+    <color name="widget_titre">#FFFFFFFF</color>
+    <color name="widget_texte">#B3EBE4FA</color>
+    <color name="widget_accent">#FFD9CCFF</color>
+    <color name="widget_rond">#1FFFFFFF</color>
+    <color name="widget_onde">#33FFFFFF</color>
 </resources>

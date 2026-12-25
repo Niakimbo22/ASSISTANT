@@ -2,7 +2,6 @@
     <string name="app_name">Talos</string>
     <string name="a11y_service_label">Talos</string>
     <string name="a11y_service_description">Permet à Talos de changer le Wi-Fi, le Bluetooth et le mode avion à ta place, de piloter l\'application de musique (recherche, saisie du titre, lecture) et d\'exécuter les actions d\'écran que tu demandes à la voix : capture d\'écran, retour, accueil, notifications, verrouillage, toucher un texte affiché et écrire dans un champ.</string>
-    <string name="widget_listen_label">ÉCOUTER</string>
     <string name="shortcut_listen_short">Écouter</string>
     <string name="shortcut_listen_long">Lancer l\'écoute</string>
     <string name="shortcut_ecrire_court">Écrire</string>
@@ -10,5 +9,7 @@
     <string name="widget_ecrire_nom">Écrire à Talos</string>
     <string name="widget_ecrire_texte">Écris à Talos…</string>
     <string name="widget_parler">Parler à Talos</string>
+    <string name="widget_parler_invite">Parle-moi</string>
+    <string name="widget_parler_description">Il t\'écoute par-dessus ton écran, sans ouvrir l\'appli</string>
     <string name="tile_listen_label">Écouter</string>
 </resources>

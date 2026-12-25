@@ -225,14 +225,14 @@ fun SystemSettingsScreen(
         item(key = "ecrire") {
             var refus by remember { mutableStateOf(false) }
             IosSection(
-                header = "Écrire à Talos",
+                header = "Sur l'écran d'accueil",
                 footer = if (refus) "Ton écran d'accueil ne le permet pas d'ici. Appui long dessus, puis Widgets, puis Talos."
-                else "Pour lui écrire en un toucher, sans ouvrir l'appli. Il répond par écrit, sans parler.",
+                else "Pour lui écrire ou lui parler en un toucher, sans ouvrir l'appli.",
                 separatorInset = 60.dp
             ) {
                 row {
                     IosRow(
-                        title = "Mettre la barre sur l'écran d'accueil",
+                        title = "Barre « Écris à Talos »",
                         icon = { IosIconTile(Symbols.Keyboard, colors.blue) },
                         accessory = IosAccessory.Chevron,
                         onClick = { refus = !WidgetEcrire.poserLaBarre(context) }
@@ -240,7 +240,15 @@ fun SystemSettingsScreen(
                 }
                 row {
                     IosRow(
-                        title = "Mettre l'icône « Écrire »",
+                        title = "Bouton « Parler à Talos »",
+                        icon = { IosIconTile(Symbols.MicFilled, colors.pink) },
+                        accessory = IosAccessory.Chevron,
+                        onClick = { refus = !WidgetEcrire.poserLeBouton(context) }
+                    )
+                }
+                row {
+                    IosRow(
+                        title = "Icône « Écrire »",
                         icon = { IosIconTile(Symbols.Edit, colors.indigo) },
                         accessory = IosAccessory.Chevron,
                         onClick = { refus = !WidgetEcrire.poserLIcone(context) }

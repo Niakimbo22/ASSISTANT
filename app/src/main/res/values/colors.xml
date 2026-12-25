@@ -1,8 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="nothing_black">#000000</color>
-    <color name="nothing_red">#D71921</color>
-    <!-- Barre « Écris à Talos » de l'écran d'accueil. -->
+    <!-- Widgets de l'écran d'accueil ; version sombre dans values-night. -->
     <color name="widget_fond">#FFFFFFFF</color>
-    <color name="widget_texte">#993C3C43</color>
+    <color name="widget_fond_bas">#FFEDE4FF</color>
+    <color name="widget_filet">#1F6B4FD0</color>
+    <color name="widget_titre">#FF1C1430</color>
+    <color name="widget_texte">#A83C3352</color>
+    <color name="widget_accent">#FF6A4BE0</color>
+    <color name="widget_rond">#1A6A4BE0</color>
+    <color name="widget_onde">#336A4BE0</color>
 </resources>
