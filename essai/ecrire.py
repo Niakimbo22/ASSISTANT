@@ -31,10 +31,10 @@ def voir(motif, delai=20, taper=False):
         time.sleep(1)
     return None
 
-def ecrit(appli=P):
+def ecrit():
     """Ce que contient le champ."""
     for n in ecran():
-        if n.e.get("class") == "android.widget.EditText" and (appli is None or n.pkg == appli): return n.e.get("text", "")
+        if n.e.get("class") == "android.widget.EditText" and n.pkg == P: return n.e.get("text", "")
     return None
 
 def taper(texte, lettre_a_lettre=True):
@@ -52,12 +52,6 @@ def ouvrir():
     sh(f"am start -W -a com.nico.assistant.action.ECRIRE -n {P}/com.nico.assistant.ui.assist.AssistActivity")
 
 sh("settings put secure show_ime_with_hard_keyboard 1")
-sh("input keyevent HOME"); time.sleep(2)
-# Témoin : vingt lettres en un éclair dans un champ d'Android. S'il en perd aussi, Talos n'y est pour rien.
-sh("am start -W -a android.settings.APP_SEARCH_SETTINGS"); time.sleep(4)
-for _ in range(3):
-    sh("input text 'quelle%sheure%sest-il'"); time.sleep(1.5); print("témoin :", ecrit(None))
-    for _ in range(25): sh("input keyevent DEL")
 sh("input keyevent HOME"); time.sleep(2)
 ouvrir()
 verifier("le clavier s'ouvre tout seul", patienter(clavier))
