@@ -38,7 +38,7 @@ k = 0
 while time.time() - debut < 600:
     time.sleep(5); k += 1
     if k in (1, 3, 6, 12): photo(f"{R}/keep-3-copie-{k}.png")
-    if k > 1 and devant() != KEEP: break
+    if devant() in (TRACE, P): break
 duree = time.time() - debut
 time.sleep(3); photo(f"{R}/keep-4-fin.png")
 print(f"copie finie en {duree:.0f} s, devant : {devant()}")

@@ -122,7 +122,7 @@ fun EcranCopieKeep(etape: EtapeKeep, onAgir: (EtapeKeep) -> Unit, onRapport: () 
                 Text(titre, Modifier.padding(top = 36.dp), style = IosType.title1, color = colors.label, textAlign = TextAlign.Center)
                 Text(texte, Modifier.padding(top = 12.dp), style = IosType.body, color = colors.secondaryLabel, textAlign = TextAlign.Center)
                 if (etape == EtapeKeep.PRET) Text(
-                    "Une à deux secondes par note.\nElles restent dans ton téléphone.",
+                    "Deux à trois secondes par note.\nElles restent dans ton téléphone.",
                     Modifier.padding(top = 20.dp), style = IosType.footnote, color = colors.secondaryLabel, textAlign = TextAlign.Center
                 )
             }
