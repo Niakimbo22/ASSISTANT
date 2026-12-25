@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, voix, maj, film ou cle.
+# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, voix, maj, film ou cle.
 # Le micro simulé n'est pas fiable, et la dictée française n'y est pas installée : les phrases sont données par écrit.
 PARTIE=$1; R=$PWD/resultats; mkdir -p "$R"
 SDK=$ANDROID_HOME; IMG="system-images;android-${API:-35};google_apis;x86_64"
@@ -53,6 +53,13 @@ ecrire)
   installer vrai.apk
   python3 essai/ecrire.py "$R" | tee "$R/ecrire.txt"
   grep -q "BILAN 0" "$R/ecrire.txt" || ko=1 ;;
+keep)
+  # Notes de Keep dans Trace, avec un faux Keep. Trace : la version publique, la seule que Talos reconnaît.
+  installer vrai.apk
+  bash essai/fauxkeep/construire.sh apk/keep.apk && adb install apk/keep.apk
+  curl -fsSL -o apk/trace.apk https://github.com/Niakimbo22/Trace/releases/download/latest-debug/trace-debug.apk && adb install -g apk/trace.apk
+  python3 essai/keep.py "$R" | tee "$R/keep.txt"
+  grep -q "BILAN 0" "$R/keep.txt" || ko=1 ;;
 film)
   adb install apk/vrai.apk
   python3 essai/film.py "$R" | tee "$R/film.txt"; adb pull /sdcard/film.mp4 "$R/film.mp4"

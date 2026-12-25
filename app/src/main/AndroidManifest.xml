@@ -127,6 +127,21 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Recopie Google Keep dans Trace (NC.OS). Trace l'ouvre ; rien ne démarre sans un appui ici,
+             et les notes ne vont qu'à Trace, reconnue à sa signature. -->
+        <activity
+            android:name=".ui.ncos.CopieKeepActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="${applicationId}.keep"
+            android:theme="@style/Theme.NicoAssistant">
+            <intent-filter>
+                <action android:name="com.nico.talos.action.COPIER_KEEP" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Talos assistant par défaut : appui long sur le bouton power (ou bouton de casque),
              la carte d'écoute s'ouvre par-dessus l'appli en cours. -->
         <activity

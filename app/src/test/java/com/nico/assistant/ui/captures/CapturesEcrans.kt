@@ -781,4 +781,14 @@ class CapturesEcrans {
             }
         }
     }
+
+    @Test
+    fun copieKeep() {
+        capture("copie-keep", Appearance.DARK) { com.nico.assistant.ui.ncos.EcranCopieKeep(com.nico.assistant.ui.ncos.EtapeKeep.PRET, {}, {}, {}) }
+    }
+
+    @Test
+    fun copieKeepRatee() = capture("copie-keep-ratee", Appearance.LIGHT) {
+        com.nico.assistant.ui.ncos.EcranCopieKeep(com.nico.assistant.ui.ncos.EtapeKeep.RATE, {}, {}, {})
+    }
 }
