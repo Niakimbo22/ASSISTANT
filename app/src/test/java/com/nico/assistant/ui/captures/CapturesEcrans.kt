@@ -794,6 +794,6 @@ class CapturesEcrans {
 
     @Test
     fun lectureNote() = capture("lecture-note", Appearance.DARK) {
-        com.nico.assistant.ui.ncos.CarteLecture("Pare-feux", "Les règles se lisent de haut en bas. La première qui correspond gagne.") {}
+        com.nico.assistant.ui.ncos.CarteLecture("Pare-feux", "Les règles se lisent de haut en bas. La première qui correspond gagne.", null) {}
     }
 }
