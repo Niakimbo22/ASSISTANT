@@ -134,6 +134,7 @@ object Interrupteurs {
             // Écran vide, trop lent, ou sans cet interrupteur : Android en a un second ailleurs.
             if (!touche && etat() != voulu) touche = if (cible.panneau != null) parLePanneau(context, cible, voulu, etat) else parLeVolet(cible, voulu, etat)
             val fait = etat() == voulu
+            if (touche && !fait) Log.i(TAG, "${cible.name} sans effet, à l'écran : ${racineDesReglages()?.let { textes(lire(it, 0)).take(300) }}")
             Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
             // Raté aussi : l'appelant rouvre le bon écran, où l'utilisateur finit.
             rendre(ouverts, cible)
@@ -222,8 +223,9 @@ object Interrupteurs {
      */
     private suspend fun rendre(ouverts: Int, cible: Cible? = null) {
         for (i in 0..ouverts) {
-            // Seulement si les réglages sont devant : un « retour » de trop fermerait l'appli de l'utilisateur.
-            if ("settings" !in MusicAccessibilityService.racine()?.packageName?.toString().orEmpty()) break
+            // Une autre appli devant : un « retour » de trop la fermerait. Illisible, c'est la page
+            // qu'on vient d'ouvrir : Android en cache certaines aux services, comme celle du Wi-Fi.
+            if (MusicAccessibilityService.racine()?.packageName?.let { "settings" !in it } == true) break
             MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(300)
         }
@@ -288,6 +290,7 @@ object Interrupteurs {
         val touche = insister(voulu, etat) {
             MusicAccessibilityService.racine { it == SYSTEME }?.let { tuile(lire(it, 0), cible.mots) }
         }
+        if (!touche) Log.i(TAG, "volet : ${MusicAccessibilityService.racine { it == SYSTEME }?.let { textes(lire(it, 0)).take(400) }}")
         refermerLeVolet()
         return touche
     }
