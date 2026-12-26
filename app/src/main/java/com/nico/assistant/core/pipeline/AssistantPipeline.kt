@@ -653,7 +653,9 @@ class AssistantPipeline(
                 continue
             }
             // L'action n'a pas pu aller au bout et a ouvert un écran à la place : le dire.
-            val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli) else null
+            val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli)
+                // « Respawn » : que le mode avion soit déjà coupé n'intéresse personne.
+                ?.takeUnless { commande.muette && " déjà " in it } else null
             if (commande.type in TalosIa.QUITTENT_L_ECRAN || repli != null) ecranQuitte = true
             val reponse = if (!ok) phraseEchec(raison) else repli ?: commande.reponse
             reponses += reponse

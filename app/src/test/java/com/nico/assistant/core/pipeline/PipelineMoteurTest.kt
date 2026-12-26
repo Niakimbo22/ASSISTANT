@@ -141,6 +141,17 @@ class PipelineMoteurTest {
     }
 
     @Test
+    fun `respawn ne raconte pas ce qui etait deja coupe`() = runTest {
+        resultat = { ActionResult.Success(if (it == ActionType.TOGGLE_AIRPLANE) "Mode avion déjà désactivé" else null) }
+        val p = pipeline()
+        p.handle("respawn")
+        assertTrue(dit.single(), dit.single() in com.nico.assistant.core.moteur.Repliques.chercher("respawn")!!.dits)
+        dit.clear()
+        p.handle("coupe le mode avion")
+        assertEquals("Mode avion déjà désactivé.", dit.single())
+    }
+
+    @Test
     fun `appelle Doom pose la question avant d appeler`() = runTest {
         livrer()
         val p = pipeline()
