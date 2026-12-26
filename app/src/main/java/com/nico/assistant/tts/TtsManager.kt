@@ -9,10 +9,12 @@ import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.naturelle.ModeleVoix
+import com.nico.assistant.tts.naturelle.TexteSupertonic
 import com.nico.assistant.tts.naturelle.VoixNaturelle
 import com.nico.assistant.tts.naturelle.VoixSupertonic
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -90,6 +92,33 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
             synchronized(enVol) { ouvert = true }
             addSystem(text)
         }
+    }
+
+    /**
+     * Lit [lignes] d'une traite, avec la même voix que les réponses. Une seule prise de parole : dites
+     * une par une, chaque ligne repartait dans la qualité rapide du premier mot, avec un blanc avant.
+     * Rend la main une fois la dernière dite ; [surLigne] suit la ligne qu'on entend.
+     */
+    suspend fun lire(lignes: List<String>, surLigne: (Int) -> Unit) = coroutineScope {
+        stop()
+        if (voixNaturelle() == null) {
+            lignes.forEachIndexed { i, l -> surLigne(i); speak(l); awaitSilence(LECTURE_MAX_MS) }
+            return@coroutineScope
+        }
+        var somme = 0
+        val fins = lignes.map { l -> somme += TexteSupertonic.morceaux(prononcer(l)).size; somme }
+        lignes.forEach(::ajouter)
+        finir()
+        val suivi = launch { VoixNaturelle.entames.collect { n -> surLigne(fins.indexOfFirst { n <= it }.coerceAtLeast(0)) } }
+        awaitSilence(LECTURE_MAX_MS)
+        suivi.cancel()
+    }
+
+    /** Pourquoi on entendrait la voix d'Android alors que Talos a la sienne ; `null` si tout va bien ou si c'est voulu. */
+    fun souciVoix(): String? = when {
+        ReglagesIa(appContext).voix == ReglagesIa.VOIX_SYSTEME -> null
+        !VoixNaturelle.estDisponible(appContext) -> "Ma voix n'est pas téléchargée, celle d'Android lit à ma place. Tu peux la télécharger dans mes réglages."
+        else -> VoixNaturelle.erreur.value?.let { "Ma voix n'a pas pu démarrer. $it" }
     }
 
     fun finir() {
@@ -218,6 +247,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     companion object {
         private const val TAG = "NICO_TTS"
+        private const val LECTURE_MAX_MS = 3 * 3_600_000L
         private val numero = AtomicLong()
 
         @Volatile

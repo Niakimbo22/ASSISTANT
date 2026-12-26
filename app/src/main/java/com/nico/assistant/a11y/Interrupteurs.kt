@@ -61,7 +61,7 @@ object Interrupteurs {
         ECONOMISEUR(Settings.ACTION_BATTERY_SAVER_SETTINGS, listOf("economiseur de batterie", "economiseur d energie", "economiseur", "economie de batterie", "economie d energie", "battery saver")),
         SOMBRE("android.settings.DARK_THEME_SETTINGS", listOf("theme sombre", "mode sombre", "dark theme", "dark mode")),
         LOCALISATION(Settings.ACTION_LOCATION_SOURCE_SETTINGS, listOf("localisation", "position", "location")),
-        DONNEES(Settings.ACTION_NETWORK_OPERATOR_SETTINGS, listOf("donnees mobiles", "utiliser les donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true, exact = true, ailleurs = "android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS"),
+        DONNEES("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS", listOf("donnees mobiles", "utiliser les donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true, exact = true, ailleurs = Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
         NFC(Settings.ACTION_NFC_SETTINGS, listOf("nfc")),
         PARTAGE("com.android.settings.WIFI_TETHER_SETTINGS", listOf("point d acces wi fi", "point d acces", "partage de connexion", "wi fi hotspot", "hotspot")),
         NOCTURNE("android.settings.NIGHT_DISPLAY_SETTINGS", listOf("eclairage nocturne", "night light"))
@@ -92,7 +92,7 @@ object Interrupteurs {
         val ouvert = runCatching {
             context.startActivity(Intent(cible.ecran).addFlags(A_PART))
         }.isSuccess
-        if (!ouvert) return false
+        if (!ouvert && cible.ailleurs == null) return false
 
         var ouverts = 0
         if (cible.chemin.isNotEmpty()) {
@@ -110,7 +110,7 @@ object Interrupteurs {
         try {
             // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
             for (essai in 1..2) {
-                if (etat() == voulu) break
+                if (!ouvert || etat() == voulu) break
                 var a = chercher(cible) ?: break
                 if (a.grise) {
                     // Peut-être l'écran qui finit de se dessiner.
@@ -126,7 +126,7 @@ object Interrupteurs {
                 touche = toucher(a, voulu, etat, cible.confirme)
             }
             if (!touche && etat() != voulu && cible.ailleurs != null) {
-                rendre(ouverts, cible)
+                if (ouvert) rendre(ouverts, cible)
                 ouverts = 0
                 val second = runCatching { context.startActivity(Intent(cible.ailleurs).addFlags(A_PART)) }.isSuccess
                 if (second) for (essai in 1..2) {

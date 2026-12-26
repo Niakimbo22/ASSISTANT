@@ -126,8 +126,8 @@ class ToggleSettingAction : Action {
             return ActionResult.Failure("Pendant la charge, Android refuse l'économie d'énergie. Débranche le téléphone et redemande-moi.")
         }
         val message = "Réglages ouverts : ${reglage.label}"
-        val ecran = Intent(reglage.cible.ecran)
-        if (ecran.resolveActivity(c.packageManager) == null) return ActionResult.Failure("Ton téléphone n'a pas ce réglage : ${reglage.label.substringBefore(" (").lowercase()}.")
+        val ecran = listOfNotNull(reglage.cible.ecran, reglage.cible.ailleurs).map(::Intent).firstOrNull { it.resolveActivity(c.packageManager) != null }
+            ?: return ActionResult.Failure("Ton téléphone n'a pas ce réglage : ${reglage.label.substringBefore(" (").lowercase()}.")
         return ctx.launch(ecran, message)
     }
 
