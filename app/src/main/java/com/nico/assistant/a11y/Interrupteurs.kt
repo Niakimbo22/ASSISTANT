@@ -48,9 +48,10 @@ object Interrupteurs {
      * @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing
      * @param panneau petit panneau d'Android à essayer ensuite ; sinon, le volet rapide
      * @param ailleurs un autre écran où cet interrupteur peut se trouver, selon les marques et les versions
+     * @param exact le nom entier, pas un mot au milieu d'une explication
      * @param confirme Android peut demander « Désactiver ? » : Talos répond oui, c'est ce qu'on lui a demandé
      */
-    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null, val confirme: Boolean = false, val ailleurs: String? = null) {
+    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null, val confirme: Boolean = false, val ailleurs: String? = null, val exact: Boolean = false) {
         WIFI(Settings.ACTION_WIFI_SETTINGS, listOf("wi fi", "wifi", "wlan"), panneau = "android.settings.panel.action.WIFI"),
         BLUETOOTH(
             Settings.ACTION_BLUETOOTH_SETTINGS, listOf("bluetooth"),
@@ -60,7 +61,7 @@ object Interrupteurs {
         ECONOMISEUR(Settings.ACTION_BATTERY_SAVER_SETTINGS, listOf("economiseur de batterie", "economiseur d energie", "economiseur", "economie de batterie", "economie d energie", "battery saver")),
         SOMBRE("android.settings.DARK_THEME_SETTINGS", listOf("theme sombre", "mode sombre", "dark theme", "dark mode")),
         LOCALISATION(Settings.ACTION_LOCATION_SOURCE_SETTINGS, listOf("localisation", "position", "location")),
-        DONNEES(Settings.ACTION_NETWORK_OPERATOR_SETTINGS, listOf("donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true, ailleurs = "android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS"),
+        DONNEES(Settings.ACTION_NETWORK_OPERATOR_SETTINGS, listOf("donnees mobiles", "utiliser les donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true, exact = true, ailleurs = "android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS"),
         NFC(Settings.ACTION_NFC_SETTINGS, listOf("nfc")),
         PARTAGE("com.android.settings.WIFI_TETHER_SETTINGS", listOf("point d acces wi fi", "point d acces", "partage de connexion", "wi fi hotspot", "hotspot")),
         NOCTURNE("android.settings.NIGHT_DISPLAY_SETTINGS", listOf("eclairage nocturne", "night light"))
@@ -328,7 +329,7 @@ object Interrupteurs {
     private fun racineDesReglages(): AccessibilityNodeInfo? =
         MusicAccessibilityService.racine { "settings" in it }
 
-    private fun trouver(cible: Cible, grise: Boolean = false): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots) }
+    private fun trouver(cible: Cible, grise: Boolean = false): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots, cible.exact) }
         // Ailleurs, un interrupteur grisé est en train de changer : il va revenir.
         ?.takeUnless { it.grise && !grise && cible != Cible.ECONOMISEUR }
 
@@ -345,7 +346,7 @@ object Interrupteurs {
      * L'élément à toucher pour l'interrupteur nommé par [mots], ou `null` au moindre doute. Le nom
      * est sur l'interrupteur, ou dans sa ligne : le plus grand bloc qui n'en contient pas d'autre.
      */
-    internal fun choisir(racine: Element, mots: List<String>): Element? {
+    internal fun choisir(racine: Element, mots: List<String>, exact: Boolean = false): Element? {
         val chemins = mutableListOf<List<Element>>()
         fun parcourir(e: Element, chemin: List<Element>) {
             val ici = chemin + e
@@ -355,7 +356,7 @@ object Interrupteurs {
         parcourir(racine, emptyList())
         for (chemin in chemins) {
             val ligne = chemin.reversed().takeWhile { e -> compter(e) == 1 }
-            if (ligne.none { e -> nomme(e, mots) }) continue
+            if (ligne.none { e -> if (exact) porte(e, mots) else nomme(e, mots) }) continue
             // Un écran à interrupteur unique : sa ligne serait tout l'écran, titre compris. Ça reste le bon.
             return ligne.firstOrNull { it.cliquable } ?: ligne.firstOrNull { it.grise }
         }

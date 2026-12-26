@@ -64,6 +64,7 @@ class CommandesTest : Essai() {
         dire("coupe la localisation") { etat(Reglage.LOCALISATION) == false && "settings" !in devant() }
         dire("active le GPS") { etat(Reglage.LOCALISATION) == true && "settings" !in devant() }
         dire("coupe les données mobiles") { etat(Reglage.DONNEES) == false && "settings" !in devant() }
+        sh("input keyevent HOME"); delay(800)
         dire("remets les données mobiles") { etat(Reglage.DONNEES) == true && "settings" !in devant() }
         // Selon le téléphone simulé, ceux-là existent ou pas : jamais de faux « c'est fait ».
         dire("active l'éclairage nocturne") { "n'a pas ce réglage" in dit.last() || etat(Reglage.NOCTURNE) == true && "settings" !in devant() }

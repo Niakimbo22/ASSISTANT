@@ -49,6 +49,15 @@ class InterrupteursTest {
     }
 
     @Test
+    fun `les donnees mobiles, pas l interrupteur qui en parle`() {
+        fun pose(ecran: Element) = choisir(ecran, Cible.DONNEES.mots, Cible.DONNEES.exact)
+        val mms = Element("", cliquable = true, enfants = listOf(texte("MMS"), texte("Envoyer et recevoir des MMS lorsque les données mobiles sont désactivées"), Element("", cochable = true)))
+        val donnees = Element("", cliquable = true, enfants = listOf(texte("Données mobiles"), texte("Accéder à Internet"), Element("", cochable = true)))
+        assertNull(pose(Element("", enfants = listOf(ligne("Itinérance"), mms))))
+        assertSame(donnees, pose(Element("", enfants = listOf(mms, donnees))))
+    }
+
+    @Test
     fun `au moindre doute, rien`() {
         assertNull(choisir(Element("", enfants = listOf(ligne("Données mobiles"), ligne("Itinérance"))), Cible.AVION.mots))
         assertNull("le titre ne suffit pas", choisir(Element("Mode avion", enfants = listOf(ligne("Itinérance"), ligne("Données"))), Cible.AVION.mots))
