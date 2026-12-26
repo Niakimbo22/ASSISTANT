@@ -4,6 +4,11 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +53,7 @@ class LectureNoteActivity : ComponentActivity() {
 
     private var titre by mutableStateOf("")
     private var ligne by mutableStateOf("")
+    private var souci by mutableStateOf<String?>(null)
     private var lecture: Job? = null
     private val voix by lazy { TtsManager.shared(this) }
 
@@ -56,7 +62,7 @@ class LectureNoteActivity : ComponentActivity() {
         barresSelon(apparence)
         super.onCreate(savedInstanceState)
         lire(intent)
-        setContent { NicoAssistantTheme(apparence) { CarteLecture(titre, ligne, ::finish) } }
+        setContent { NicoAssistantTheme(apparence) { CarteLecture(titre, ligne, souci, ::finish) } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -70,13 +76,11 @@ class LectureNoteActivity : ComponentActivity() {
         if (lignes.isEmpty()) return finish()
         titre = nom.ifBlank { "Ta note" }
         lecture?.cancel()
-        voix.stop()
+        ligne = lignes.first()
         lecture = lifecycleScope.launch {
-            // Une à une : on voit où il en est, et « Arrêter » coupe tout de suite.
-            lignes.forEach {
-                ligne = it
-                voix.speak(it)
-                voix.awaitSilence(LIGNE_MAX_MS)
+            voix.lire(lignes) { i ->
+                ligne = lignes[i]
+                souci = voix.souciVoix()
             }
             finish()
         }
@@ -94,7 +98,6 @@ class LectureNoteActivity : ComponentActivity() {
     companion object {
         private const val TITRE = "titre"
         private const val LIGNES = "lignes"
-        private const val LIGNE_MAX_MS = 180_000L
         private const val LETTRES = 400
 
         /** Un long paragraphe, coupé après une phrase : la voix commence sans attendre qu'il soit prêt en entier. */
@@ -110,7 +113,7 @@ class LectureNoteActivity : ComponentActivity() {
 }
 
 @Composable
-fun CarteLecture(titre: String, ligne: String, onArreter: () -> Unit) {
+fun CarteLecture(titre: String, ligne: String, souci: String?, onArreter: () -> Unit) {
     val colors = Ios.colors
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.18f)).clickable(interactionSource = null, indication = null, onClickLabel = "Arrêter", onClick = onArreter),
@@ -125,9 +128,13 @@ fun CarteLecture(titre: String, ligne: String, onArreter: () -> Unit) {
                 TalosOrb(size = 52.dp, active = true, idle = false)
                 Column(Modifier.weight(1f)) {
                     Text(titre, style = IosType.headline, color = colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(ligne, Modifier.padding(top = 3.dp), style = IosType.body, color = colors.secondaryLabel, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    // La ligne suivante arrive en fondu, et la carte change de taille sans sauter.
+                    AnimatedContent(ligne, Modifier.padding(top = 3.dp), transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "ligne") {
+                        Text(it, Modifier.fillMaxWidth(), style = IosType.body, color = colors.secondaryLabel, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
+            if (souci != null) Text(souci, style = IosType.footnote, color = colors.secondaryLabel)
             IosFilledButton("Arrêter", onArreter, Modifier.fillMaxWidth())
         }
     }

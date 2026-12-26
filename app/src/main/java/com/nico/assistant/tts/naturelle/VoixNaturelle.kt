@@ -76,6 +76,9 @@ object VoixNaturelle {
     /** Dernière raison d'un repli sur la voix d'Android, affichée dans les réglages ; `null` si tout va bien. */
     val erreur: kotlinx.coroutines.flow.StateFlow<String?> = _erreur
 
+    /** Combien de morceaux de cette prise de parole ont commencé à se jouer : pour suivre une longue lecture. */
+    val entames = kotlinx.coroutines.flow.MutableStateFlow(0)
+
     /** Vrai du début du calcul à la dernière milliseconde jouée. */
     @Volatile
     var parle: Boolean = false
@@ -141,6 +144,7 @@ object VoixNaturelle {
         lecture = l
         audible = l
         parle = true
+        entames.value = 0
         FocusVoix.prendre(app, this)
         l.job = scope.launch {
             try {
@@ -203,6 +207,7 @@ object VoixNaturelle {
         for ((morceau, onde) in ondes) {
             if (premier) Chrono.premierSon() else ecrire(p, pause)
             premier = false
+            entames.value++
             ecrire(p, onde)
             l.restantes.remove(morceau)
         }
