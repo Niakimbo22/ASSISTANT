@@ -129,7 +129,10 @@ object Interrupteurs {
                 rendre(ouverts, cible)
                 ouverts = 0
                 val second = runCatching { context.startActivity(Intent(cible.ailleurs).addFlags(A_PART)) }.isSuccess
-                if (second) attendre(TROUVER_MS) { trouver(cible) }?.let { touche = toucher(it, voulu, etat, cible.confirme) }
+                if (second) for (essai in 1..2) {
+                    if (etat() == voulu) break
+                    touche = toucher(attendre(TROUVER_MS) { trouver(cible) } ?: break, voulu, etat, cible.confirme)
+                }
             }
             if (!touche && etat() != voulu) Log.i(TAG, "${cible.name} pas trouvé parmi : ${racineDesReglages()?.let { cochables(lire(it, 0)) }}")
             // Écran vide, trop lent, ou sans cet interrupteur : Android en a un second ailleurs.
@@ -231,10 +234,11 @@ object Interrupteurs {
             delay(300)
         }
         if (cible == null) return
-        repeat(3) {
-            delay(400)
-            if (trouver(cible, grise = true) == null) return
-            MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        repeat(4) {
+            delay(450)
+            // Rien de lisible pendant qu'un écran remplace l'autre : ça ne prouve pas qu'il est parti.
+            if (MusicAccessibilityService.racine()?.packageName?.let { "settings" !in it } == true) return
+            if (trouver(cible, grise = true) != null) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
         }
     }
 
