@@ -1,11 +1,5 @@
 package com.nico.assistant.ui.propositions
 
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import com.nico.assistant.ui.theme.Bascule
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -25,11 +19,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -49,7 +45,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.propositions.Carte
@@ -58,6 +57,7 @@ import com.nico.assistant.propositions.Geste
 import com.nico.assistant.propositions.Phrases
 import com.nico.assistant.propositions.Situation
 import com.nico.assistant.ui.theme.AppIcon
+import com.nico.assistant.ui.theme.Bascule
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosIconTile
 import com.nico.assistant.ui.theme.IosMotion
@@ -70,6 +70,9 @@ import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.icon
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verreFenetre
+import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreTeinte
 import kotlin.math.roundToInt
 
 val Situation.icone: ImageVector
@@ -132,8 +135,7 @@ fun CarteProposition(
             .widthIn(max = 460.dp)
             .fillMaxWidth()
             .shadow(20.dp, forme)
-            .clip(forme)
-            .background(if (colors.isDark) Color(0xFA241A33) else Color(0xFCFFFFFF))
+            .verreFenetre(forme, floute = false, couleur = if (colors.isDark) Color(0xFF241A33) else Color.White)
             .clickable(enabled = agrandissable, interactionSource = null, indication = null, onClickLabel = "Agrandir", onClick = onAgrandir)
             .semantics { liveRegion = LiveRegionMode.Polite }
     ) {
@@ -209,8 +211,7 @@ private fun Demande(
             Column(
                 Modifier
                     .heightIn(max = 460.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Ios.colors.fill.copy(alpha = if (Ios.colors.isDark) 0.08f else 0.07f))
+                    .verrePose(RoundedCornerShape(20.dp), Ios.colors.fill.copy(alpha = if (Ios.colors.isDark) 0.08f else 0.07f))
                     .verticalScroll(rememberScrollState())
             ) {
                 carte.gestes.forEachIndexed { i, geste ->
@@ -311,8 +312,7 @@ internal fun Jours(jours: Set<Int>, legende: String = Phrases.jours(jours), onCh
             Box(
                 Modifier
                     .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (choisi) colors.accent else colors.fill)
+                    .verreTeinte(CircleShape, if (choisi) colors.accent else colors.fill)
                     .toggleable(value = choisi, role = Role.Checkbox) {
                         haptics.tick()
                         onChange(if (it) jours + jour else jours - jour)
@@ -365,8 +365,7 @@ private fun Bouton(texte: String, fond: Color, encre: Color, actif: Boolean, mod
         modifier
             .heightIn(min = 44.dp)
             .alpha(if (actif) 1f else 0.45f)
-            .clip(RoundedCornerShape(22.dp))
-            .background(fond)
+            .verreTeinte(RoundedCornerShape(22.dp), fond)
             .clickable(enabled = actif, role = Role.Button) { haptics.confirm(); onClick() }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center

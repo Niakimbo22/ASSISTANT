@@ -1,6 +1,5 @@
 package com.nico.assistant.ui.theme
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,9 +24,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlin.math.abs
 
 private val HauteurCran = 36.dp
 private const val TOURS = 200
@@ -38,7 +37,7 @@ fun RoueHeure(heure: Int, minute: Int, onChange: (Int, Int) -> Unit, modifier: M
     val h by rememberUpdatedState(heure)
     val m by rememberUpdatedState(minute)
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.width(170.dp).height(HauteurCran).background(Ios.colors.fill, RoundedCornerShape(9.dp)))
+        Box(Modifier.width(170.dp).height(HauteurCran).verrePose(CircleShape, Ios.colors.fill))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             Roue(24, heure, "Heure") { onChange(it, m) }
             Text(":", style = IosType.title2, color = Ios.colors.label)

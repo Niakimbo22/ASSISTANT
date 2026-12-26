@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -54,6 +53,7 @@ import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
+import com.nico.assistant.ui.theme.verreTeinte
 
 /** La carte touchée, en grand : météo complète, photos à faire glisser, schéma à zoomer. Retour ou la croix referme. */
 @Composable
@@ -113,7 +113,7 @@ private fun Fond(fond: Modifier, croix: Color, surFermer: () -> Unit, contenu: @
 @Composable
 private fun Bouton(texte: String, surTouche: () -> Unit) {
     Box(
-        Modifier.padding(14.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.22f)).clickable(onClick = surTouche).padding(vertical = 13.dp),
+        Modifier.padding(14.dp).fillMaxWidth().verreTeinte(RoundedCornerShape(50), Color.White.copy(alpha = 0.20f)).clickable(onClick = surTouche).padding(vertical = 13.dp),
         contentAlignment = Alignment.Center
     ) { Text(texte, style = IosType.headline, color = Color.White) }
 }

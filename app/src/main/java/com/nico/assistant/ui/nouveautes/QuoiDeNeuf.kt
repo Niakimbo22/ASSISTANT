@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,6 +55,7 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verrePose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -67,10 +67,9 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("🦸", "Les Avengers, réparés", "Je trouve enfin la recherche de Snap, et ton groupe même si j'ai mal entendu son nom"),
-    Nouveaute("🔁", "« Vas-y, rappelle-les »", "« Recommence », « réessaie », « encore » : je refais tout de suite la dernière chose"),
-    Nouveaute("💬", "Je n'en reste plus là", "Groupe introuvable ? Je te redemande son nom, puis j'y retourne"),
-    Nouveaute("⏱️", "Fini d'attendre dans le vide", "Si Gemini ne répond pas, je te le dis en quelques secondes")
+    Nouveaute("🫧", "Je passe au verre liquide", "Mêmes couleurs, avec des boutons et des cartes qui laissent passer la lumière"),
+    Nouveaute("👀", "Tout se voit derrière", "La barre du bas et les boutons du haut floutent ce qui passe dessous"),
+    Nouveaute("👆", "Un message te gêne ?", "« Supprimé · Annuler » se déplace, ou se lance sur le côté")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */
@@ -221,8 +220,7 @@ private fun BoutonQuiSeRemplit(pret: Boolean, avance: () -> Float, onClick: () -
     Box(
         modifier
             .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.fill)
+            .verrePose(RoundedCornerShape(26.dp), colors.fill, epais = true)
             .drawBehind { drawRect(Brush.horizontalGradient(Lumiere), size = Size(size.width * avance(), size.height)) }
             .clickable(enabled = pret, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center

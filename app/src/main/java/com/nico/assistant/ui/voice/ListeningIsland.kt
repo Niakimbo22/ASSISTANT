@@ -1,27 +1,5 @@
 package com.nico.assistant.ui.voice
 
-import com.nico.assistant.core.discussion.Discussion
-import com.nico.assistant.ui.ecrire.BarreEcrire
-import com.nico.assistant.ui.ecrire.ChoixMode
-import com.nico.assistant.ui.ecrire.DiscussionPleine
-import com.nico.assistant.ui.ecrire.Ecrit
-import com.nico.assistant.ui.ecrire.Outils
-import com.nico.assistant.ui.ecrire.rememberBrouillon
-import com.nico.assistant.ui.reponse.TexteRiche
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.union
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.coerceAtLeast
-import com.nico.assistant.ui.reponse.CartesDuHaut
-import com.nico.assistant.ui.reponse.CartesDuBas
-import com.nico.assistant.ia.savoir.Cartes
-import com.nico.assistant.ia.savoir.Carte
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -31,30 +9,34 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,17 +46,34 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.ActionType
+import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.matching.MatchResult
-import com.nico.assistant.ui.editor.EtapesReflexion
-import com.nico.assistant.ui.reponse.PleinEcran
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.ia.LigneAction
+import com.nico.assistant.ia.savoir.Carte
+import com.nico.assistant.ia.savoir.Cartes
+import com.nico.assistant.ui.ecrire.BarreEcrire
+import com.nico.assistant.ui.ecrire.ChoixMode
+import com.nico.assistant.ui.ecrire.DiscussionPleine
+import com.nico.assistant.ui.ecrire.Ecrit
+import com.nico.assistant.ui.ecrire.Outils
+import com.nico.assistant.ui.ecrire.rememberBrouillon
+import com.nico.assistant.ui.editor.EtapesReflexion
+import com.nico.assistant.ui.reponse.CartesDuBas
+import com.nico.assistant.ui.reponse.CartesDuHaut
+import com.nico.assistant.ui.reponse.PleinEcran
+import com.nico.assistant.ui.reponse.TexteRiche
 import com.nico.assistant.ui.theme.ActionIconTile
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBarButton
@@ -83,6 +82,9 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verreFenetre
+import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreTeinte
 import kotlinx.coroutines.delay
 
 /**
@@ -165,8 +167,7 @@ fun BoxScope.ListeningIsland(
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .shadow(24.dp, shape)
-                .clip(shape)
-                .background(if (colors.isDark) Color(0xFF241A33) else Color.White)
+                .verreFenetre(shape, floute = false, couleur = if (colors.isDark) Color(0xFF241A33) else Color.White)
                 // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
                 // Pendant une réponse, il coupe la parole à Talos.
                 .clickable(interactionSource = null, indication = null, onClick = onInterrompre)
@@ -452,8 +453,7 @@ private fun StepRow(step: LigneAction) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.fill)
+            .verrePose(RoundedCornerShape(16.dp), colors.fill)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -481,8 +481,7 @@ private fun ChoiceButton(choice: MatchResult, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.fill)
+            .verrePose(RoundedCornerShape(18.dp), colors.fill)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -500,8 +499,7 @@ private fun Pill(text: String, primary: Boolean, onClick: () -> Unit, modifier: 
     Box(
         modifier
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (primary) colors.accent else colors.fill)
+            .verreTeinte(RoundedCornerShape(50), if (primary) colors.accent else colors.fill)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {

@@ -56,10 +56,11 @@ import com.nico.assistant.ia.savoir.ImageWeb
 import com.nico.assistant.ia.savoir.Recherche
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosType
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.nico.assistant.ui.theme.verrePose
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Ce qui se montre avant la réponse écrite : l'image ou la carte répond d'abord. */
 @Composable
@@ -146,7 +147,7 @@ private fun UnePhoto(image: ImageWeb, modifier: Modifier, surTouche: () -> Unit)
 @Composable
 private fun Schema(schema: Carte.Schema, surTouche: () -> Unit) {
     val colors = Ios.colors
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.fill).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(22.dp), colors.fill).padding(12.dp)) {
         Text(schema.titre, style = IosType.headline, color = colors.label, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
         if (schema.svg.isEmpty()) {
             Text("Je dessine…", style = IosType.subheadline, color = colors.secondaryLabel, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
@@ -215,7 +216,7 @@ private fun Sources(carte: Carte.Sources) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             carte.liste.forEachIndexed { i, s ->
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(colors.fill).clickable { ouvrir(context, s.url) }.padding(horizontal = 12.dp, vertical = 7.dp),
+                    Modifier.verrePose(RoundedCornerShape(50), colors.fill, epais = true).clickable { ouvrir(context, s.url) }.padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("${i + 1}", style = IosType.caption.copy(fontWeight = FontWeight.Bold), color = colors.accent)
@@ -234,7 +235,7 @@ private val RougeNothing = Color(0xFFD71921)
 
 @Composable
 private fun CarteHorloge(carte: Carte.Horloge) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Color(0xFF131416)).padding(horizontal = 18.dp, vertical = 16.dp)) {
+    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(22.dp), Color(0xFF131416)).padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(7.dp).height(7.dp).background(RougeNothing, RoundedCornerShape(50)))
             Text(carte.legende, style = IosType.subheadline, color = Color.White.copy(alpha = 0.66f), modifier = Modifier.padding(start = 8.dp), maxLines = 1)
