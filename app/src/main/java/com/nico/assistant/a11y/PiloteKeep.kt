@@ -171,7 +171,9 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
             }
         }
         val manque = ecran.racine()?.let(::repliees)?.let { lignes.count { l -> l.coche == true } < it.second } == true
-        return NoteKeep(titre, lignes) to manque
+        // Par sûreté : la même ligne vue une fois sans sa case, une fois avec.
+        val avecCase = lignes.filter { it.coche != null }.mapTo(HashSet()) { it.texte }
+        return NoteKeep(titre, lignes.filterNot { it.coche == null && it.texte in avecCase }) to manque
     }
 
     private suspend fun revenir(): Boolean {
@@ -284,7 +286,12 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
             val nomme = champs.firstOrNull { c -> "title" in c.id.lowercase() || c.indice.trim().lowercase() in TITRES }
             // Sans nom ni indice : le premier champ, s'il est suivi d'un autre et n'a pas de case.
             val titre = nomme ?: champs.first().takeIf { premiere && champs.size > 1 && case(it, racine) == null && '\n' !in it.texte }
-            return Page(titre?.contenu()?.trim().orEmpty(), champs.filter { it !== titre }.flatMap { lignesDe(it, racine) })
+            val corps = champs.filter { it !== titre }
+            val cases = corps.any { case(it, racine) != null }
+            val zone = zone(racine)
+            // Une ligne à cheval sur le bord n'a pas toujours sa case à l'écran : elle revient entière en défilant.
+            val nettes = if (!cases || zone == null) corps else corps.filterNot { case(it, racine) == null && (it.bas >= zone.bas - 2 || it.haut <= zone.haut + 2) }
+            return Page(titre?.contenu()?.trim().orEmpty(), nettes.flatMap { lignesDe(it, racine) })
         }
 
         private fun lignesDe(champ: Vu, racine: Vu): List<LigneKeep> {

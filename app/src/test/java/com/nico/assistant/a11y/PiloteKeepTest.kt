@@ -173,4 +173,15 @@ class PiloteKeepTest {
         val liste = Vu(defilable = true, droite = 1000, bas = 2000, enfants = listOf(rang))
         assertEquals(listOf("Une", "Deux"), PiloteKeep.cartes(liste).map { it.first })
     }
+
+    @Test
+    fun `une ligne à cheval sur le bas, sans sa case, attend la page suivante`() {
+        fun ligne(t: String, y: Int, bas: Int, case: Boolean) = listOfNotNull(
+            Vu(cochable = true, gauche = 0, droite = 80, haut = y, bas = bas).takeIf { case }, Vu(texte = t, champ = true, gauche = 100, droite = 900, haut = y, bas = bas))
+        val zone = Vu(defilable = true, droite = 1000, haut = 100, bas = 420, enfants = ligne("un", 120, 220, true) + ligne("deux", 220, 320, true) + ligne("trois", 410, 420, false))
+        assertEquals(listOf("un", "deux"), PiloteKeep.page(Vu(droite = 1000, bas = 1000, enfants = listOf(zone)), premiere = false).lignes.map { it.texte })
+        // Du texte simple, lui, est toujours lu en entier.
+        val texte = Vu(defilable = true, droite = 1000, haut = 100, bas = 420, enfants = ligne("un long texte", 120, 420, false))
+        assertEquals(1, PiloteKeep.page(Vu(droite = 1000, bas = 1000, enfants = listOf(texte)), premiere = false).lignes.size)
+    }
 }
