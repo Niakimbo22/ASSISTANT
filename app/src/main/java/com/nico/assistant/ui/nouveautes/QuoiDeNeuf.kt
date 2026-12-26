@@ -69,7 +69,9 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
 val NOUVEAUTES: List<Nouveaute> = listOf(
     Nouveaute("🫧", "Je passe au verre liquide", "Mêmes couleurs, avec des boutons et des cartes qui laissent passer la lumière"),
     Nouveaute("👀", "Tout se voit derrière", "La barre du bas et les boutons du haut floutent ce qui passe dessous"),
-    Nouveaute("👆", "Un message te gêne ?", "« Supprimé · Annuler » se déplace, ou se lance sur le côté")
+    Nouveaute("👆", "Un message te gêne ?", "« Supprimé · Annuler » se déplace, ou se lance sur le côté"),
+    Nouveaute("🗣️", "Je te lis tes notes", "Dans Trace, maintiens une note et touche « Talos me la lit »"),
+    Nouveaute("🔒", "Pour toi seul", "Je ne garde rien de ta note, et Gemini ne la voit pas")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */
