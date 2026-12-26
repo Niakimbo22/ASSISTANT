@@ -203,7 +203,7 @@ private fun EnDirect(state: AssistantState, demande: String, onConfirm: (Boolean
         when (state) {
             is AssistantState.Answered -> {
                 if (cartes.isNotEmpty()) CartesDuHaut(cartes)
-                TexteRiche(state.riche.ifBlank { state.reply }, discret = true)
+                BulleTalos { TexteRiche(state.riche.ifBlank { state.reply }, discret = true) }
                 if (cartes.isNotEmpty()) CartesDuBas(cartes)
             }
             is AssistantState.Confirming -> {
@@ -243,12 +243,22 @@ private fun UnEchange(e: Echange, cartes: List<Carte>, onCorriger: (() -> Unit)?
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         BulleToi(e.toi, onCorriger)
         if (cartes.isNotEmpty()) CartesDuHaut(cartes)
-        if (e.souci) Text(e.talos, style = IosType.body, color = colors.secondaryLabel) else TexteRiche(e.riche.ifBlank { e.talos }, discret = true)
+        BulleTalos { if (e.souci) Text(e.talos, style = IosType.body, color = colors.secondaryLabel) else TexteRiche(e.riche.ifBlank { e.talos }, discret = true) }
         if (cartes.isNotEmpty()) CartesDuBas(cartes)
         if (onRetry != null) Pastille("Réessayer", false, onRetry)
     }
     // Alignés sur le texte malgré leur marge de toucher.
     if (!e.souci) Outils(e.talos, Modifier.offset(x = (-10).dp))
+}
+
+/** La réponse, dans sa bulle de verre : à gauche, face à la tienne. */
+@Composable
+private fun BulleTalos(contenu: @Composable () -> Unit) {
+    Box(
+        Modifier.padding(end = 20.dp)
+            .verrePose(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 6.dp))
+            .padding(horizontal = 15.dp, vertical = 12.dp)
+    ) { contenu() }
 }
 
 @Composable

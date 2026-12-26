@@ -46,6 +46,7 @@ import androidx.compose.ui.node.traverseAncestors
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlin.math.ceil
@@ -94,11 +95,14 @@ fun Modifier.sourceVerre(etat: EtatVerre): Modifier = this then ElementSource(et
 
 private val FlouVerre = 6.dp
 
+/** Derrière une réponse, il y a du texte à lire : ce qui passe dessous ne garde que ses couleurs. */
+internal val FlouReponse = 18.dp
+
 /** Verre qui flotte au-dessus de [etat] : flou, bords courbes, teinte [voile] et matière. */
-internal fun Modifier.verreSur(etat: EtatVerre, forme: Shape, voile: Color, clair: Boolean, fond: Color): Modifier = this
+internal fun Modifier.verreSur(etat: EtatVerre, forme: Shape, voile: Color, clair: Boolean, fond: Color, flou: Dp = FlouVerre): Modifier = this
     .ombreVerre(forme, clair)
     .clip(forme)
-    .then(ElementVerre(etat, forme, voile, clair, fond))
+    .then(ElementVerre(etat, forme, voile, clair, fond, flou))
 
 private data class ElementSource(val etat: EtatVerre) : ModifierNodeElement<NoeudSource>() {
     override fun create() = NoeudSource(etat)
@@ -159,14 +163,16 @@ private data class ElementVerre(
     val voile: Color,
     val clair: Boolean,
     val fond: Color,
+    val flou: Dp,
 ) : ModifierNodeElement<NoeudVerre>() {
-    override fun create() = NoeudVerre(etat, forme, voile, clair, fond)
+    override fun create() = NoeudVerre(etat, forme, voile, clair, fond, flou)
     override fun update(node: NoeudVerre) {
         node.etat = etat
         node.forme = forme
         node.voile = voile
         node.clair = clair
         node.fond = fond
+        node.flou = flou
         node.oublier()
         node.invalidateDraw()
     }
@@ -182,6 +188,7 @@ private class NoeudVerre(
     var voile: Color,
     var clair: Boolean,
     var fond: Color,
+    var flou: Dp,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var calque: GraphicsLayer? = null
     private var place by mutableStateOf(Offset.Zero)
@@ -251,7 +258,7 @@ private class NoeudVerre(
         }
         c.clip = true
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-        val rayon = FlouVerre.toPx()
+        val rayon = flou.toPx()
         val petit = size.minDimension
         val coins = coinsDe(trace)
         val effet = if (etat.deforme && coins != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

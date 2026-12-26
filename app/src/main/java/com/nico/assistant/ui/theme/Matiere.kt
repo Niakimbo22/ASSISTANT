@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
@@ -81,7 +82,9 @@ internal fun DrawScope.dessinerMatiere(contour: Outline, clair: Boolean, epais: 
  */
 internal fun DrawScope.dessinerEpaisseur(contour: Outline, clair: Boolean, force: Float) {
     val petit = size.minDimension
-    val bord = (petit * 0.22f).coerceIn(3.dp.toPx(), 13.dp.toPx())
+    // Une grande carte a le bord fin : large comme celui d'un bouton, il ferait un cadre.
+    val grand = petit > 90.dp.toPx()
+    val bord = if (grand) 3.5.dp.toPx() else (petit * 0.22f).coerceIn(3.dp.toPx(), 13.dp.toPx())
     // Des traits de plus en plus larges, presque transparents : un dégradé qui suit la forme.
     val ombre = if (clair) Encre.copy(alpha = 0.020f * force) else Color.Black.copy(alpha = 0.055f * force)
     for (i in 1..PasEpaisseur) drawOutline(contour, ombre, style = Stroke(bord * 2f * i / PasEpaisseur))
@@ -178,6 +181,19 @@ fun Modifier.verreFlottant(forme: Shape): Modifier {
     return verreSur(etat, forme, voile, !colors.isDark, if (colors.isDark) Color(0xFF1C1430) else colors.backgroundTop)
 }
 
+/**
+ * La carte où Talos répond : [lueur] (le liseré de l'écran) et l'appli derrière passent au
+ * travers, très floutées. Un voile assez dense pour lire sur n'importe quel fond. Sans rien à
+ * montrer dessous, elle reste presque pleine.
+ */
+@Composable
+fun Modifier.verreReponse(forme: Shape, lueur: EtatVerre): Modifier {
+    val colors = Ios.colors
+    if (LocalFondVerre.current == null) return this.shadow(24.dp, forme).verreFenetre(forme, floute = false, couleur = if (colors.isDark) Color(0xFF241A33) else Color.White)
+    val voile = if (colors.isDark) Color(0xFF20162F).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.44f)
+    return verreSur(lueur, forme, voile, !colors.isDark, if (colors.isDark) Color(0xFF1C1430) else colors.backgroundTop, FlouReponse)
+}
+
 /** La goutte qui glisse sous le choix d'un contrôle segmenté. */
 @Composable
 fun Modifier.goutteVerre(forme: Shape): Modifier = verrePose(forme, if (Ios.colors.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.70f), epais = true)
@@ -245,6 +261,18 @@ fun flouDerriereFenetre(): Boolean {
 @Composable
 fun Modifier.verreFenetre(forme: Shape, floute: Boolean, couleur: Color = Ios.colors.sheet): Modifier =
     verrePose(forme, couleur.copy(alpha = if (floute) 0.76f else 0.97f), epais = false)
+
+/** Une légende posée sur une photo : toujours sombre, le texte y est blanc. */
+@Composable
+internal fun Modifier.verreSurPhoto(forme: Shape, photo: EtatVerre): Modifier = verreSur(photo, forme, Color.Black.copy(alpha = 0.34f), clair = false, fond = Color(0xFF2A2A30))
+
+/** Le bord du verre par-dessus une image, sans la voiler. */
+internal fun Modifier.verreBord(forme: Shape): Modifier = drawWithCache {
+    val contour = forme.createOutline(size, layoutDirection, this)
+    onDrawBehind {
+        drawOutline(contour, Brush.linearGradient(0f to Color.White.copy(alpha = 0.75f * DoseVerre), 0.3f to Color.White.copy(alpha = 0.12f), 0.7f to Color.White.copy(alpha = 0.12f), 1f to Color.White.copy(alpha = 0.55f * DoseVerre), start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(2.6.dp.toPx()))
+    }
+}
 
 /** Appui sur un verre : lumière qui naît sous le doigt, et bouton qui gonfle un peu (iOS 26). */
 @Stable

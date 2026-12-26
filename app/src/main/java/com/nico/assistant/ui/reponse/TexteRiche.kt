@@ -12,11 +12,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
@@ -55,11 +69,52 @@ internal object MiseEnForme {
     }
 }
 
-@Composable
-internal fun surligner(texte: String, couleur: Color): AnnotatedString = buildAnnotatedString {
+private const val FORT = "fort"
+
+private fun annoter(texte: String): AnnotatedString = buildAnnotatedString {
     MiseEnForme.morceaux(texte).forEach { (t, fort) ->
-        if (fort) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, background = couleur.copy(alpha = 0.26f))) { append(t) } else append(t)
+        if (fort) {
+            pushStringAnnotation(FORT, "")
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(t) }
+            pop()
+        } else append(t)
     }
+}
+
+/** Le texte, ses mots importants posés chacun dans une petite goutte de couleur. */
+@Composable
+private fun TexteFort(texte: String, teinte: Color, style: TextStyle) {
+    val annote = remember(texte) { annoter(texte) }
+    var mesure by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val clair = !Ios.colors.isDark
+    Text(
+        annote, style = style, color = Ios.colors.label, onTextLayout = { mesure = it },
+        modifier = Modifier.drawBehind { mesure?.let { m -> gouttes(m, annote).forEach { dessinerGoutte(it, teinte, clair) } } }
+    )
+}
+
+/** Une goutte par ligne traversée : un mot important peut passer à la ligne. */
+private fun gouttes(m: TextLayoutResult, texte: AnnotatedString): List<Rect> = texte.getStringAnnotations(FORT, 0, texte.length).flatMap { a ->
+    // La réponse s'allonge pendant qu'on dessine : la mesure peut avoir un mot de retard.
+    val fin = minOf(a.end, m.layoutInput.text.length)
+    if (a.start >= fin) emptyList()
+    else (m.getLineForOffset(a.start)..m.getLineForOffset(fin - 1)).mapNotNull { ligne ->
+        val debut = maxOf(a.start, m.getLineStart(ligne))
+        val bout = minOf(fin, m.getLineEnd(ligne, visibleEnd = true))
+        if (debut >= bout) null
+        else Rect(m.getBoundingBox(debut).left, m.getLineTop(ligne), m.getBoundingBox(bout - 1).right, m.getLineBottom(ligne))
+    }
+}
+
+private fun DrawScope.dessinerGoutte(mot: Rect, teinte: Color, clair: Boolean) {
+    val coin = Offset(mot.left - 2.dp.toPx(), mot.top + 1.dp.toPx())
+    val taille = Size(mot.width + 4.dp.toPx(), mot.height - 2.dp.toPx())
+    val rond = CornerRadius(6.dp.toPx())
+    drawRoundRect(teinte.copy(alpha = if (clair) 0.20f else 0.30f), coin, taille, rond)
+    drawRoundRect(
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (clair) 0.8f else 0.32f), Color.White.copy(alpha = 0.04f)), coin.y, coin.y + taille.height),
+        coin, taille, rond, style = Stroke(1.dp.toPx())
+    )
 }
 
 /** La réponse écrite : mots importants surlignés, puces et étapes de couleur. [discret] : jamais en gros, dans une discussion. */
@@ -72,13 +127,13 @@ internal fun TexteRiche(riche: String, modifier: Modifier = Modifier, discret: B
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         blocs.forEachIndexed { i, bloc ->
             when (bloc) {
-                is Bloc.Paragraphe -> Text(surligner(bloc.texte, colors.accent), style = if (court) IosType.title3 else IosType.body, color = colors.label)
+                is Bloc.Paragraphe -> TexteFort(bloc.texte, colors.accent, if (court) IosType.title3 else IosType.body)
                 is Bloc.Puce -> {
                     val teinte = teintes[i % teintes.size]
                     Row {
                         Box(Modifier.padding(top = 8.dp).size(8.dp).background(teinte, CircleShape))
                         Spacer(Modifier.width(12.dp))
-                        Text(surligner(bloc.texte, teinte), style = IosType.body, color = colors.label)
+                        TexteFort(bloc.texte, teinte, IosType.body)
                     }
                 }
                 is Bloc.Etape -> {
@@ -88,7 +143,7 @@ internal fun TexteRiche(riche: String, modifier: Modifier = Modifier, discret: B
                             Text("${bloc.numero}", style = IosType.footnote.copy(fontWeight = FontWeight.Bold), color = Color.White)
                         }
                         Spacer(Modifier.width(10.dp))
-                        Text(surligner(bloc.texte, teinte), style = IosType.body, color = colors.label)
+                        TexteFort(bloc.texte, teinte, IosType.body)
                     }
                 }
             }
