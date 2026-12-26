@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, snap, voix, maj, film ou cle.
+# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, snap, recents, voix, maj, film ou cle.
 # Le micro simulé n'est pas fiable, et la dictée française n'y est pas installée : les phrases sont données par écrit.
 PARTIE=$1; R=$PWD/resultats; mkdir -p "$R"
 SDK=$ANDROID_HOME; IMG="system-images;android-${API:-35};google_apis;x86_64"
@@ -65,6 +65,10 @@ snap)
   installer talos.apk; adb install -g apk/essai.apk
   bash essai/fauxsnap/construire.sh apk/snap.apk && adb install apk/snap.apk
   essai SnapTest; photo fin ;;
+recents)
+  # Les applis récentes du téléphone s'ouvrent-elles encore après chaque chose que fait Talos ?
+  installer talos.apk; adb install -g apk/essai.apk
+  essai RecentsTest; photo fin ;;
 film)
   adb install apk/vrai.apk
   python3 essai/film.py "$R" | tee "$R/film.txt"; adb pull /sdcard/film.mp4 "$R/film.mp4"

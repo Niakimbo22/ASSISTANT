@@ -30,7 +30,7 @@ import org.junit.Assert.assertTrue
 abstract class Essai {
 
     protected val ctx: Context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val auto = InstrumentationRegistry.getInstrumentation().getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+    protected val auto: UiAutomation = InstrumentationRegistry.getInstrumentation().getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
     protected val audio: AudioManager = ctx.getSystemService(AudioManager::class.java)
     protected val dit = mutableListOf<String>()
     private val rates = mutableListOf<String>()
