@@ -16,7 +16,7 @@ class PiloteSnapTest {
      */
     private class FauxSnap(
         val liste: List<String>, val amis: List<String> = liste, val sourds: Set<String> = emptySet(), var page: String = "photo", val devant: Boolean = true,
-        val ids: Boolean = true
+        val ids: Boolean = true, val unBloc: Boolean = false
     ) : EcranPilote {
         var cherche = ""
         val touches = ArrayList<String>()
@@ -33,7 +33,7 @@ class PiloteSnapTest {
             val contenu = when {
                 page == "photo" -> listOf(loupe, Vu(description = "Camera Capture", cliquable = true, gauche = 400, droite = 700, haut = 1900, bas = 2100, touche = "declencheur")) + bas
                 page == "chat" -> listOf(loupe, Vu(texte = "Chat", cliquable = true, gauche = 400, droite = 700, haut = 100, bas = 200, touche = "titre")) +
-                    liste.mapIndexed { i, t -> Vu(classe = "View", droite = 1080, haut = 400 + i * 200, bas = 580 + i * 200, touche = "liste:$t", enfants = listOf(Vu(classe = "javaClass", texte = t, droite = 500, haut = 410 + i * 200, bas = 450 + i * 200), Vu(texte = "Nouveau Snap", droite = 500, haut = 460 + i * 200, bas = 500 + i * 200))) } + bas
+                    liste.mapIndexed { i, t -> Vu(classe = "View", droite = 1080, haut = 400 + i * 200, bas = 580 + i * 200, touche = "liste:$t", enfants = listOf(Vu(classe = "javaClass", texte = if (unBloc) "$t\nNouveau Snap" else t, droite = 500, haut = 410 + i * 200, bas = 450 + i * 200), Vu(texte = "Nouveau Snap", droite = 500, haut = 460 + i * 200, bas = 500 + i * 200))) } + bas
                 page == "recherche" -> listOf(Vu(id = "search-textfield", texte = cherche, champ = true, cliquable = true, gauche = 100, droite = 900, haut = 100, bas = 200, touche = "champ")) +
                     amis.filter { a -> cherche.length > 1 && a.lowercase().split(' ').any { it.startsWith(cherche.lowercase().split(' ').last()) } }.mapIndexed { i, t ->
                         Vu(id = "friend-result-cell", cliquable = true, droite = 1080, haut = 400 + i * 200, bas = 580 + i * 200, touche = "ligne:$t", enfants = listOf(Vu(id = "result-title", description = t, droite = 600, haut = 410 + i * 200, bas = 450 + i * 200)))
@@ -78,9 +78,11 @@ class PiloteSnapTest {
     @Test
     fun `un nom mal dicte se rattrape avec ceux que Snap affiche`() {
         for (dit in listOf("Le GPN", "le gipène", "le gypn", "G.I.P.N.")) {
-            val snap = FauxSnap(listOf("Théo", "Le GIPN", "Maman", "Paul"))
-            assertEquals(dit, PiloteSnap.Issue.OUVERTE, ouvrir(snap, dit))
-            assertEquals("Le GIPN", snap.page)
+            for (bloc in listOf(false, true)) {
+                val snap = FauxSnap(listOf("Théo", "Le GIPN", "Maman", "Paul"), unBloc = bloc)
+                assertEquals(dit, PiloteSnap.Issue.OUVERTE, ouvrir(snap, dit))
+                assertEquals("Le GIPN", snap.page)
+            }
         }
         // Deux noms aussi proches l'un que l'autre : il ne tire pas au sort.
         assertNull(PiloteSnap.proche(listOf("Crew A", "Crew B"), "crewc"))

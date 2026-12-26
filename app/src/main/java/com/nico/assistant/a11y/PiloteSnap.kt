@@ -152,7 +152,7 @@ class PiloteSnap(private val ecran: EcranPilote, private val attente: suspend (L
             .flatMap { dits(it) }.map { it.trim() }.filter { it.length in 2..40 }.distinct().toList()
 
         /** Une ligne peut tout dire d'un bloc : « Le Crew, Reçu, il y a 2 h ». */
-        private fun dits(v: Vu) = listOf(v.texte, v.description, v.description.substringBefore(','), v.description.substringBefore('\n')).filter { it.isNotBlank() }.distinct()
+        private fun dits(v: Vu) = listOf(v.texte, v.description).flatMap { listOf(it, it.substringBefore('\n'), it.substringBefore(',')) }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         /** Le nom affiché le plus proche de celui qu'on a entendu, s'il n'y a pas d'hésitation. */
         internal fun proche(noms: List<String>, voulu: String): String? {
