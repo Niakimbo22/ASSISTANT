@@ -66,7 +66,7 @@ interface Verrou {
 
         private val HORLOGE = setOf(
             NcosHorlogeAction.ALARMES, NcosHorlogeAction.ARRETER, NcosHorlogeAction.REPETER, NcosHorlogeAction.MINUTEURS,
-            NcosHorlogeAction.MINUTEUR_PAUSE, NcosHorlogeAction.MINUTEUR_REPRENDRE, NcosHorlogeAction.MINUTEUR_ANNULER
+            NcosHorlogeAction.MINUTEUR_FAVORI, NcosHorlogeAction.MINUTEUR_PAUSE, NcosHorlogeAction.MINUTEUR_REPRENDRE, NcosHorlogeAction.MINUTEUR_ANNULER
         )
 
         fun estFerme(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true

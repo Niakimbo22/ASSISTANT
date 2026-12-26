@@ -243,11 +243,13 @@ class NcosHorlogeAction : NcosAction(AppNcos.CLOCK) {
             key = PARAM_COMMAND, label = "Commande", type = ParamType.ENUM, default = ALARMES,
             options = COMMANDES.map { (cle, c) -> cle to c.second }
         ),
-        ParamSpec(key = PARAM_HEURE, label = "Heure de l'alarme (vide : la prochaine)", type = ParamType.TEXT, required = false, hint = "07:30")
+        ParamSpec(key = PARAM_HEURE, label = "Heure de l'alarme (vide : la prochaine)", type = ParamType.TEXT, required = false, hint = "07:30"),
+        ParamSpec(key = PARAM_NOM, label = "Nom du minuteur favori à lancer", type = ParamType.TEXT, required = false, hint = "Sieste")
     )
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val demande = COMMANDES[params[PARAM_COMMAND]]?.first ?: return ActionResult.Failure("Commande d'horloge inconnue")
+        if (params[PARAM_COMMAND] == MINUTEUR_FAVORI) return favori(ctx, demande, params)
         val dite = params.required(PARAM_HEURE)
         val minutes = dite?.let { Quantites.heure(Phrase.normer(it.replace(':', 'h'))) }
         // Une heure mal comprise ne doit pas annuler une autre alarme.
@@ -260,9 +262,35 @@ class NcosHorlogeAction : NcosAction(AppNcos.CLOCK) {
         })
     }
 
+    /**
+     * Un minuteur enregistré dans Clock, sous l'un de ces noms. Il n'y est pas, ou Clock ne peut pas
+     * répondre : un minuteur ordinaire de [PARAM_SECONDES], s'il est donné.
+     */
+    private suspend fun favori(ctx: ExecutionContext, demande: String, params: Map<String, String>): ActionResult {
+        val noms = params.required(PARAM_NOM) ?: return ActionResult.Failure("Il me faut le nom du minuteur.")
+        val reponse = ClientNcos.demander(ctx.context, app, demande, Bundle().apply { putString(ClientNcos.NOM, noms) })
+        val raison = when (reponse) {
+            is RetourNcos.Reponse -> if (reponse.ok) return ActionResult.Success(reponse.texte) else reponse.texte
+            is RetourNcos.Impossible -> reponse.raison
+            // Peut-être parti : un second minuteur sonnerait en double.
+            RetourNcos.SansReponse -> return ActionResult.Failure("${app.titre} ne répond pas.")
+        }
+        val secondes = params[PARAM_SECONDES]?.toIntOrNull() ?: return ActionResult.Failure(raison)
+        val nom = noms.substringBefore(',').trim().replaceFirstChar { it.uppercase() }
+        val fait = SetTimerAction().execute(ctx, mapOf(SetTimerAction.PARAM_SECONDS to "$secondes", SetTimerAction.PARAM_MESSAGE to nom))
+        return if (fait is ActionResult.Success) ActionResult.Success("$nom, ${Quantites.dire(secondes)}.") else fait
+    }
+
     companion object {
         const val PARAM_COMMAND = NcosAction.PARAM_COMMAND
         const val PARAM_HEURE = "time"
+
+        /** Un ou plusieurs noms, du préféré au moins bon, séparés par des virgules. */
+        const val PARAM_NOM = "name"
+
+        /** Durée de secours, réservée au moteur interne. */
+        const val PARAM_SECONDES = "seconds"
+        const val MINUTEUR_FAVORI = "lancer_favori"
         const val ALARMES = "lister_alarmes"
         const val ANNULER = "annuler_alarme"
         const val ACTIVER = "activer_alarme"
@@ -283,6 +311,7 @@ class NcosHorlogeAction : NcosAction(AppNcos.CLOCK) {
             ARRETER to ("arreter" to "Arrêter ce qui sonne"),
             REPETER to ("rappel" to "Faire sonner plus tard"),
             MINUTEURS to ("minuteurs" to "Temps restant des minuteurs"),
+            MINUTEUR_FAVORI to ("lancerFavori" to "Lancer un minuteur favori"),
             MINUTEUR_ANNULER to ("annulerMinuteur" to "Annuler le minuteur"),
             MINUTEUR_PAUSE to ("pauseMinuteur" to "Mettre le minuteur en pause"),
             MINUTEUR_REPRENDRE to ("reprendreMinuteur" to "Reprendre le minuteur")

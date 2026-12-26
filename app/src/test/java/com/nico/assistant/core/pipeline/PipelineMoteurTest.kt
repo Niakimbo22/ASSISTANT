@@ -110,6 +110,50 @@ class PipelineMoteurTest {
     }
 
     @Test
+    fun `clip-moi ca, la replique vient apres la capture, et seulement si elle est prise`() = runTest {
+        livrer()
+        val p = pipeline()
+        p.handle("clip-moi ça")
+        assertEquals(ActionType.TAKE_SCREENSHOT, fait.single().first)
+        assertTrue(dit.single(), dit.single() in com.nico.assistant.core.moteur.Repliques.chercher("clip moi ca")!!.dits)
+        assertTrue(demandeIa.isEmpty())
+
+        dit.clear()
+        resultat = { ActionResult.Failure("Service d'accessibilité désactivé") }
+        p.handle("clip-moi ça")
+        assertEquals("Je n'ai pas pu : service d'accessibilité désactivé.", dit.single())
+    }
+
+    @Test
+    fun `une blague ne touche a rien, et ne coupe pas une discussion avec l IA`() = runTest {
+        livrer()
+        val p = pipeline()
+        p.handle("autodestruction")
+        assertTrue(fait.isEmpty() && demandeIa.isEmpty())
+        assertEquals(dit.single(), reponse(p).reply)
+
+        p.handle("j'ai la flemme", followUp = true)
+        assertEquals(1, demandeIa.size)
+        // Une réplique qui agit, elle, agit toujours.
+        p.handle("envoie la sauce", followUp = true)
+        assertEquals(ActionType.SET_VOLUME, fait.single().first)
+        assertEquals(1, demandeIa.size)
+    }
+
+    @Test
+    fun `appelle Doom pose la question avant d appeler`() = runTest {
+        livrer()
+        val p = pipeline()
+        oui = false
+        p.handle("appelle Doom")
+        assertTrue(fait.isEmpty())
+        oui = true
+        p.handle("appelle Doom")
+        assertEquals("0611111111", fait.single().second["number"])
+        assertTrue("L'ennemi juré… donc ton père. Je l'appelle ?" in dit)
+    }
+
+    @Test
     fun `appelle-moi Chef va a l IA malgre le raccourci livre`() = runTest {
         livrer()
         pipeline().handle("appelle-moi Chef")

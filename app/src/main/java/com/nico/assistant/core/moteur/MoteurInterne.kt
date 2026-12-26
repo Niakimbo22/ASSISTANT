@@ -8,8 +8,10 @@ import com.nico.assistant.action.impl.GlobalAction
 import com.nico.assistant.action.impl.LaunchAppAction
 import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.NavigateToAction
+import com.nico.assistant.action.impl.NcosHorlogeAction
 import com.nico.assistant.action.impl.NcosMessagesAction
 import com.nico.assistant.action.impl.OpenSettingsAction
+import com.nico.assistant.action.impl.OpenSnapChatAction
 import com.nico.assistant.action.impl.OpenWhatsAppChatAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
 import com.nico.assistant.action.impl.SendSmsAction
@@ -85,10 +87,15 @@ data class Precision(
  * @param apprend ce que l'utilisateur vient d'apprendre à Talos, à retenir ; [oublie] ce qu'il veut effacer
  */
 data class Comprehension(
-    val commandes: List<Commande>, val question: Precision? = null, val apprend: List<Repere> = emptyList(), val oublie: List<Repere> = emptyList()
+    val commandes: List<Commande>, val question: Precision? = null, val apprend: List<Repere> = emptyList(), val oublie: List<Repere> = emptyList(),
+    /** Sa réplique, dite telle quelle à la fin si tout a marché. Voir [Repliques]. */
+    val replique: String? = null
 ) {
     constructor(commande: Commande) : this(listOf(commande))
     constructor(question: Precision) : this(emptyList(), question)
+
+    /** Rien à faire ni à demander : seulement une réponse pour rire. */
+    val pourRire: Boolean get() = replique != null && commandes.isEmpty() && question == null
 }
 
 /** Le téléphone tel qu'il est à l'instant de la demande. */
@@ -164,6 +171,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
         fun demande(phrase: Phrase): Comprehension? {
             val debut = Politesse.sansDebut(phrase)
             if (debut.vide) return null
+            // Avant les messages : « dis bonjour à mes potes » n'en est pas un.
+            reference(Politesse.sansFin(debut))?.let { return it }
             // Un message ou une note garde tout ce qui suit, « et » et « merci » compris.
             presenter(debut)?.let { return it }
             message(debut)?.let { return it }
@@ -186,7 +195,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 dansLAppli(a, apres)?.let { return it }
                 val b = demande(apres) ?: elide(avant, apres) ?: continue
                 if (a.question != null && b.question != null) continue
-                return Comprehension(a.commandes + b.commandes, a.question ?: b.question, a.apprend + b.apprend)
+                return Comprehension(a.commandes + b.commandes, a.question ?: b.question, a.apprend + b.apprend, replique = listOfNotNull(a.replique, b.replique).joinToString(" ").ifEmpty { null })
             }
             return null
         }
@@ -225,11 +234,101 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private fun simple(p: Phrase): Comprehension? {
             val n = p.norme
             if (n.isEmpty()) return null
+            reference(p)?.let { return it }
             ncos(p)?.let { return it }
             PhrasesUtiles.comprendre(p, repertoire, instant.maintenant)?.let { return Comprehension(it) }
             return (info(n) ?: bascule(n) ?: relier(p) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n) ?: maMusique(p) ?: titre(p)?.let(::Comprehension)
+        }
+
+        // --- Répliques et surnoms ----------------------------------------------------
+
+        private fun reference(p: Phrase): Comprehension? = if (p.vide) null else replique(p.norme) ?: avengers(p) ?: doom(p)
+
+        /** « clip-moi ça », « protocole soirée », « autodestruction » */
+        private fun replique(n: String): Comprehension? {
+            if (Repliques.QUI_EST_DOOM.matches(n)) return Comprehension(emptyList(), replique = Repliques.choisir(Repliques.DOOM_DITS))
+            if (Repliques.REACTEUR.matches(n)) return instant.batterie?.let { Comprehension(emptyList(), replique = Repliques.reacteur(it)) }
+            if (Repliques.SIESTE.matches(n)) return sieste()
+            val r = Repliques.chercher(n) ?: return null
+            val dit = Repliques.choisir(r.dits)
+            if (r.ordres.isEmpty()) return Comprehension(emptyList(), replique = dit)
+            // La météo sans Brume, par exemple : ce qui manque ici n'empêche pas le reste.
+            val commandes = r.ordres.flatMap { simple(Phrase.de(it))?.commandes.orEmpty() }
+                .map { if (it.type == null || it.type?.repond == true) it else it.copy(muette = true) }
+            if (commandes.isEmpty()) return null
+            fun parlerPuis(c: Commande) = c.copy(
+                reponse = dit, direAvant = true,
+                actions = c.actions.mapIndexed { i, a -> if (i == 0) a.copy(delayMsBefore = tempsDeDire(dit)) else a }
+            )
+            return when (r.quand) {
+                Replique.Quand.APRES -> Comprehension(commandes, replique = dit)
+                Replique.Quand.AVANT -> Comprehension(listOf(parlerPuis(commandes.first())) + commandes.drop(1))
+                Replique.Quand.AVANT_LA_FIN -> Comprehension(commandes.dropLast(1) + parlerPuis(commandes.last()))
+            }
+        }
+
+        /** À peu près : le démarrage de la voix, puis les mots. */
+        private fun tempsDeDire(texte: String): Long = 1_100L + 70L * texte.length
+
+        private fun sieste(): Comprehension = Comprehension(
+            simple(Phrase.de("active ne pas déranger"))?.commandes.orEmpty().map { it.copy(muette = true) } + Commande(
+                "Sieste",
+                listOf(
+                    ActionSpec(
+                        type = ActionType.NCOS_HORLOGE,
+                        params = mapOf(
+                            NcosHorlogeAction.PARAM_COMMAND to NcosHorlogeAction.MINUTEUR_FAVORI, NcosHorlogeAction.PARAM_NOM to Repliques.SIESTE_NOMS,
+                            NcosHorlogeAction.PARAM_SECONDES to "${Repliques.SIESTE_SECONDES}"
+                        ),
+                        critical = true
+                    )
+                ),
+                "C'est parti."
+            ),
+            replique = Repliques.choisir(Repliques.SIESTE_DITS)
+        )
+
+        /** « appelle les Avengers » : sa bande, dans un groupe Snap dont le nom se demande une fois. */
+        private fun avengers(p: Phrase): Comprehension? {
+            fun ouvrir(nom: String) = Comprehension(
+                Commande(
+                    "Les Avengers",
+                    listOf(
+                        ActionSpec(
+                            type = ActionType.OPEN_SNAP_CHAT,
+                            params = mapOf(OpenSnapChatAction.PARAM_NOM to nom, OpenSnapChatAction.PARAM_AIDE to "Si ce n'est pas le bon nom, dis-moi : les Avengers, c'est, et le bon nom."),
+                            critical = true
+                        )
+                    ),
+                    "Avengers… Rassemblement.", direAvant = true
+                )
+            )
+            val bande = Chose("avengers", "Les Avengers, c'est quel groupe sur Snap ? Donne-moi son nom exact.")
+            if (AVENGERS_APPEL.matches(p.norme)) return chose(bande, ::ouvrir)
+            if (AVENGERS_QUI.matches(p.norme)) {
+                val nom = repertoire.reperes().firstOrNull { it.sorte == Sorte.CHOSE && it.dit == bande.cle }?.vaut ?: return chose(bande, ::ouvrir)
+                return Comprehension(Commande("Avengers", reponse = "« $nom », sur Snap. Les plus grands héros de la Terre. Enfin, du groupe.", personnel = true))
+            }
+            // « les Avengers, c'est mon groupe de potes », « les Avengers, c'est Le Gang » : il l'apprend, ou le corrige.
+            val m = AVENGERS_EST.matchEntire(p.norme) ?: return null
+            val nom = p.sous(m.groups[1]!!.range).let { if (it.vide) null else Choses.nom(it.brut()) }
+                ?: return chose(bande, ::ouvrir)
+            return Comprehension(
+                listOf(Commande("Avengers", reponse = "C'est noté : les Avengers, c'est « $nom » sur Snap.", personnel = true)),
+                apprend = listOf(Repere(Sorte.CHOSE, bande.cle, nom))
+            )
+        }
+
+        /** « appelle Doom » : son père, en méchant de Marvel. Un vrai contact de ce nom passe avant. */
+        private fun doom(p: Phrase): Comprehension? {
+            if (!DOOM_APPEL.matches(p.norme)) return null
+            val qui = APPEL.matchEntire(p.norme)?.groupValues?.get(1) ?: return null
+            if (contacts?.let { Noms.contacts(qui, it).isNotEmpty() } == true) return null
+            val fort = Regex(" $HAUT_PARLEUR$").containsMatchIn(qui)
+            val papa = appel(Phrase.de("appelle papa" + if (fort) " en haut-parleur" else "")) ?: return null
+            return papa.copy(commandes = papa.commandes.map { c -> c.confirmation?.let { c.copy(confirmation = it.copy(texte = "L'ennemi juré… donc ton père. Je l'appelle ?")) } ?: c })
         }
 
         /** Appels, messages, météo, alarmes : les applis NC.OS raccordées à Talos. */
@@ -1021,6 +1120,14 @@ class MoteurInterne(private val repertoire: Repertoire) {
             "(?:(?:te|me|se) )?(?:re)?connect(?:e|es|er|ez)(?: (?:toi|moi|(?:le|mon) (?:telephone|portable)))?(?: (?:a|au|aux|avec|sur|en))? " +
                 "(.+?)(?: (?:(?:a|au|avec|sur) )?(?:(?:le|mon) )?(?:telephone|portable|(?:en |au )?bluetooth))?"
         )
+        private const val LES_AVENGERS = "(?:(?:les|aux|mes|nos|l|le|a) )*${Repliques.AVENGERS}"
+        val AVENGERS_APPEL = Regex("(?:(?:r?appel(?:le|les|er|ez)?|rassembl(?:e|er|ez)|reuni(?:s|r|t)|convoqu(?:e|er)|contact(?:e|er)|ouvr(?:e|ir)|previen(?:s|t)|alert(?:e|er)|ecri(?:s|re)(?: a)?)(?: moi)? )$LES_AVENGERS(?: sur snap(?: ?chat)?)?|$LES_AVENGERS (?:rassemblement|assemble|assembles)")
+        val AVENGERS_QUI = Regex("(?:c est qui|qui sont|c est quoi|qui c est) $LES_AVENGERS")
+        val AVENGERS_EST = Regex(
+            "$LES_AVENGERS (?:c est|ce sont|c etait|s appellent?) (?!(?:nuls?|bien|trop|super|cool|un|une|des|qui|quoi|quand)\\b)" +
+                "(?:(?:mon|ma|notre|le|la) (?:groupe|bande)(?: (?:de|d|des|avec) (?:mes )?(?:potes?|potos?|amis?|copains?))?(?: (?:sur|de) snap(?: ?chat)?)?(?: (?:qui s appelle|nomme|appele|c est))?(?: |$))?(.*?)(?: sur snap(?: ?chat)?)?"
+        )
+        val DOOM_APPEL = Regex("(?:r?appel(?:le|les|er|ez)?|telephon(?:e|er) a|contact(?:e|er)) ${Repliques.DOOM}(?: $HAUT_PARLEUR)?")
         val PAS_UN_APPAREIL = setOf("a", "au", "aux", "de", "du", "des", "d", "quand", "et", "ou", "pour", "dans", "sur", "si", "avec", "sans", "puis", "apres", "avant", "que", "qui", "dont", "tu", "je", "il", "elle", "est", "sont")
         val MUSIQUE = setOf(ActionType.PLAY_MUSIC_SEARCH, ActionType.MEDIA_CONTROL)
 

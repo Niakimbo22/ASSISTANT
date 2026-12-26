@@ -67,9 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("📒", "Tes notes Google Keep dans Trace", "J'ouvre chaque note et je la recopie en entier, même les longues"),
-    Nouveaute("👉", "Où ça se lance", "Réglages › Applis NC.OS › Copier Google Keep, ou directement depuis Trace"),
-    Nouveaute("🔒", "Tout reste sur ton téléphone", "Tes notes vont de Keep à Trace, nulle part ailleurs")
+    Nouveaute("🎬", "« Clip-moi ça »", "Trente expressions en plus : rapport de situation, envoie la sauce, respawn, au dodo…"),
+    Nouveaute("🦸", "« Appelle les Avengers »", "J'ouvre ton groupe Snap. Je te demande son nom une seule fois"),
+    Nouveaute("😴", "« Sieste tactique »", "Je lance ton minuteur Sieste de Clock, sinon vingt minutes"),
+    Nouveaute("😈", "Devant tes potes", "Essaie « autodestruction », « roaste-moi » ou « dis bonjour à mes potes »"),
+    Nouveaute("🥚", "Un secret bien caché", "Demande-moi qui est Doom")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

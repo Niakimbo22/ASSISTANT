@@ -63,6 +63,18 @@ class CommandesTest : Essai() {
         dire("mets un minuteur de 5 minutes") { reussi(it) }
         dire("mais un minuteur de dix minutes") { reussi(it) }
         revenir()
+        // Les répliques.
+        fun captures() = sh("ls /sdcard/Pictures/Screenshots").lines().count { it.isNotBlank() }
+        val avant = captures()
+        dire("clip-moi ça") { delay(3_000); captures() > avant }
+        dire("mode gaming") { volume() == max && lum() > 240 && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL }
+        dire("respawn") { volume() in (max / 2 - 1)..(max / 2 + 1) && !avion() && nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL }
+        dire("ferme-la") { volume() == 0 || audio.isStreamMute(AudioManager.STREAM_MUSIC) }
+        dire("remets le son") { volume() > 0 }
+        dire("rapport de situation") { dit.any { d -> "Batterie" in d } }
+        dire("sieste tactique") { reussi(it) }
+        dire("désactive ne pas déranger") { nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL }
+        revenir()
         dire("ouvre les réglages") { devant().contains("settings") }
         revenir()
         dire("ouvre chrome") { devant().contains("chrome") }
