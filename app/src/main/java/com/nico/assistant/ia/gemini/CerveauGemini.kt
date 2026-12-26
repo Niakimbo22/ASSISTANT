@@ -235,17 +235,27 @@ class CerveauGemini(
             val gagnant = AtomicReference<Essai?>(null)
             val dire = { e: Essai, morceau: String -> if (gagnant.compareAndSet(null, e) || gagnant.get() === e) surTexte(morceau) }
             val a = Essai(premier, this, dire).also { enCours = it }
+            // À la voix, au-delà, personne n'attend plus. Celui qui réfléchit longtemps, lui, a prévenu.
+            val limite = if (reflexion != Reflexion.MINIMALE) null else async(Dispatchers.Default) { delay(PREMIER_MOT_MS) }
+            fun muet(vararg modeles: String): Nothing {
+                modeles.forEach { EN_PANNE[it] = horloge() + PAUSE_LENT_MS }
+                throw ErreurCerveau("Gemini ne répond pas. Redemande-moi dans un instant.", ErreurCerveau.Type.RESEAU)
+            }
             // Une vraie horloge : le réseau, lui, n'avance pas plus vite dans un test.
             val patience = if (second == null) null else async(Dispatchers.Default) {
                 delay(when (reflexion) { Reflexion.POUSSEE -> SECOURS_POUSSE_MS; Reflexion.POSEE -> SECOURS_POSE_MS; else -> SECOURS_MS })
             }
-            val aTemps = patience == null || select {
+            val aTemps = select {
                 a.debut.onAwait { true }
                 a.reponse.onAwait { true }
-                patience.onAwait { false }
+                patience?.onAwait { false }
+                limite?.onAwait { muet(premier) }
             }
             patience?.cancel()
-            if (aTemps) return@coroutineScope a to a.reponse.await().getOrThrow()
+            if (aTemps) {
+                limite?.cancel()
+                return@coroutineScope a to a.reponse.await().getOrThrow()
+            }
 
             val b = Essai(second!!, this, dire)
             suspend fun finir(vainqueur: Essai, autre: Essai): Pair<Essai, ReponseHttp> {
@@ -260,7 +270,15 @@ class CerveauGemini(
                 b.debut.onAwait { b to a }
                 a.reponse.onAwait { if (reussi(it)) a to b else b to a }
                 b.reponse.onAwait { if (reussi(it)) b to a else a to b }
+                limite?.onAwait { muet(premier, second) }
             }
+            // L'un des deux a échoué : l'autre n'a encore rien dit, il garde sa limite.
+            if (limite != null) select<Unit> {
+                vainqueur.debut.onAwait { }
+                vainqueur.reponse.onAwait { }
+                limite.onAwait { muet(vainqueur.modele) }
+            }
+            limite?.cancel()
             // Trop lent cette fois : la prochaine phrase ira droit à l'autre.
             if (vainqueur === b) EN_PANNE[premier] = horloge() + PAUSE_LENT_MS
             finir(vainqueur, autre)
@@ -310,6 +328,9 @@ class CerveauGemini(
             } catch (e: IOException) {
                 annulerTour()
                 throw ErreurCerveau("Pas de connexion à Internet", ErreurCerveau.Type.RESEAU, e)
+            } catch (e: ErreurCerveau) {
+                annulerTour()
+                throw e
             } catch (e: CancellationException) {
                 // Coupé en pleine réponse : ce qui a été dit reste dans le fil, le reste s'oublie.
                 val dit = enCours?.flux?.texte.orEmpty()
@@ -349,6 +370,9 @@ class CerveauGemini(
 
         /** Sans un mot au bout de ce délai, on demande aussi à un second modèle. */
         private const val SECOURS_MS = 1_800L
+
+        /** Le premier mot, tous modèles confondus. */
+        private const val PREMIER_MOT_MS = 8_000L
 
         /** Celui qui réfléchit se tait plus longtemps, sans être en panne. */
         private const val SECOURS_POSE_MS = 9_000L

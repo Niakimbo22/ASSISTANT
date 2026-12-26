@@ -56,6 +56,8 @@ data class Commande(
     val personnel: Boolean = false,
     /** Si elle rate, la suite du raccourci ne se fait pas. */
     val bloquante: Boolean = false,
+    /** Elle a raté, voici pourquoi : ce que Talos demande pour y arriver quand même. */
+    val siRate: ((String) -> Precision?)? = null,
     /** Calculée d'après l'heure qu'il est : elle serait fausse rejouée un autre jour. */
     val duMoment: Boolean = false
 ) {
@@ -292,34 +294,50 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         /** « appelle les Avengers » : sa bande, dans un groupe Snap dont le nom se demande une fois. */
         private fun avengers(p: Phrase): Comprehension? {
-            fun ouvrir(nom: String) = Comprehension(
-                Commande(
-                    "Les Avengers",
-                    listOf(
-                        ActionSpec(
-                            type = ActionType.OPEN_SNAP_CHAT,
-                            params = mapOf(OpenSnapChatAction.PARAM_NOM to nom, OpenSnapChatAction.PARAM_AIDE to "Si ce n'est pas le bon nom, dis-moi : les Avengers, c'est, et le bon nom."),
-                            critical = true
-                        )
-                    ),
-                    "Avengers… Rassemblement.", direAvant = true
-                )
-            )
-            val bande = Chose("avengers", "Les Avengers, c'est quel groupe sur Snap ? Donne-moi son nom exact.")
-            if (AVENGERS_APPEL.matches(p.norme)) return chose(bande, ::ouvrir)
+            if (AVENGERS_APPEL.matches(p.norme)) return chose(AVENGERS, ::rassembler)
+            val nom = repertoire.reperes().firstOrNull { it.sorte == Sorte.CHOSE && it.dit == AVENGERS.cle }?.vaut
             if (AVENGERS_QUI.matches(p.norme)) {
-                val nom = repertoire.reperes().firstOrNull { it.sorte == Sorte.CHOSE && it.dit == bande.cle }?.vaut ?: return chose(bande, ::ouvrir)
+                if (nom == null) return chose(AVENGERS, ::rassembler)
                 return Comprehension(Commande("Avengers", reponse = "« $nom », sur Snap. Les plus grands héros de la Terre. Enfin, du groupe.", personnel = true))
             }
             // « les Avengers, c'est mon groupe de potes », « les Avengers, c'est Le Gang » : il l'apprend, ou le corrige.
-            val m = AVENGERS_EST.matchEntire(p.norme) ?: return null
-            val nom = p.sous(m.groups[1]!!.range).let { if (it.vide) null else Choses.nom(it.brut()) }
-                ?: return chose(bande, ::ouvrir)
+            if (!AVENGERS_EST.matches(p.norme)) return null
+            val dit = nomDesAvengers(p) ?: return chose(AVENGERS, ::rassembler)
             return Comprehension(
-                listOf(Commande("Avengers", reponse = "C'est noté : les Avengers, c'est « $nom » sur Snap.", personnel = true)),
-                apprend = listOf(Repere(Sorte.CHOSE, bande.cle, nom))
+                listOf(Commande("Avengers", reponse = "C'est noté : les Avengers, c'est « $dit » sur Snap.", personnel = true)),
+                question = Precision("Je les rassemble ?", prive = true) { r ->
+                    when (OuiNon.lire(listOf(r))) {
+                        true -> rassembler(dit)
+                        false -> Comprehension(Commande("Avengers", reponse = "D'accord."))
+                        null -> null
+                    }
+                },
+                apprend = listOf(Repere(Sorte.CHOSE, AVENGERS.cle, dit))
             )
         }
+
+        /** « les Avengers, c'est Le Gang » → « Le Gang » */
+        private fun nomDesAvengers(p: Phrase): String? = AVENGERS_EST.matchEntire(p.norme)
+            ?.let { m -> p.sous(m.groups[1]!!.range) }?.takeIf { !it.vide }?.let { Choses.nom(it.brut()) }
+
+        /** Ouvre leur groupe. Introuvable, il redemande le nom au lieu d'en rester là. */
+        private fun rassembler(nom: String): Comprehension = Comprehension(
+            Commande(
+                "Les Avengers",
+                listOf(ActionSpec(type = ActionType.OPEN_SNAP_CHAT, params = mapOf(OpenSnapChatAction.PARAM_NOM to nom), critical = true)),
+                "Avengers… Rassemblement.", direAvant = true,
+                siRate = { raison ->
+                    if (!raison.startsWith(OpenSnapChatAction.PAS_TROUVE)) null
+                    else Precision("C'est quoi, son nom exact ? Tu peux aussi l'écrire.", prive = true, sinon = { dit ->
+                        Comprehension(Commande("Annulé", reponse = "D'accord, on laisse les Avengers tranquilles.")).takeIf { OuiNon.lire(listOf(dit)) == false }
+                    }) { dit ->
+                        val p = Phrase.de(dit)
+                        (nomDesAvengers(p) ?: Choses.nom(dit)?.takeIf { demande(p) == null })
+                            ?.let { rassembler(it).copy(apprend = listOf(Repere(Sorte.CHOSE, AVENGERS.cle, it))) }
+                    }
+                }
+            )
+        )
 
         /** « appelle Doom » : son père, en méchant de Marvel. Un vrai contact de ce nom passe avant. */
         private fun doom(p: Phrase): Comprehension? {
@@ -1120,6 +1138,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             "(?:(?:te|me|se) )?(?:re)?connect(?:e|es|er|ez)(?: (?:toi|moi|(?:le|mon) (?:telephone|portable)))?(?: (?:a|au|aux|avec|sur|en))? " +
                 "(.+?)(?: (?:(?:a|au|avec|sur) )?(?:(?:le|mon) )?(?:telephone|portable|(?:en |au )?bluetooth))?"
         )
+        val AVENGERS = Chose("avengers", "Les Avengers, c'est quel groupe sur Snap ? Donne-moi son nom exact.")
         private const val LES_AVENGERS = "(?:(?:les|aux|mes|nos|l|le|a) )*${Repliques.AVENGERS}"
         val AVENGERS_APPEL = Regex("(?:(?:r?appel(?:le|les|er|ez)?|rassembl(?:e|er|ez)|reuni(?:s|r|t)|convoqu(?:e|er)|contact(?:e|er)|ouvr(?:e|ir)|previen(?:s|t)|alert(?:e|er)|ecri(?:s|re)(?: a)?)(?: moi)? )$LES_AVENGERS(?: sur snap(?: ?chat)?)?|$LES_AVENGERS (?:rassemblement|assemble|assembles)")
         val AVENGERS_QUI = Regex("(?:c est qui|qui sont|c est quoi|qui c est) $LES_AVENGERS")

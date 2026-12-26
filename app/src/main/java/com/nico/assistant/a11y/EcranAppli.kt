@@ -1,20 +1,46 @@
 package com.nico.assistant.a11y
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** L'écran d'une appli, par l'accessibilité. Une autre passe devant, et le pilote ne voit plus rien. */
-internal class EcranAppli(private val paquet: String) : EcranPilote {
-    override fun racine(): Vu? = MusicAccessibilityService.racine { it == paquet }?.let { lire(it, 0, false) }
+internal class EcranAppli(
+    private val paquet: String,
+    /** Lire aussi ce qu'Android dit invisible : Snap dessine ses lignes lui-même. */
+    private val tout: Boolean = false
+) : EcranPilote {
+    override fun racine(): Vu? = MusicAccessibilityService.racine { it == paquet }?.let { lire(it, 0, tout) }
     override fun toucher(v: Vu) = agir(v, AccessibilityNodeInfo.ACTION_CLICK)
     override fun ecrire(v: Vu, texte: String): Boolean = runCatching {
         val n = v.touche as AccessibilityNodeInfo
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, texte) })
     }.getOrDefault(false)
+
+    override suspend fun appuyer(v: Vu): Boolean {
+        // Une autre appli est passée devant : le doigt tomberait chez elle.
+        if (v.largeur <= 0 || v.hauteur <= 0 || MusicAccessibilityService.racine()?.packageName != paquet) return false
+        val service = MusicAccessibilityService.service() ?: return false
+        val doigt = Path().apply { moveTo((v.gauche + v.droite) / 2f, (v.haut + v.bas) / 2f) }
+        val geste = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(doigt, 0, 60)).build()
+        return withTimeoutOrNull(1_500) {
+            suspendCancellableCoroutine { suite ->
+                val retour = object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(g: GestureDescription?) { if (suite.isActive) suite.resume(true) }
+                    override fun onCancelled(g: GestureDescription?) { if (suite.isActive) suite.resume(false) }
+                }
+                if (runCatching { service.dispatchGesture(geste, retour, null) }.getOrDefault(false).not() && suite.isActive) suite.resume(false)
+            }
+        } ?: false
+    }
 
     override fun defiler(v: Vu) = agir(v, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
     override fun retour() {

@@ -25,7 +25,7 @@ class OpenSnapChatAction : Action {
     override val paramsSchema = listOf(ParamSpec(key = PARAM_NOM, label = "Nom du groupe ou de l'ami sur Snap", type = ParamType.TEXT))
 
     // Snapchat démarre lentement, puis il faut chercher la conversation.
-    override fun timeoutMs(params: Map<String, String>): Long = 35_000L
+    override fun timeoutMs(params: Map<String, String>): Long = 45_000L
 
     override suspend fun execute(ctx: ExecutionContext, params: Map<String, String>): ActionResult {
         val nom = params.required(PARAM_NOM) ?: return ActionResult.Failure("Il me faut le nom du groupe sur Snap.")
@@ -35,9 +35,10 @@ class OpenSnapChatAction : Action {
         if (!MusicAccessibilityService.isRunning()) {
             return ActionResult.Failure("Snap est ouvert. Pour que j'aille jusqu'à « $nom », active le pilotage de l'écran dans mes réglages.")
         }
-        return when (PiloteSnap(EcranAppli(SNAP)).ouvrir(nom)) {
+        return when (PiloteSnap(EcranAppli(SNAP, tout = true)).ouvrir(nom)) {
             PiloteSnap.Issue.OUVERTE -> ActionResult.Success("Conversation « $nom » ouverte")
-            PiloteSnap.Issue.INTROUVABLE -> ActionResult.Failure("Snap est ouvert, mais je n'y vois pas « $nom ».${params.required(PARAM_AIDE)?.let { " $it" }.orEmpty()}")
+            PiloteSnap.Issue.INTROUVABLE -> ActionResult.Failure("$PAS_TROUVE « $nom ».")
+            PiloteSnap.Issue.PERDU -> ActionResult.Failure("Snap est ouvert, mais je ne reconnais pas son écran. Dis-moi « envoie le rapport » pour qu'on me corrige.")
             PiloteSnap.Issue.PAS_DEVANT -> ActionResult.Failure("Snap ne s'est pas ouvert.")
         }
     }
@@ -45,8 +46,8 @@ class OpenSnapChatAction : Action {
     companion object {
         const val PARAM_NOM = "name"
 
-        /** Dit en plus quand la conversation est introuvable. Réservé au moteur interne. */
-        const val PARAM_AIDE = "aide"
+        /** Début de la raison quand c'est le nom qui ne va pas. */
+        const val PAS_TROUVE = "Snap est ouvert, mais je n'y trouve pas"
         const val SNAP = "com.snapchat.android"
     }
 }

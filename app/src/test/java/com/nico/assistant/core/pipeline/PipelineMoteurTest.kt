@@ -76,6 +76,7 @@ class PipelineMoteurTest {
     private val demandeIa = mutableListOf<String>()
     private var oui: Boolean? = true
     private var ncos: Set<AppNcos> = emptySet()
+    private var revenues = 0
     private var resultat: (ActionType) -> ActionResult = { ActionResult.Success() }
 
     @Before
@@ -149,6 +150,44 @@ class PipelineMoteurTest {
         dit.clear()
         p.handle("coupe le mode avion")
         assertEquals("Mode avion déjà désactivé.", dit.single())
+    }
+
+    @Test
+    fun `le parcours de Nico, les Avengers introuvables puis vas-y rappelle-les`() = runTest {
+        resultat = { if (it == ActionType.OPEN_SNAP_CHAT && fait.size == 1) ActionResult.Failure("Snap est ouvert, mais je n'y trouve pas « Le Gong ».") else ActionResult.Success() }
+        val p = pipeline()
+        p.handle("appelle les Avengers")
+        assertTrue(reponse(p).followUp)
+        p.handle("Le Gong", followUp = true)
+        // Il n'en reste pas là : il redemande le nom, et sa carte revient devant Snap.
+        assertTrue(reponse(p).reply, reponse(p).reply.endsWith("C'est quoi, son nom exact ? Tu peux aussi l'écrire.") && reponse(p).followUp)
+        assertEquals(1, revenues)
+
+        p.handle("Vas y, rappel les")
+        assertEquals(listOf("Le Gong", "Le Gong"), fait.map { it.second["name"] })
+        assertTrue("Gemini n'a rien à faire là", demandeIa.isEmpty())
+
+        p.handle("rappelle-les", followUp = true)
+        assertEquals(3, fait.size)
+    }
+
+    @Test
+    fun `recommence refait la derniere chose, sauf si l IA a parle entre-temps`() = runTest {
+        livrer()
+        val p = pipeline()
+        p.handle("recommence")
+        assertEquals("rien à refaire : l'IA s'en charge", 1, demandeIa.size)
+        p.handle("monte le son")
+        p.handle("encore")
+        assertEquals(listOf(ActionType.SET_VOLUME, ActionType.SET_VOLUME), fait.map { it.first })
+        // Un appel redemande toujours son « oui ».
+        p.handle("appelle papa")
+        oui = false
+        p.handle("rappelle-le")
+        assertEquals(1, fait.count { it.first == ActionType.CALL_NUMBER })
+        p.handle("raconte-moi une blague")
+        p.handle("recommence")
+        assertEquals(3, demandeIa.size)
     }
 
     @Test
@@ -783,7 +822,8 @@ class PipelineMoteurTest {
         reentendus = Reentendus.de(context),
         passe = { tapee -> if (tapee) passe else emptyList() },
         auClavier = auClavier,
-        phraseRecue = phraseRecue
+        phraseRecue = phraseRecue,
+        revenir = { revenues++ }
     )
 
     private val cerveau = object : Cerveau {

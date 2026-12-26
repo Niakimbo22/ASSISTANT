@@ -43,6 +43,9 @@ interface EcranPilote {
 
     /** Remplace le contenu d'un champ. */
     fun ecrire(v: Vu, texte: String): Boolean = false
+
+    /** Pose un doigt au milieu de [v] : certains boutons ignorent le toucher de l'accessibilité. */
+    suspend fun appuyer(v: Vu): Boolean = false
 }
 
 /** Une ligne d'une note ; [coche] `null` = du texte. */

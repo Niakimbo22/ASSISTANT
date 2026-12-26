@@ -67,11 +67,10 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("🎬", "« Clip-moi ça »", "Trente expressions en plus : rapport de situation, envoie la sauce, respawn, au dodo…"),
-    Nouveaute("🦸", "« Appelle les Avengers »", "J'ouvre ton groupe Snap. Je te demande son nom une seule fois"),
-    Nouveaute("😴", "« Sieste tactique »", "Je lance ton minuteur Sieste de Clock, sinon vingt minutes"),
-    Nouveaute("😈", "Devant tes potes", "Essaie « autodestruction », « roaste-moi » ou « dis bonjour à mes potes »"),
-    Nouveaute("🥚", "Un secret bien caché", "Demande-moi qui est Doom")
+    Nouveaute("🦸", "Les Avengers, réparés", "Je trouve enfin la recherche de Snap, et ton groupe même si j'ai mal entendu son nom"),
+    Nouveaute("🔁", "« Vas-y, rappelle-les »", "« Recommence », « réessaie », « encore » : je refais tout de suite la dernière chose"),
+    Nouveaute("💬", "Je n'en reste plus là", "Groupe introuvable ? Je te redemande son nom, puis j'y retourne"),
+    Nouveaute("⏱️", "Fini d'attendre dans le vide", "Si Gemini ne répond pas, je te le dis en quelques secondes")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */
