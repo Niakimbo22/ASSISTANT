@@ -35,6 +35,12 @@ object Interrupteurs {
     private const val RELIER_MS = 12_000L
     private val TOUT_AFFICHER = listOf("tout afficher", "tout voir", "voir tout", "afficher tout", "see all", "show all")
 
+    /**
+     * À part des réglages déjà ouverts : sinon, une fois l'écran refermé, on retomberait sur la
+     * page que l'utilisateur y avait laissée, au lieu de son appli.
+     */
+    private const val A_PART = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+
     /** Un Wi-Fi lent à s'allumer : retoucher trop tôt le couperait. */
     private const val CHANGER_MS = 4_000L
 
@@ -82,7 +88,7 @@ object Interrupteurs {
         // Ouvert par-dessus, il cacherait les réglages.
         refermerLeVolet()
         val ouvert = runCatching {
-            context.startActivity(Intent(cible.ecran).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            context.startActivity(Intent(cible.ecran).addFlags(A_PART))
         }.isSuccess
         if (!ouvert) return false
 
@@ -124,8 +130,8 @@ object Interrupteurs {
         }
         val fait = etat() == voulu
         Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
-        // Réussi : on rend l'écran d'avant. Raté : on laisse les réglages ouverts, l'utilisateur finit.
-        if (fait) rendre(ouverts)
+        // Raté aussi : l'appelant rouvre le bon écran, où l'utilisateur finit.
+        rendre(ouverts)
         return fait
     }
 
@@ -147,7 +153,7 @@ object Interrupteurs {
         if (normes.isEmpty()) return Liaison.IMPOSSIBLE
         refermerLeVolet()
         val ouvert = runCatching {
-            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(A_PART))
         }.isSuccess
         if (!ouvert) return Liaison.IMPOSSIBLE
 
@@ -167,7 +173,7 @@ object Interrupteurs {
         if (touche) attendre(RELIER_MS) { true.takeIf { connecte() } }
         val fait = connecte()
         Log.i(TAG, "Appareil Bluetooth : ${if (fait) "connecté" else if (touche) "touché, sans réponse" else "introuvable dans la liste"}")
-        if (fait || touche) rendre(ouverts)
+        rendre(ouverts)
         return if (fait) Liaison.FAITE else if (touche) Liaison.SANS_REPONSE else Liaison.IMPOSSIBLE
     }
 

@@ -6,8 +6,10 @@ import android.content.Intent
 import android.media.AudioManager
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nico.assistant.MainActivity
+import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.moteur.Accord
@@ -115,8 +117,23 @@ abstract class Essai {
             delay(300)
         }
         ok = ok && !bloque && (reponse != null || paroles.isNotEmpty()) == (question != null)
-        if (!ok) rates += phrase
+        if (!ok) {
+            rates += phrase
+            photo("rate-${rates.size}")
+            Log.i("ESSAI", "écran de « $phrase », devant ${devant()} :\n" + MusicAccessibilityService.racine()?.let(::decrire).orEmpty())
+        }
         Log.i("ESSAI", "${if (ok) "OK " else "RATÉ"} « $phrase » ${duree} ms${if (bloque) " BLOQUÉ" else ""}\n      question=$question\n      dit=$dit\n      état=$etat")
+    }
+
+    /** Ce que Talos voit de l'écran : de quoi comprendre pourquoi un interrupteur lui échappe. */
+    protected fun decrire(racine: AccessibilityNodeInfo): String = buildString {
+        fun voir(n: AccessibilityNodeInfo, p: Int) {
+            if (length > 3_500) return
+            val dit = "${n.text ?: ""}|${n.contentDescription ?: ""}"
+            if (dit.length > 1 || n.isCheckable || n.isClickable) append(" ".repeat(minOf(p, 12))).append(dit.take(60)).append(if (n.isCheckable) " cochable" else "").append(if (n.isClickable) " touchable" else "").append(if (n.isEnabled) "" else " grisé").append('\n')
+            for (i in 0 until n.childCount) n.getChild(i)?.let { voir(it, p + 1) }
+        }
+        voir(racine, 0)
     }
 
     protected fun bilan() {
