@@ -7,9 +7,8 @@ import android.media.AudioManager
 import android.net.wifi.WifiManager
 import android.os.PowerManager
 import android.provider.Settings
-import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.nico.assistant.a11y.Interrupteurs
+import com.nico.assistant.action.impl.Reglage
 import com.nico.assistant.core.apprentissage.Reperes
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -51,10 +50,32 @@ class CommandesTest : Essai() {
         dire("active le bluetooth") { bt.adapter.isEnabled }
         sh("dumpsys battery unplug")
         val pm = ctx.getSystemService(PowerManager::class.java)
-        Interrupteurs.basculer(ctx, Interrupteurs.Cible.ECONOMISEUR, true) { pm.isPowerSaveMode }
-        Log.i("ESSAI", "économiseur : ${pm.isPowerSaveMode}")
-        Interrupteurs.basculer(ctx, Interrupteurs.Cible.ECONOMISEUR, false) { pm.isPowerSaveMode }
-        sh("dumpsys battery reset")
+        dire("met le mode économie d'énergie") { pm.isPowerSaveMode && "Économie d'énergie activée." in dit.last() && "settings" !in devant() }
+        dire("mets le mode éco") { dit.last() == "Économie d'énergie déjà activée." }
+        dire("enlève l'économie d'énergie") { !pm.isPowerSaveMode && "settings" !in devant() }
+        // Branché, Android le grise : il dit pourquoi au lieu de laisser les réglages ouverts.
+        sh("dumpsys battery set ac 1"); delay(1_500)
+        dire("mets le mode éco") { pm.isPowerSaveMode || "Débranche" in dit.last() && "settings" !in devant() }
+        sh("dumpsys battery reset"); sh("cmd power set-mode 0")
+        fun etat(r: Reglage) = r.lire(ctx)
+        sh("cmd uimode night no"); delay(1_500)
+        dire("passe en mode sombre") { etat(Reglage.SOMBRE) == true && "settings" !in devant() }
+        dire("remets le mode clair") { etat(Reglage.SOMBRE) == false && "settings" !in devant() }
+        dire("coupe la localisation") { etat(Reglage.LOCALISATION) == false && "settings" !in devant() }
+        dire("active le GPS") { etat(Reglage.LOCALISATION) == true && "settings" !in devant() }
+        dire("coupe les données mobiles") { etat(Reglage.DONNEES) == false && "settings" !in devant() }
+        sh("input keyevent HOME"); delay(800)
+        dire("remets les données mobiles") { etat(Reglage.DONNEES) == true && "settings" !in devant() }
+        // Selon le téléphone simulé, ceux-là existent ou pas : jamais de faux « c'est fait ».
+        dire("active l'éclairage nocturne") { "n'a pas ce réglage" in dit.last() || etat(Reglage.NOCTURNE) == true && "settings" !in devant() }
+        dire("coupe l'éclairage nocturne") { etat(Reglage.NOCTURNE) == false && "settings" !in devant() }
+        val nfc = etat(Reglage.NFC)
+        dire("coupe le NFC") { if (nfc == null) dit.last() == "Ton téléphone n'a pas de NFC." else etat(Reglage.NFC) == false }
+        dire("active le partage de connexion") { ("Partage de connexion activé." in dit.last()) == (etat(Reglage.PARTAGE) == true) }
+        photo("reglages-partage")
+        dire("coupe le partage de connexion") { etat(Reglage.PARTAGE) != true }
+        sh("input keyevent HOME"); delay(800)
+        dire("bloque la rotation") { Settings.System.getInt(ctx.contentResolver, Settings.System.ACCELEROMETER_ROTATION) == 0 }
         dire("active le mode avion") { avion() && !voletOuvert() }
         dire("désactive le mode avion") { !avion() && !voletOuvert() }
         revenir()

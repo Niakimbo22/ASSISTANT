@@ -35,6 +35,7 @@ import com.nico.assistant.ia.Personnalite
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.action.ActionResult
+import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.AiTaskAction
 import com.nico.assistant.action.impl.ConnectBluetoothAction
@@ -191,8 +192,13 @@ class AssistantPipeline(
     /** Une phrase dite vient d'être entendue en entier. */
     private val phraseRecue: () -> Unit = {},
     /** Talos a ouvert une appli, puis il a une question : sa carte revient devant. */
-    private val revenir: () -> Unit = {}
+    private val revenir: () -> Unit = {},
+    /** Talos a le droit de toucher l'écran : sans lui, un réglage ne peut que s'ouvrir. */
+    private val pilotage: () -> Boolean = { true }
 ) {
+
+    /** Dit une fois : le répéter à chaque réglage lasserait. */
+    private var pilotageDit = false
 
     /** Ce que l'utilisateur a décidé pour sa voix, et si Gemini est joignable. */
     interface AccordReecoute {
@@ -770,8 +776,8 @@ class AssistantPipeline(
         message.startsWith("Autorise ") -> "$message, puis redemande-moi."
         message.startsWith("${ConnectBluetoothAction.A_TOUCHER} ") -> "$message."
         message.startsWith("Fenêtre ") -> "Touche Autoriser, et c'est fait."
-        " déjà " in message && message.endsWith("activé") -> "$message."
-        message.startsWith("Panneau ") || message.startsWith("Réglages ") -> "Je t'ai ouvert l'écran, touche l'interrupteur."
+        " déjà " in message && DEJA.containsMatchIn(message) -> "$message."
+        message.startsWith("Panneau ") || message.startsWith("Réglages ") -> "Je t'ai ouvert l'écran, touche l'interrupteur." + if (pilotage() || pilotageDit) "" else PILOTAGE.also { pilotageDit = true }
         else -> null
     }
 
@@ -1206,6 +1212,8 @@ class AssistantPipeline(
         /** Après ce délai, « non, pas ça » parle d'autre chose. */
         private const val REGRET_MS = 90_000L
         private const val PERSONNEL = "Ça, c'est personnel. Je ne le fais que pour mon propriétaire."
+        private const val PILOTAGE = " Pour que je le fasse tout seul, active « Pilotage de l'écran » dans mes réglages, Autorisations."
+        private val DEJA = Regex("(?:activée?s?|coupée?s?|remis)$")
         private const val JE_RETIENS = "Je retiens : la prochaine fois, ce sera direct."
 
         private val PAS_CA = Regex("(?:(?:non|nan|mais non|talos) )*(?:c est |c etait )?pas (?:du tout )?(?:ca|ce que je (?:voulais|veux|t ai demande|voulais dire))(?: du tout)?(?: que je (?:voulais|veux))?(?: talos)?(.*)")
@@ -1271,7 +1279,8 @@ class AssistantPipeline(
                 passe = { ecrit -> if (ecrit || Discussion.ouverte.value) Discussion.de(context).pourIa() else emptyList() },
                 auClavier = auClavier,
                 phraseRecue = phraseRecue,
-                revenir = { com.nico.assistant.ui.assist.AssistActivity.montrer(context.applicationContext) }
+                revenir = { com.nico.assistant.ui.assist.AssistActivity.montrer(context.applicationContext) },
+                pilotage = MusicAccessibilityService::isRunning
             )
         }
     }

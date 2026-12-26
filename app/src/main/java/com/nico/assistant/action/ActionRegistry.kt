@@ -41,6 +41,7 @@ import com.nico.assistant.action.impl.ToggleAirplaneAction
 import com.nico.assistant.action.impl.ToggleBluetoothAction
 import com.nico.assistant.action.impl.ToggleDndAction
 import com.nico.assistant.action.impl.ToggleRotationAction
+import com.nico.assistant.action.impl.ToggleSettingAction
 import com.nico.assistant.action.impl.ToggleTorchAction
 import com.nico.assistant.action.impl.ToggleWifiAction
 import com.nico.assistant.action.impl.VibrateAction
@@ -82,6 +83,7 @@ object ActionRegistry {
         ToggleDndAction(),
         ToggleAirplaneAction(),
         ToggleRotationAction(),
+        ToggleSettingAction(),
         SetBrightnessAction(),
         RunShellAction(),
         // INTERNAL

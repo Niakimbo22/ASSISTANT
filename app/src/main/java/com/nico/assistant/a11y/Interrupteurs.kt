@@ -12,7 +12,7 @@ import com.nico.assistant.core.matching.TextNormalizer
 import kotlinx.coroutines.delay
 
 /**
- * Wi-Fi, Bluetooth, mode avion : Android interdit à une appli de les changer elle-même. Avec le
+ * Wi-Fi, Bluetooth, mode avion, économie d'énergie… : Android interdit à une appli de les changer elle-même. Avec le
  * pilotage de l'écran, Talos fait comme un doigt : il ouvre l'écran, touche l'interrupteur et
  * revient. Une seule autorisation à donner, sans PC ni Shizuku.
  */
@@ -35,21 +35,36 @@ object Interrupteurs {
     private const val RELIER_MS = 12_000L
     private val TOUT_AFFICHER = listOf("tout afficher", "tout voir", "voir tout", "afficher tout", "see all", "show all")
 
+    /**
+     * À part des réglages déjà ouverts : sinon, une fois l'écran refermé, on retomberait sur la
+     * page que l'utilisateur y avait laissée, au lieu de son appli.
+     */
+    private const val A_PART = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
+
     /** Un Wi-Fi lent à s'allumer : retoucher trop tôt le couperait. */
     private const val CHANGER_MS = 4_000L
 
     /**
      * @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing
      * @param panneau petit panneau d'Android à essayer ensuite ; sinon, le volet rapide
+     * @param ailleurs un autre écran où cet interrupteur peut se trouver, selon les marques et les versions
+     * @param exact le nom entier, pas un mot au milieu d'une explication
+     * @param confirme Android peut demander « Désactiver ? » : Talos répond oui, c'est ce qu'on lui a demandé
      */
-    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null) {
+    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null, val confirme: Boolean = false, val ailleurs: String? = null, val exact: Boolean = false) {
         WIFI(Settings.ACTION_WIFI_SETTINGS, listOf("wi fi", "wifi", "wlan"), panneau = "android.settings.panel.action.WIFI"),
         BLUETOOTH(
             Settings.ACTION_BLUETOOTH_SETTINGS, listOf("bluetooth"),
             chemin = listOf(listOf("preferences de connexion", "connection preferences"), listOf("bluetooth"))
         ),
         AVION(Settings.ACTION_AIRPLANE_MODE_SETTINGS, listOf("mode avion", "airplane mode", "aeroplane mode", "flight mode")),
-        ECONOMISEUR(Settings.ACTION_BATTERY_SAVER_SETTINGS, listOf("economiseur", "economie de batterie", "economie d energie", "battery saver"))
+        ECONOMISEUR(Settings.ACTION_BATTERY_SAVER_SETTINGS, listOf("economiseur de batterie", "economiseur d energie", "economiseur", "economie de batterie", "economie d energie", "battery saver")),
+        SOMBRE("android.settings.DARK_THEME_SETTINGS", listOf("theme sombre", "mode sombre", "dark theme", "dark mode")),
+        LOCALISATION(Settings.ACTION_LOCATION_SOURCE_SETTINGS, listOf("localisation", "position", "location")),
+        DONNEES("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS", listOf("donnees mobiles", "utiliser les donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true, exact = true, ailleurs = Settings.ACTION_NETWORK_OPERATOR_SETTINGS),
+        NFC(Settings.ACTION_NFC_SETTINGS, listOf("nfc")),
+        PARTAGE("com.android.settings.WIFI_TETHER_SETTINGS", listOf("point d acces wi fi", "point d acces", "partage de connexion", "wi fi hotspot", "hotspot")),
+        NOCTURNE("android.settings.NIGHT_DISPLAY_SETTINGS", listOf("eclairage nocturne", "night light"))
     }
 
     /** Un élément de l'écran, réduit à ce qui compte. */
@@ -57,6 +72,8 @@ object Interrupteurs {
         val texte: String,
         val cochable: Boolean = false,
         val cliquable: Boolean = false,
+        /** Android refuse qu'on y touche pour l'instant. */
+        val grise: Boolean = false,
         val enfants: List<Element> = emptyList(),
         val noeud: AccessibilityNodeInfo? = null
     )
@@ -73,9 +90,9 @@ object Interrupteurs {
         // Ouvert par-dessus, il cacherait les réglages.
         refermerLeVolet()
         val ouvert = runCatching {
-            context.startActivity(Intent(cible.ecran).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            context.startActivity(Intent(cible.ecran).addFlags(A_PART))
         }.isSuccess
-        if (!ouvert) return false
+        if (!ouvert && cible.ailleurs == null) return false
 
         var ouverts = 0
         if (cible.chemin.isNotEmpty()) {
@@ -93,20 +110,42 @@ object Interrupteurs {
         try {
             // Un second essai : le premier toucher tombe parfois pendant que l'écran se dessine.
             for (essai in 1..2) {
-                if (etat() == voulu) break
-                val a = chercher(cible) ?: break
-                touche = toucher(a, voulu, etat)
+                if (!ouvert || etat() == voulu) break
+                var a = chercher(cible) ?: break
+                if (a.grise) {
+                    // Peut-être l'écran qui finit de se dessiner.
+                    delay(600)
+                    a = chercher(cible) ?: break
+                }
+                // Le volet le refuserait aussi : inutile d'y perdre dix secondes.
+                if (a.grise) {
+                    Log.i(TAG, "${cible.name} : interrupteur grisé")
+                    rendre(ouverts, cible)
+                    return false
+                }
+                touche = toucher(a, voulu, etat, cible.confirme)
             }
+            if (!touche && etat() != voulu && cible.ailleurs != null) {
+                if (ouvert) rendre(ouverts, cible)
+                ouverts = 0
+                val second = runCatching { context.startActivity(Intent(cible.ailleurs).addFlags(A_PART)) }.isSuccess
+                if (second) for (essai in 1..2) {
+                    if (etat() == voulu) break
+                    touche = toucher(attendre(TROUVER_MS) { trouver(cible) } ?: break, voulu, etat, cible.confirme)
+                }
+            }
+            if (!touche && etat() != voulu) Log.i(TAG, "${cible.name} pas trouvé parmi : ${racineDesReglages()?.let { cochables(lire(it, 0)) }}")
             // Écran vide, trop lent, ou sans cet interrupteur : Android en a un second ailleurs.
             if (!touche && etat() != voulu) touche = if (cible.panneau != null) parLePanneau(context, cible, voulu, etat) else parLeVolet(cible, voulu, etat)
+            val fait = etat() == voulu
+            if (touche && !fait) Log.i(TAG, "${cible.name} sans effet, à l'écran : ${racineDesReglages()?.let { textes(lire(it, 0)).take(300) }}")
+            Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
+            // Raté aussi : l'appelant rouvre le bon écran, où l'utilisateur finit.
+            rendre(ouverts, cible)
+            return fait
         } finally {
             MusicAccessibilityService.toutVoir(false)
         }
-        val fait = etat() == voulu
-        Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
-        // Réussi : on rend l'écran d'avant. Raté : on laisse les réglages ouverts, l'utilisateur finit.
-        if (fait) rendre(ouverts)
-        return fait
     }
 
     /** Ce qu'a donné [connecter]. */
@@ -127,7 +166,7 @@ object Interrupteurs {
         if (normes.isEmpty()) return Liaison.IMPOSSIBLE
         refermerLeVolet()
         val ouvert = runCatching {
-            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(A_PART))
         }.isSuccess
         if (!ouvert) return Liaison.IMPOSSIBLE
 
@@ -147,7 +186,7 @@ object Interrupteurs {
         if (touche) attendre(RELIER_MS) { true.takeIf { connecte() } }
         val fait = connecte()
         Log.i(TAG, "Appareil Bluetooth : ${if (fait) "connecté" else if (touche) "touché, sans réponse" else "introuvable dans la liste"}")
-        if (fait || touche) rendre(ouverts)
+        rendre(ouverts)
         return if (fait) Liaison.FAITE else if (touche) Liaison.SANS_REPONSE else Liaison.IMPOSSIBLE
     }
 
@@ -180,15 +219,34 @@ object Interrupteurs {
         return runCatching { racineDesReglages()?.let { parcourir(it, 0) } }.getOrNull() == true
     }
 
-    /** Rend l'écran d'avant, en refermant les [ouverts] écrans de réglages et le premier. */
-    private suspend fun rendre(ouverts: Int) {
+    /**
+     * Rend l'écran d'avant, en refermant les [ouverts] écrans de réglages et le premier.
+     *
+     * @param cible si son interrupteur se voit encore, l'écran n'est pas parti : l'économie d'énergie
+     * et le mode sombre le redessinent, et il avale le « retour » pendant ce temps
+     */
+    private suspend fun rendre(ouverts: Int, cible: Cible? = null) {
         for (i in 0..ouverts) {
-            // Seulement si les réglages sont devant : un « retour » de trop fermerait l'appli de l'utilisateur.
-            if ("settings" !in MusicAccessibilityService.racine()?.packageName?.toString().orEmpty()) break
+            // Une autre appli devant : un « retour » de trop la fermerait. Illisible, c'est la page
+            // qu'on vient d'ouvrir : Android en cache certaines aux services, comme celle du Wi-Fi.
+            if (MusicAccessibilityService.racine()?.packageName?.let { "settings" !in it } == true) break
             MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(300)
         }
+        if (cible == null) return
+        repeat(4) {
+            delay(450)
+            // Rien de lisible pendant qu'un écran remplace l'autre : ça ne prouve pas qu'il est parti.
+            if (MusicAccessibilityService.racine()?.packageName?.let { "settings" !in it } == true) return
+            if (trouver(cible, grise = true) != null) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        }
     }
+
+    /** Pour le journal : les interrupteurs de l'écran, quand aucun n'est le bon. */
+    private fun cochables(e: Element, ligne: Element = e): String =
+        (if (e.cochable) "[${textes(ligne).take(60)}${if (e.grise) ", grisé" else ""}] " else "") + e.enfants.joinToString("") { cochables(it, if (compter(it) == 1) (if (compter(e) == 1) ligne else it) else e) }
+
+    private fun textes(e: Element): String = (e.texte.trim() + " " + e.enfants.joinToString(" ") { textes(it) }).trim()
 
     /** La fenêtre « Autoriser » d'Android vient de s'ouvrir : Talos l'accepte, c'est lui qui l'a demandée. */
     suspend fun accepter(etat: () -> Boolean?, voulu: Boolean): Boolean {
@@ -201,9 +259,12 @@ object Interrupteurs {
         return attendre(4_000L) { true.takeIf { etat() == voulu } } ?: false
     }
 
-    private suspend fun toucher(a: Element, voulu: Boolean, etat: () -> Boolean?): Boolean {
+    private suspend fun toucher(a: Element, voulu: Boolean, etat: () -> Boolean?, confirme: Boolean): Boolean {
         val touche = runCatching { a.noeud?.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrNull() == true
-        if (touche) attendre(CHANGER_MS) { true.takeIf { etat() == voulu } }
+        if (touche) attendre(CHANGER_MS) {
+            if (confirme) racineDesReglages()?.findAccessibilityNodeInfosByViewId("android:id/button1")?.firstOrNull { it.isEnabled && it.isClickable }?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            true.takeIf { etat() == voulu }
+        }
         return touche
     }
 
@@ -234,6 +295,7 @@ object Interrupteurs {
         val touche = insister(voulu, etat) {
             MusicAccessibilityService.racine { it == SYSTEME }?.let { tuile(lire(it, 0), cible.mots) }
         }
+        if (!touche) Log.i(TAG, "volet : ${MusicAccessibilityService.racine { it == SYSTEME }?.let { textes(lire(it, 0)).take(400) }}")
         refermerLeVolet()
         return touche
     }
@@ -271,12 +333,15 @@ object Interrupteurs {
     private fun racineDesReglages(): AccessibilityNodeInfo? =
         MusicAccessibilityService.racine { "settings" in it }
 
-    private fun trouver(cible: Cible): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots) }
+    private fun trouver(cible: Cible, grise: Boolean = false): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots, cible.exact) }
+        // Ailleurs, un interrupteur grisé est en train de changer : il va revenir.
+        ?.takeUnless { it.grise && !grise && cible != Cible.ECONOMISEUR }
 
     private fun lire(n: AccessibilityNodeInfo, profondeur: Int): Element = Element(
         texte = "${n.text ?: ""} ${n.contentDescription ?: ""}",
         cochable = n.isCheckable,
         cliquable = n.isClickable && n.isEnabled,
+        grise = n.isCheckable && !n.isEnabled,
         enfants = if (profondeur > 40) emptyList() else (0 until n.childCount).mapNotNull { n.getChild(it) }.map { lire(it, profondeur + 1) },
         noeud = n
     )
@@ -285,7 +350,7 @@ object Interrupteurs {
      * L'élément à toucher pour l'interrupteur nommé par [mots], ou `null` au moindre doute. Le nom
      * est sur l'interrupteur, ou dans sa ligne : le plus grand bloc qui n'en contient pas d'autre.
      */
-    internal fun choisir(racine: Element, mots: List<String>): Element? {
+    internal fun choisir(racine: Element, mots: List<String>, exact: Boolean = false): Element? {
         val chemins = mutableListOf<List<Element>>()
         fun parcourir(e: Element, chemin: List<Element>) {
             val ici = chemin + e
@@ -295,9 +360,9 @@ object Interrupteurs {
         parcourir(racine, emptyList())
         for (chemin in chemins) {
             val ligne = chemin.reversed().takeWhile { e -> compter(e) == 1 }
-            if (ligne.none { e -> nomme(e, mots) }) continue
+            if (ligne.none { e -> if (exact) porte(e, mots) else nomme(e, mots) }) continue
             // Un écran à interrupteur unique : sa ligne serait tout l'écran, titre compris. Ça reste le bon.
-            return ligne.firstOrNull { it.cliquable }
+            return ligne.firstOrNull { it.cliquable } ?: ligne.firstOrNull { it.grise }
         }
         return null
     }

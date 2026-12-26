@@ -321,6 +321,18 @@ class PipelineMoteurTest {
         resultat = { ActionResult.Success("Panneau Wifi ouvert") }
         pipeline().handle("coupe le wifi")
         assertEquals("Je t'ai ouvert l'écran, touche l'interrupteur.", dit.single())
+        // Sans le droit de toucher l'écran, il dit une fois comment le lui donner.
+        dit.clear()
+        val p = pipeline(pilotage = false)
+        p.handle("coupe le wifi")
+        assertTrue(dit.single(), "Pilotage de l'écran" in dit.single())
+        dit.clear()
+        p.handle("coupe le wifi")
+        assertEquals("Je t'ai ouvert l'écran, touche l'interrupteur.", dit.single())
+        dit.clear()
+        resultat = { ActionResult.Success("Économie d'énergie déjà activée") }
+        p.handle("mets le mode économie d'énergie")
+        assertEquals("Économie d'énergie déjà activée.", dit.single())
     }
 
     // --- Messages de Ping ---------------------------------------------------------
@@ -802,7 +814,7 @@ class PipelineMoteurTest {
 
     private var systemeRecu = ""
 
-    private fun pipeline(avecIa: Boolean = true, passe: List<Pair<String, String>> = emptyList(), auClavier: () -> Boolean = { false }, phraseRecue: () -> Unit = {}, createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
+    private fun pipeline(avecIa: Boolean = true, passe: List<Pair<String, String>> = emptyList(), auClavier: () -> Boolean = { false }, phraseRecue: () -> Unit = {}, pilotage: Boolean = true, createur: (suspend (Demande) -> Creation)? = null) = AssistantPipeline(
         speech = SpeechManager(context),
         engine = MatchEngine(repository),
         executor = ActionExecutor(appContext = context, speaker = voix, repository = repository, lookup = ::fausse),
@@ -823,7 +835,8 @@ class PipelineMoteurTest {
         passe = { tapee -> if (tapee) passe else emptyList() },
         auClavier = auClavier,
         phraseRecue = phraseRecue,
-        revenir = { revenues++ }
+        revenir = { revenues++ },
+        pilotage = { pilotage }
     )
 
     private val cerveau = object : Cerveau {

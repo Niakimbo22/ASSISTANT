@@ -92,7 +92,7 @@ class Avancement(private val lignes: List<String>, private val phase: StateFlow<
                 "Je prépare le message".takeIf { parle("message|sms|whatsapp|ecris|envoie") },
                 "Je règle le son".takeIf { parle("son|volume|silencieux|muet") },
                 "Je cherche l'appli à ouvrir".takeIf { parle("ouvre|ouvrir|lance l appli") },
-                "Je regarde les connexions à changer".takeIf { parle("wi fi|wifi|bluetooth|mode avion") },
+                "Je regarde les réglages à changer".takeIf { parle("wi fi|wifi|bluetooth|mode avion|economie|economiseur|mode sombre|localisation|donnees mobiles|nfc|partage de connexion") },
                 "Je pense à la lumière".takeIf { parle("lampe|luminosite|lumiere") }
             ).take(3)
             val cas = parle("si|sinon|selon|en fonction|ou|soit|sauf|depend")

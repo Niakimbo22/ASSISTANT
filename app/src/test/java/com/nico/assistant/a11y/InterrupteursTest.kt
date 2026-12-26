@@ -39,6 +39,25 @@ class InterrupteursTest {
     }
 
     @Test
+    fun `l economie d energie, et rien d autre sur son ecran`() {
+        val fin = ligne("Désactiver lorsque la batterie est chargée")
+        val utiliser = Element("Utiliser l'économiseur de batterie", cochable = true, cliquable = true)
+        assertSame(utiliser, choisir(Element("", enfants = listOf(texte("Économiseur de batterie"), utiliser, fin)), Cible.ECONOMISEUR.mots))
+        // Pendant la charge, Android le grise : on le voit, pour le dire tout de suite.
+        val grise = Element("Utiliser l'économiseur de batterie", cochable = true, grise = true)
+        assertSame(grise, choisir(Element("", enfants = listOf(grise, fin)), Cible.ECONOMISEUR.mots))
+    }
+
+    @Test
+    fun `les donnees mobiles, pas l interrupteur qui en parle`() {
+        fun pose(ecran: Element) = choisir(ecran, Cible.DONNEES.mots, Cible.DONNEES.exact)
+        val mms = Element("", cliquable = true, enfants = listOf(texte("MMS"), texte("Envoyer et recevoir des MMS lorsque les données mobiles sont désactivées"), Element("", cochable = true)))
+        val donnees = Element("", cliquable = true, enfants = listOf(texte("Données mobiles"), texte("Accéder à Internet"), Element("", cochable = true)))
+        assertNull(pose(Element("", enfants = listOf(ligne("Itinérance"), mms))))
+        assertSame(donnees, pose(Element("", enfants = listOf(mms, donnees))))
+    }
+
+    @Test
     fun `au moindre doute, rien`() {
         assertNull(choisir(Element("", enfants = listOf(ligne("Données mobiles"), ligne("Itinérance"))), Cible.AVION.mots))
         assertNull("le titre ne suffit pas", choisir(Element("Mode avion", enfants = listOf(ligne("Itinérance"), ligne("Données"))), Cible.AVION.mots))

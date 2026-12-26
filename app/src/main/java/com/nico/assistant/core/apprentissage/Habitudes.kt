@@ -69,7 +69,7 @@ class Habitudes(context: Context) {
         private val APPRENABLES = setOf(
             ActionType.LAUNCH_APP, ActionType.OPEN_SETTINGS, ActionType.OPEN_URL, ActionType.NAVIGATE_TO,
             ActionType.PLAY_MUSIC_SEARCH, ActionType.MEDIA_CONTROL, ActionType.TOGGLE_WIFI, ActionType.TOGGLE_BLUETOOTH, ActionType.CONNECT_BLUETOOTH, ActionType.TOGGLE_DND,
-            ActionType.TOGGLE_ROTATION, ActionType.TOGGLE_TORCH, ActionType.SET_VOLUME, ActionType.SET_BRIGHTNESS, ActionType.SET_TIMER
+            ActionType.TOGGLE_ROTATION, ActionType.TOGGLE_SETTING, ActionType.TOGGLE_TORCH, ActionType.SET_VOLUME, ActionType.SET_BRIGHTNESS, ActionType.SET_TIMER
         )
 
         /** Ce que l'IA a fait, si tout s'apprend et a marché. */

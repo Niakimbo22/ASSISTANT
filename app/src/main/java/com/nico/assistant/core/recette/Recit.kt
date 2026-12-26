@@ -16,7 +16,9 @@ import com.nico.assistant.action.impl.SetAlarmAction
 import com.nico.assistant.action.impl.SetTimerAction
 import com.nico.assistant.action.impl.SetVolumeAction
 import com.nico.assistant.action.impl.SpeakAction
+import com.nico.assistant.action.impl.Reglage
 import com.nico.assistant.action.impl.ToggleParam
+import com.nico.assistant.action.impl.ToggleSettingAction
 import com.nico.assistant.action.impl.WaitAction
 import com.nico.assistant.core.appareils.Appareils
 import com.nico.assistant.core.condition.Condition
@@ -73,6 +75,7 @@ object Recit {
             ActionType.TOGGLE_DND -> bascule(a, "Ne pas déranger")
             ActionType.TOGGLE_AIRPLANE -> bascule(a, "le mode avion")
             ActionType.TOGGLE_ROTATION -> bascule(a, "la rotation automatique")
+            ActionType.TOGGLE_SETTING -> Reglage.de(p(ToggleSettingAction.PARAM_REGLAGE))?.let { bascule(a, it.nom) }
             ActionType.TOGGLE_TORCH -> bascule(a, "la lampe torche")
             ActionType.LAUNCH_APP -> p(LaunchAppAction.PARAM_PACKAGE)?.let { "j'ouvre ${nomAppli(it) ?: it}" }
             ActionType.SPEAK -> p(SpeakAction.PARAM_TEXT)?.let { "je dis « $it »" }

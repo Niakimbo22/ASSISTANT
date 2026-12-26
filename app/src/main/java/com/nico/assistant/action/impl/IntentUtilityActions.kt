@@ -283,6 +283,7 @@ class OpenSettingsAction : Action {
     override val backend = Backend.INTENT
     override val label = "Ouvrir un écran de réglages"
     override val category = ActionCategory.APPS
+    override val description = "Seulement pour montrer l'écran. Pour allumer ou couper un réglage, prends « Changer un réglage »"
 
     override val paramsSchema = listOf(
         ParamSpec(
