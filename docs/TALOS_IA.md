@@ -225,6 +225,9 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« ma mère »).
 
 - **Wi-Fi, Bluetooth, mode avion, économiseur** (`a11y/Interrupteurs`) : Android interdit à une appli de les changer. Avec le « Pilotage de l'écran » (facultatif), Talos ouvre l'écran, touche l'interrupteur, vérifie le vrai état et revient. Écran vide ou sans l'interrupteur : il essaie le petit panneau (Wi-Fi) ou le volet rapide (mode avion, économiseur). Sinon, il ouvre l'écran et l'utilisateur touche.
+- **Autres réglages à deux positions** (`action/impl/ReglageActions`, action `TOGGLE_SETTING`) : économie d'énergie, mode sombre, localisation, données mobiles, NFC, partage de connexion, éclairage nocturne. Même méthode ; en ajouter un = une ligne dans `Reglage` et une dans `Interrupteurs.Cible`, puis ses mots dans `MoteurInterne.REGLAGES`. Pendant la charge, Android grise l'économie d'énergie : Talos le dit tout de suite.
+- Sans le pilotage, il ouvre l'écran et dit une fois comment l'autoriser. Une phrase apprise du temps où l'IA ne savait qu'ouvrir les réglages est ignorée (`MoteurInterne.apprise`).
+- **Applis récentes** : `essai.yml`, partie `recents`, vérifie qu'elles s'ouvrent encore après chaque chose que fait Talos (bouton et geste, Android 15 ou 17).
 - **Bluetooth** : la fenêtre d'Android « Autoriser », que Talos accepte s'il a le pilotage ; sinon Préférences de connexion › Bluetooth, car Nothing n'a pas d'interrupteur sur le premier écran.
 - **Tout autoriser** (`ui/settings/SectionAutorisations`) : les écrans d'Android s'enchaînent, dans l'accueil et dans les réglages.
 - Shizuku reste possible, rangé dans « Pour les curieux ».

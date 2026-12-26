@@ -1,5 +1,6 @@
 package com.nico.assistant.essai
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
@@ -52,23 +53,33 @@ class RecentsTest : Essai() {
 
     private suspend fun verifier(etape: String) {
         val nom = etape.replace(Regex("[^a-z0-9]+"), "-")
+        // Sans ce drapeau, Android ne donne pas la liste des fenêtres.
+        auto.serviceInfo = auto.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS }
         for ((moyen, ouvrir) in listOf<Pair<String, suspend () -> Unit>>("bouton" to { sh("input keyevent KEYCODE_APP_SWITCH") }, "geste" to { glisser() })) for (depuis in listOf("accueil", "appli")) {
-            accueil()
-            if (depuis == "appli") { sh("am start -n com.android.settings/.Settings"); delay(1_800) }
-            ouvrir()
             var ok = false
-            for (i in 0 until 12) { if (ouverts()) { ok = true; break }; delay(250) }
+            // Le geste simulé rate parfois, Talos ou pas : trois essais. Un téléphone bloqué, lui, les rate tous.
+            for (essai in 1..3) {
+                accueil()
+                if (depuis == "appli") { sh("am start -n com.android.settings/.Settings"); delay(1_800) }
+                ouvrir()
+                for (i in 0 until 12) { if (ouverts()) { ok = true; break }; delay(250) }
+                if (ok) break
+                Log.i("ESSAI", "$moyen depuis $depuis, essai $essai sans effet")
+            }
             Log.i("ESSAI", "${if (ok) "OK " else "RATÉ"} récentes après « $etape », $moyen depuis $depuis")
             if (!ok) { rates += "$etape/$moyen/$depuis"; photo("recentes-$nom-$moyen-$depuis"); Log.i("ESSAI", sh("dumpsys window").lines().filter { "mCurrentFocus" in it || "mFocusedApp" in it }.joinToString("\n")) }
         }
         accueil()
     }
 
-    private suspend fun carte(phrase: String, attendre: Long) {
+    private suspend fun carte(phrase: String, attendre: Long, regle: Boolean = attendre > 10_000) {
+        accueil()
         sh("am start -a ${AssistActivity.ACTION_ECRIRE} -n com.nico.talos/com.nico.assistant.ui.assist.AssistActivity")
         delay(2_500)
         withContext(Dispatchers.Main) { AssistantSession.ecrire(ctx, phrase) }
         delay(attendre)
+        // Un réglage changé par la carte : il revient, il ne laisse pas les réglages ouverts.
+        if (regle && "settings" in devant()) { rates += "$phrase : réglages laissés ouverts"; Log.i("ESSAI", "RATÉ « $phrase » : réglages laissés ouverts") }
         Log.i("ESSAI", "après « $phrase » : carte ${AssistActivity.visible}, ${AssistantSession.state.value}, devant ${devant()}")
     }
 

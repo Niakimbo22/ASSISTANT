@@ -362,6 +362,8 @@ object AssistantSession {
         val enCours = job
         scope.launch {
             delay(FIN_DE_PHRASE_MS)
+            // Il touche encore un interrupteur dans les réglages : coupé là, il les laisserait ouverts.
+            while (job === enCours && pipeline.state.value.let { it is AssistantState.Running && !it.surPlace }) delay(250)
             if (job === enCours && !MainActivity.visible && !AssistActivity.visible) {
                 TtsManager.shared(appContext).stop()
                 if (_ecrit.value || pipeline.state.value is AssistantState.Answered) cancel()
