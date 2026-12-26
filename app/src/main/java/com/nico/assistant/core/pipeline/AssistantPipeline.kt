@@ -67,6 +67,7 @@ import com.nico.assistant.core.moteur.OuiNon
 import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.moteur.Precision
 import com.nico.assistant.core.moteur.Question
+import com.nico.assistant.core.moteur.Reprise
 import com.nico.assistant.core.moteur.RepertoireAndroid
 import com.nico.assistant.core.moteur.StyleReponse
 import com.nico.assistant.core.verrou.Verrou
@@ -75,6 +76,7 @@ import com.nico.assistant.data.model.Automation
 import com.nico.assistant.shizuku.ShizukuManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -187,7 +189,9 @@ class AssistantPipeline(
     /** Le clavier est ouvert sur la carte. */
     private val auClavier: () -> Boolean = { false },
     /** Une phrase dite vient d'être entendue en entier. */
-    private val phraseRecue: () -> Unit = {}
+    private val phraseRecue: () -> Unit = {},
+    /** Talos a ouvert une appli, puis il a une question : sa carte revient devant. */
+    private val revenir: () -> Unit = {}
 ) {
 
     /** Ce que l'utilisateur a décidé pour sa voix, et si Gemini est joignable. */
@@ -234,6 +238,10 @@ class AssistantPipeline(
     private data class Dite(val phrase: String, val quand: Long)
     private var ratee: Dite? = null
     private var derniere: Dite? = null
+
+    /** Ce qu'il vient de faire sur le téléphone, prêt à être refait. Voir [Reprise]. */
+    private class AReprendre(val types: Set<ActionType>, val rate: Boolean, val quand: Long, val refaire: suspend (String, Deferred<Locuteur?>?) -> Unit)
+    private var aReprendre: AReprendre? = null
 
     /** Qui a demandé, pendant que Talos propose plusieurs raccourcis. */
     private var voixDuChoix: Deferred<Locuteur?>? = null
@@ -324,6 +332,10 @@ class AssistantPipeline(
         }
 
         if (enChantier != null) return poursuivre(enChantier, heard, qui)
+
+        // « Vas-y, rappelle-les » : avant tout le reste, sinon il prendrait ça pour un nom ou pour une question à l'IA.
+        aReprendre?.takeIf { r -> clock() - r.quand < Reprise.DELAI_MS && (listOf(heard) + alternatives.take(2)).any { Reprise.reconnait(it, r.types, r.rate) } }
+            ?.let { return it.refaire(heard, if (enAttente != null) heriter(qui, enAttente.voix) else qui) }
 
         if (followUp && enAttente != null) {
             (listOf(heard) + alternatives).firstNotNullOfOrNull { runCatching { enAttente.precision.suite(it) }.getOrNull() }
@@ -564,6 +576,8 @@ class AssistantPipeline(
         var pourIa: String? = null
         /** Ce que le raccourci confie à l'IA, une fois tout le reste fait. */
         val consignes = mutableListOf<String>()
+        /** Ce qui a vraiment été tenté, pour « recommence ». */
+        val tentees = mutableListOf<Commande>()
 
         var prive = false
         var question = compris.question
@@ -638,6 +652,8 @@ class AssistantPipeline(
             val ok = rapport.succeeded > 0
             val raison = rapport.errorMessage ?: "ça n'a pas marché"
             etapes += LigneAction(commande.libelle, commande.type, ok, if (ok) "" else raison)
+            tentees += commande
+            if (!ok) commande.siRate?.invoke(raison)?.let { question = it }
             if (!ok && commande.bloquante) {
                 file.clear()
                 consignes.clear()
@@ -668,6 +684,11 @@ class AssistantPipeline(
             aDire += it
             if (compris.pourRire) journal(heard)
         }
+        if (tentees.isNotEmpty()) tentees.filterNot { it.duMoment }.let { ordres ->
+            aReprendre = if (ordres.isEmpty()) null else AReprendre(ordres.mapNotNull { it.type }.toSet(), !toutVaBien, clock()) { dit, voix ->
+                agir(Comprehension(ordres, replique = compris.replique), dit, voix, conversation = false)
+            }
+        }
         pourIa?.let { return askAi(ia!!, it, qui, suite = true) }
         if (consignes.isNotEmpty() && question == null && !refuse && !annule) {
             val brain = ia?.takeIf { it.estPrete }
@@ -690,6 +711,8 @@ class AssistantPipeline(
             val non = if (aDemander.prive && quiParle(qui) == Locuteur.AUTRE) PERSONNEL else retenuParLeVerrou(aDemander.inoffensive, qui)
             val texte = non ?: aDemander.question
             if (non == null) attente = Attente(aDemander, conversation, quiParle(qui)) else question = null
+            // Une appli est passée devant : sans la carte, on ne verrait pas la question.
+            if (non == null && ecranQuitte) revenir()
             reponses += texte
             aDire += texte
         } else question = null
@@ -761,6 +784,8 @@ class AssistantPipeline(
         brain: TalosIa, entendu: String, qui: Deferred<Locuteur?>?, variantes: List<String> = emptyList(), suite: Boolean = false, consigne: String? = null,
         son: (() -> ShortArray)? = null, sure: Boolean = false, note: String = "", pose: Boolean = false, passe: List<Pair<String, String>> = emptyList()
     ) {
+        // Ce qui suit se passe avec l'IA : « recommence » s'adressera à elle.
+        aReprendre = null
         // Devient la vraie phrase si l'IA la fait réécouter.
         var heard = entendu
         _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
@@ -772,6 +797,11 @@ class AssistantPipeline(
         val dit = StringBuilder()
         val riche = StringBuilder()
         val echange = currentCoroutineContext().job
+        // À la voix, un blanc fait croire qu'il n'a pas entendu.
+        val prevenir = if (auClavier()) null else CoroutineScope(currentCoroutineContext()).launch {
+            delay(SILENCE_IA_MS)
+            speaker.ajouter(PATIENCE)
+        }
         val parole = object : Parole {
             override fun affiche(brut: String) {
                 riche.append(brut)
@@ -780,6 +810,7 @@ class AssistantPipeline(
             override fun phrase(texte: String) {
                 // Coupé entre-temps : les phrases encore en route ne comptent plus.
                 if (!echange.isActive) return
+                prevenir?.cancel()
                 if (dit.isNotEmpty()) dit.append(' ')
                 dit.append(texte)
                 speaker.ajouter(texte)
@@ -792,14 +823,21 @@ class AssistantPipeline(
                 speaker.taire()
             }
         }
+        val premierCerveau = cerveau
         try {
             val result = brain.traiter(
                 phrase = consigne ?: heard,
                 suivi = { step ->
                     dit.clear()
                     riche.clear()
+                    if (step is EtapeIa.Agit) prevenir?.cancel()
                     _state.value = when (step) {
                         is EtapeIa.Reflechit -> {
+                            // Gemma prend le relais, bien plus lentement : autant le dire.
+                            if (step.cerveau != premierCerveau && premierCerveau == TalosIa.NOM_GEMINI && !auClavier()) {
+                                prevenir?.cancel()
+                                speaker.ajouter(RELAIS)
+                            }
                             cerveau = step.cerveau
                             AssistantState.Thinking(heard, step.cerveau)
                         }
@@ -847,6 +885,8 @@ class AssistantPipeline(
             journalMiss(heard, 0f, "IA : ${e.message}${e.cause?.message?.takeIf { it.startsWith("code ") }?.let { " ($it)" }.orEmpty()}")
             speaker.speak(e.message ?: "Je n'arrive pas à réfléchir")
             _state.value = AssistantState.Failed(e.message ?: "L'IA ne répond pas", heard)
+        } finally {
+            prevenir?.cancel()
         }
     }
 
@@ -947,6 +987,7 @@ class AssistantPipeline(
         // La chaîne a peut-être déjà parlé (« Bonne nuit ») : un « OK » lui couperait la parole.
         report.texteADire().takeIf { it.isNotBlank() }?.let(speaker::speak)
         _state.value = AssistantState.Done(report, heard)
+        aReprendre = AReprendre(automation.actions.map { it.type }.toSet(), !report.success, clock()) { dit, voix -> execute(result, dit, voix) }
         ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else report.feedbackText(), quiParle(qui))
     }
 
@@ -1137,6 +1178,11 @@ class AssistantPipeline(
 
         /** Au-delà, un blanc ferait croire qu'il n'a pas entendu. */
         private const val SILENCE_MAX_MS = 2_800L
+
+        /** Pareil pour l'IA, qui répond d'ordinaire en une ou deux secondes. */
+        private const val SILENCE_IA_MS = 4_000L
+        private const val PATIENCE = "Une seconde."
+        private const val RELAIS = "Gemini ne répond pas, je réfléchis tout seul. C'est plus lent."
         private const val BIEN_CA = "C'est bien ça ?"
         private const val QUELLE_PHRASE = "D'accord. Et qu'est-ce que tu me diras pour le lancer ?"
         private const val SANS_CERVEAU = "Pour la suite, il me faut Gemini. Ajoute-le dans Réglages, Intelligence."
@@ -1224,7 +1270,8 @@ class AssistantPipeline(
                 reentendus = Reentendus.de(context),
                 passe = { ecrit -> if (ecrit || Discussion.ouverte.value) Discussion.de(context).pourIa() else emptyList() },
                 auClavier = auClavier,
-                phraseRecue = phraseRecue
+                phraseRecue = phraseRecue,
+                revenir = { com.nico.assistant.ui.assist.AssistActivity.montrer(context.applicationContext) }
             )
         }
     }

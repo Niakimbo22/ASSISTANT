@@ -1,7 +1,9 @@
 package com.nico.assistant.core.moteur
 
+import com.nico.assistant.a11y.PiloteSnap
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.CancelAlarmAction
+import com.nico.assistant.action.impl.ShareTextAction
 import com.nico.assistant.action.impl.StopwatchAction
 import com.nico.assistant.data.model.ActionSpec
 
@@ -14,7 +16,16 @@ internal object PhrasesUtiles {
     const val TOUT_ANNULER = "J'annule tous tes réveils ?"
 
     fun comprendre(p: Phrase, repertoire: Repertoire, maintenant: Long): Commande? =
-        reveils(p.norme) ?: chrono(p.norme) ?: appels(p.norme, repertoire, maintenant)
+        rapport(p.norme) ?: reveils(p.norme) ?: chrono(p.norme) ?: appels(p.norme, repertoire, maintenant)
+
+    /** Ce qui a coincé dans Snap : la forme de l'écran, sans un nom ni un message. */
+    private fun rapport(n: String): Commande? {
+        if (!RAPPORT.matches(n)) return null
+        val rapport = PiloteSnap.rapport.ifEmpty { return Commande("Rapport", reponse = "Je n'ai pas de rapport à envoyer.") }
+        return Commande("Rapport", listOf(ActionSpec(type = ActionType.SHARE_TEXT, params = mapOf(ShareTextAction.PARAM_TEXT to rapport), critical = true)), "Choisis à qui l'envoyer.", muette = true)
+    }
+
+    private val RAPPORT = Regex("(?:envo(?:ie|yer|yez)|partag(?:e|er))(?: moi)? (?:le |ton |un )?rapport(?: (?:de |sur )?snap(?: ?chat)?)?")
 
     // --- Réveils -----------------------------------------------------------------
 

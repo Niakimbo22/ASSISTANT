@@ -271,4 +271,21 @@ class SessionGeminiTest {
         assertEquals("Fait", r.texte)
         assertEquals("abc", contenu!!["parts"]!!.jsonArray.last().jsonObject["thoughtSignature"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun `aucun modele ne repond, il le dit au lieu de laisser attendre`() = kotlinx.coroutines.runBlocking {
+        val muet = object : TransportHttp {
+            override fun post(url: String, entetes: Map<String, String>, corps: String): ReponseHttp = error("flux attendu")
+            override fun get(url: String, entetes: Map<String, String>): ReponseHttp = error("pas de GET")
+            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp = kotlinx.coroutines.awaitCancellation()
+        }
+        val debut = System.currentTimeMillis()
+        try {
+            CerveauGemini("CLE", "muet-1", muet, listOf("muet-2", "muet-3")).ouvrir("", emptyList()).envoyer("allô")
+            fail("une erreur était attendue")
+        } catch (e: ErreurCerveau) {
+            assertTrue(e.message!!, "ne répond pas" in e.message!!)
+        }
+        assertTrue("${System.currentTimeMillis() - debut} ms", System.currentTimeMillis() - debut < 10_000)
+    }
 }

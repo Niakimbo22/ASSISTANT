@@ -160,4 +160,39 @@ class RepliquesTest {
         assertTrue("sieste" in a.params[NcosHorlogeAction.PARAM_NOM]!!)
         assertTrue(Verrou.inoffensive(a))
     }
+
+    @Test
+    fun `groupe introuvable, il redemande le nom et y retourne`() {
+        appris = listOf(Repere(Sorte.CHOSE, "avengers", "Le Gong"))
+        val c = comprendre("appelle les Avengers")!!.commandes.single()
+        assertNull("Snap absent : le nom n'y est pour rien", c.siRate!!("Snapchat n'est pas installé."))
+        val question = c.siRate!!("${OpenSnapChatAction.PAS_TROUVE} « Le Gong ».")!!
+        for (dit in listOf("Le Gang", "c'est Le Gang", "les Avengers c'est Le Gang")) {
+            val suite = question.suite(dit)!!
+            assertEquals(dit, "Le Gang", suite.commandes.single().actions.single().params[OpenSnapChatAction.PARAM_NOM])
+            assertEquals("Le Gang", suite.apprend.single().vaut)
+        }
+        // Il passe à autre chose, ou laisse tomber.
+        assertNull(question.suite("allume la lampe"))
+        assertNotNull(question.sinon!!("non laisse tomber"))
+    }
+
+    @Test
+    fun `apres avoir dit qui sont les Avengers, un oui suffit`() {
+        val c = comprendre("les Avengers c'est Le Gang")!!
+        assertEquals(ActionType.OPEN_SNAP_CHAT, c.question!!.suite("oui vas-y")!!.commandes.single().type)
+    }
+
+    @Test
+    fun `recommence, vas-y rappelle-les`() {
+        val snap = setOf(ActionType.OPEN_SNAP_CHAT)
+        for (p in listOf("Vas y, rappel les", "vas-y rappelle-les", "rappelle-les", "appelle les", "Rappelle les encore", "recommence", "réessaie", "réessaye", "essaie encore", "refais-le", "encore une fois", "bon allez recommence"))
+            assertTrue(p, Reprise.reconnait(p, snap, rate = false))
+        assertTrue(Reprise.reconnait("vas-y", snap, rate = true))
+        assertTrue(!Reprise.reconnait("vas-y", snap, rate = false))
+        val lampe = setOf(ActionType.TOGGLE_TORCH)
+        assertTrue(Reprise.reconnait("refais", lampe, false))
+        for (p in listOf("rappelle-les", "appelle papa", "rappelle-moi à 18 h de sortir le linge", "encore cinq minutes", "refais mes devoirs", "relance la musique", "ouvre")) assertTrue(p, !Reprise.reconnait(p, lampe, false))
+        for (p in listOf("appelle papa", "rappelle-moi demain", "rappelle le dernier numéro", "ouvre Spotify")) assertTrue(p, !Reprise.reconnait(p, snap, false))
+    }
 }

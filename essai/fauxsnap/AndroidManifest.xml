@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Un faux Snapchat, pour le téléphone simulé seulement : le vrai n'y est pas. Jamais publié. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.snapchat.android" android:versionCode="1" android:versionName="faux">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35" />
+    <application android:label="Faux Snap" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Accueil" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

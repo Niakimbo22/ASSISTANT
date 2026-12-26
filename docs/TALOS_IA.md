@@ -41,9 +41,17 @@ Demande de Nico (26/12/2026) : des expressions qui le font rire, comprises sans 
 - **En ajouter une** : une ligne dans `Repliques.TOUTES` (ce qu'il dit, ce que Talos répond, et les `ordres`, écrits comme des phrases ordinaires). Un cas dans `RepliquesTest`.
 - **La blague attend la réussite** : si l'action rate, Talos dit la raison, pas la réplique. Elle vient avant l'action quand le son va être coupé ou monté, ou le téléphone verrouillé.
 - **En pleine discussion avec l'IA**, celles qui ne font que répondre lui sont laissées.
-- **Les Avengers** : son groupe Snap (`OPEN_SNAP_CHAT`, `a11y/PiloteSnap`). Le nom se demande une fois et reste sur le téléphone, jamais dans ce dépôt, qui est public. « Les Avengers, c'est … » le change. Snap n'a pas de lien vers un groupe : il faut le pilotage de l'écran, et la mise en page réelle de Snap n'a jamais pu être essayée hors du téléphone de Nico.
+- **Les Avengers** : son groupe Snap (`OPEN_SNAP_CHAT`, `a11y/PiloteSnap`). Le nom se demande une fois et reste sur le téléphone, jamais dans ce dépôt, qui est public. « Les Avengers, c'est … » le change. Snap n'a pas de lien vers un groupe : il faut le pilotage de l'écran. Les repères sont ceux de Snapchat 14.33, pris au projet libre Puma (NFI) ; la loupe n'a pas de nom lisible, seulement un identifiant. Un nom mal dicté se rattrape avec ceux que Snap affiche. Introuvable, Talos redemande le nom (`Commande.siRate`). Écran inconnu : « envoie le rapport » partage sa forme, sans aucun nom. Essai simulé : partie `snap`.
 - **Doom** : son père. Même question que « appelle papa » avant d'appeler ; un vrai contact de ce nom passe avant.
 - **Sieste** : le minuteur favori de Clock nommé « Sieste » (demande `lancerFavori`), sinon vingt minutes.
+
+### « Recommence » (`Reprise`)
+
+« Vas-y, rappelle-les », « réessaie », « encore » : la dernière chose faite sur le téléphone se refait tout de suite, sans IA, pendant cinq minutes. Un appel ou un message redemande son « oui ». Si l'IA a répondu entre-temps, la phrase est pour elle.
+
+### L'attente
+
+À la voix, Gemini a huit secondes pour son premier mot, tous modèles confondus (`PREMIER_MOT_MS`). Après quatre secondes de blanc, Talos dit « Une seconde ». Si Gemma prend le relais, il prévient que c'est plus lent.
 
 ## Les cerveaux (`ia/Cerveau.kt`)
 
