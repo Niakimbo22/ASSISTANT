@@ -33,13 +33,16 @@ class Vu(
     fun dit(): String = tous().map { v -> v.texte.ifBlank { v.description } }.filter { it.isNotBlank() }.joinToString("\n")
 }
 
-/** Ce que le pilote sait faire de l'écran. Le vrai passe par l'accessibilité ; les tests jouent un faux Keep. */
+/** Ce qu'un pilote sait faire de l'écran. Le vrai passe par l'accessibilité ([EcranAppli]) ; les tests jouent une fausse appli. */
 interface EcranPilote {
-    /** Keep s'il est devant, sinon `null`. */
+    /** L'appli pilotée si elle est devant, sinon `null`. */
     fun racine(): Vu?
     fun toucher(v: Vu): Boolean
     fun defiler(v: Vu): Boolean
     fun retour()
+
+    /** Remplace le contenu d'un champ. */
+    fun ecrire(v: Vu, texte: String): Boolean = false
 }
 
 /** Une ligne d'une note ; [coche] `null` = du texte. */

@@ -9,6 +9,7 @@ import com.nico.assistant.action.impl.ConnectBluetoothAction
 import com.nico.assistant.action.impl.LaunchAppAction
 import com.nico.assistant.action.impl.MediaControlAction
 import com.nico.assistant.action.impl.NavigateToAction
+import com.nico.assistant.action.impl.OpenSnapChatAction
 import com.nico.assistant.action.impl.PlayMusicSearchAction
 import com.nico.assistant.action.impl.SendSmsAction
 import com.nico.assistant.action.impl.SetAlarmAction
@@ -78,6 +79,7 @@ object Recit {
             ActionType.CALL_NUMBER -> qui(a)?.let { "j'appelle $it" }
             ActionType.SEND_SMS -> qui(a)?.let { "j'écris à $it : « ${p(SendSmsAction.PARAM_MESSAGE).orEmpty()} »" }
             ActionType.OPEN_WHATSAPP_CHAT -> qui(a)?.let { "j'écris à $it sur WhatsApp" }
+            ActionType.OPEN_SNAP_CHAT -> p(OpenSnapChatAction.PARAM_NOM)?.let { "j'ouvre « $it » sur Snap" }
             ActionType.PLAY_MUSIC_SEARCH -> p(PlayMusicSearchAction.PARAM_QUERY)?.let { "je mets « $it »" }
             ActionType.MEDIA_CONTROL -> when (a.params[MediaControlAction.PARAM_COMMAND]) {
                 "play" -> "je lance ta musique"

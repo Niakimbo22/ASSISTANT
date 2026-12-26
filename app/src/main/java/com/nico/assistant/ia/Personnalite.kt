@@ -111,7 +111,7 @@ object Personnalite {
         val qui = nom ?: "l'utilisateur"
         // « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement.
         val adresse = if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies toujours $qui, jamais de « vous »"
-        val pointe = if (humour) " Tu glisses parfois une pointe d'humour, toujours brève." else " Tu restes sérieux."
+        val pointe = if (humour) " Tu glisses parfois une pointe d'humour, toujours brève. S'il te lance une vanne ou une réplique de film, joue le jeu en une phrase." else " Tu restes sérieux."
         return when (ton) {
             Ton.JARVIS ->
                 "Ton style est celui de Jarvis, le majordome numérique de Tony Stark : calme, élégant, précis, d'une politesse impeccable mais jamais servile. " +

@@ -336,6 +336,8 @@ class AssistantPipeline(
         val brain = ia?.takeIf { it.estPrete }
         val outcome = engine.match(heard, alternatives)
         val compris = comprendre(heard, alternatives)
+            // En pleine discussion avec l'IA, « j'ai la flemme » lui répond : ce n'est pas une réplique isolée.
+            .takeUnless { followUp && brain != null && it?.pourRire == true }
         val raccourci = (outcome as? MatchOutcome.Confident)?.result
             ?.takeIf { Arbitrage.raccourciDabord(it, compris, suite = followUp, iaPrete = brain != null) }
 
@@ -651,7 +653,9 @@ class AssistantPipeline(
                 continue
             }
             // L'action n'a pas pu aller au bout et a ouvert un écran à la place : le dire.
-            val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli) else null
+            val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli)
+                // « Respawn » : que le mode avion soit déjà coupé n'intéresse personne.
+                ?.takeUnless { commande.muette && " déjà " in it } else null
             if (commande.type in TalosIa.QUITTENT_L_ECRAN || repli != null) ecranQuitte = true
             val reponse = if (!ok) phraseEchec(raison) else repli ?: commande.reponse
             reponses += reponse
@@ -659,6 +663,11 @@ class AssistantPipeline(
             if (!ok || repli != null) toutVaBien = false
         }
 
+        if (toutVaBien) compris.replique?.let {
+            reponses += it
+            aDire += it
+            if (compris.pourRire) journal(heard)
+        }
         pourIa?.let { return askAi(ia!!, it, qui, suite = true) }
         if (consignes.isNotEmpty() && question == null && !refuse && !annule) {
             val brain = ia?.takeIf { it.estPrete }
@@ -686,7 +695,7 @@ class AssistantPipeline(
         } else question = null
         if (aDire.isNotEmpty()) {
             val texte = aDire.filter { it.isNotBlank() }.joinToString(" ")
-            val simple = toutVaBien && compris.commandes.none { it.type?.repond == true } && question == null && !dejaDit && etapes.isNotEmpty()
+            val simple = toutVaBien && compris.replique == null && compris.commandes.none { it.type?.repond == true } && question == null && !dejaDit && etapes.isNotEmpty()
             Chrono.premiersMots(SUR_LE_TELEPHONE)
             speaker.ajouter(if (simple) style().habiller(texte) else texte)
             dejaDit = true

@@ -5,6 +5,7 @@ import com.nico.assistant.action.impl.AskAction
 import com.nico.assistant.action.impl.CallNumberAction
 import com.nico.assistant.action.impl.CancelAlarmAction
 import com.nico.assistant.action.impl.GlobalAction
+import com.nico.assistant.action.impl.OpenSnapChatAction
 import com.nico.assistant.action.impl.TakeScreenshotAction
 import com.nico.assistant.action.impl.TapTextAction
 import com.nico.assistant.action.impl.TypeTextAction
@@ -65,6 +66,7 @@ object ActionRegistry {
         SendSmsAction(),
         ShareTextAction(),
         OpenWhatsAppChatAction(),
+        OpenSnapChatAction(),
         PlayMusicSearchAction(),
         // ACCESSIBILITY
         PlayMusicUiAction(),

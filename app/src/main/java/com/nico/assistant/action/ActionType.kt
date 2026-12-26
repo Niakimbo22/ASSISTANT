@@ -27,6 +27,7 @@ enum class ActionType(
     SEND_SMS(ActionGlyph.SMS),
     SHARE_TEXT(ActionGlyph.SHARE),
     OPEN_WHATSAPP_CHAT(ActionGlyph.CHAT),
+    OPEN_SNAP_CHAT(ActionGlyph.CHAT),
 
     // Média — INTENT + ACCESSIBILITY
     PLAY_MUSIC_SEARCH(ActionGlyph.MUSIC),

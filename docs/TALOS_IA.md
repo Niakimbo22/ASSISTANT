@@ -34,6 +34,17 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **Se corriger** (`OuiNon`, `Accord.Corrige`) : à « J'appelle Papa ? », répondre « non, plutôt maman », « maman » ou « oui, mais en haut-parleur ». La nouvelle demande repose toujours sa propre question. Si le moteur ne comprend pas la correction, l'IA prend la suite en sachant que rien n'est parti.
 - À l'écran : « Sur le téléphone ». L'IA locale s'affiche « Gemma ».
 
+### Répliques (`Repliques`)
+
+Demande de Nico (26/12/2026) : des expressions qui le font rire, comprises sans IA. « Clip-moi ça », « rapport de situation », « protocole soirée », « autodestruction »…
+
+- **En ajouter une** : une ligne dans `Repliques.TOUTES` (ce qu'il dit, ce que Talos répond, et les `ordres`, écrits comme des phrases ordinaires). Un cas dans `RepliquesTest`.
+- **La blague attend la réussite** : si l'action rate, Talos dit la raison, pas la réplique. Elle vient avant l'action quand le son va être coupé ou monté, ou le téléphone verrouillé.
+- **En pleine discussion avec l'IA**, celles qui ne font que répondre lui sont laissées.
+- **Les Avengers** : son groupe Snap (`OPEN_SNAP_CHAT`, `a11y/PiloteSnap`). Le nom se demande une fois et reste sur le téléphone, jamais dans ce dépôt, qui est public. « Les Avengers, c'est … » le change. Snap n'a pas de lien vers un groupe : il faut le pilotage de l'écran, et la mise en page réelle de Snap n'a jamais pu être essayée hors du téléphone de Nico.
+- **Doom** : son père. Même question que « appelle papa » avant d'appeler ; un vrai contact de ce nom passe avant.
+- **Sieste** : le minuteur favori de Clock nommé « Sieste » (demande `lancerFavori`), sinon vingt minutes.
+
 ## Les cerveaux (`ia/Cerveau.kt`)
 
 | Choix | Comportement |

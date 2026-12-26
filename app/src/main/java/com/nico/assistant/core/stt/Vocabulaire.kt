@@ -55,7 +55,7 @@ object Vocabulaire {
                 val repertoire = RepertoireAndroid(app)
                 val reglages = ReglagesIa(app)
                 mots = Mots(
-                    siens = listOf("Talos", reglages.prenom, reglages.appellation) + AppNcos.entries.map { it.titre },
+                    siens = listOf("Talos", "Doom", "Avengers", reglages.prenom, reglages.appellation) + AppNcos.entries.map { it.titre },
                     applis = runCatching { repertoire.applis().map { it.label } }.getOrDefault(emptyList()),
                     contacts = runCatching { repertoire.contacts()?.map { it.nom } }.getOrNull().orEmpty(),
                     // Sinon ils partiraient avec le son.
