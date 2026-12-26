@@ -41,6 +41,8 @@ enum class ActionType(
     CONNECT_BLUETOOTH(ActionGlyph.BLUETOOTH_CONNECTED),
     TOGGLE_AIRPLANE(ActionGlyph.AIRPLANE),
     TOGGLE_ROTATION(ActionGlyph.ROTATION),
+    /** Économie d'énergie, mode sombre, localisation… : voir `Reglage`. */
+    TOGGLE_SETTING(ActionGlyph.SETTINGS),
     TOGGLE_TORCH(ActionGlyph.TORCH),
     SET_VOLUME(ActionGlyph.VOLUME),
     SET_BRIGHTNESS(ActionGlyph.BRIGHTNESS),

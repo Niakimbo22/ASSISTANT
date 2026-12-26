@@ -9,7 +9,6 @@ import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.nico.assistant.a11y.EcranAppli
-import com.nico.assistant.a11y.Interrupteurs
 import com.nico.assistant.a11y.Vu
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.ui.assist.AssistActivity
@@ -106,11 +105,10 @@ class RecentsTest : Essai() {
 
         sh("dumpsys battery unplug")
         val pm = ctx.getSystemService(PowerManager::class.java)
-        Interrupteurs.basculer(ctx, Interrupteurs.Cible.ECONOMISEUR, true) { pm.isPowerSaveMode }
-        verifier("économiseur ${pm.isPowerSaveMode}")
-        Interrupteurs.basculer(ctx, Interrupteurs.Cible.ECONOMISEUR, false) { pm.isPowerSaveMode }
+        carte("met le mode économie d'énergie", 12_000); verifier("économiseur ${pm.isPowerSaveMode}")
+        carte("enlève le mode économie d'énergie", 12_000); verifier("économiseur ${pm.isPowerSaveMode}")
         sh("dumpsys battery reset")
-        verifier("économiseur coupé")
+        carte("passe en mode sombre", 12_000); verifier("mode sombre")
 
         // Un vrai doigt posé par Talos, comme dans Snap.
         ctx.startActivity(Intent("android.settings.SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

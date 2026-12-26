@@ -150,6 +150,49 @@ class SystemActionsTest {
         assertTrue(result is ActionResult.Failure)
     }
 
+    // --- Réglages à deux positions ---------------------------------------------
+
+    private val batterie get() = shadowOf(application.getSystemService(android.os.PowerManager::class.java))
+    private fun brancher(oui: Boolean) = application.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra(android.os.BatteryManager.EXTRA_PLUGGED, if (oui) 1 else 0))
+    private suspend fun economie(shizuku: ShizukuGateway, etat: String) = ToggleSettingAction().execute(context(shizuku), mapOf("setting" to "economie_energie", "state" to etat))
+
+    @Test
+    fun `l economie d energie se met avec Shizuku, et le dit seulement si c est vrai`() = runTest {
+        val shizuku = object : ShizukuGateway {
+            val commandes = mutableListOf<String>()
+            override fun isReady() = true
+            override suspend fun exec(command: String): Result<String> {
+                commandes += command
+                batterie.setIsPowerSaveMode(command.endsWith("1"))
+                return Result.success("")
+            }
+        }
+        assertEquals("Success(Économie d'énergie activée.)", describe(economie(shizuku, "on")))
+        assertEquals("Success(Économie d'énergie déjà activée)", describe(economie(shizuku, "on")))
+        assertEquals("Success(Économie d'énergie coupée.)", describe(economie(shizuku, "off")))
+        assertEquals(listOf("cmd power set-mode 1", "cmd power set-mode 0"), shizuku.commandes)
+    }
+
+    @Test
+    fun `sans aucun droit, l ecran s ouvre, sauf pendant la charge`() = runTest {
+        brancher(false)
+        assertEquals("Success(Réglages ouverts : Économie d'énergie)", describe(economie(FakeShizuku(ready = false), "on")))
+        assertEquals(Settings.ACTION_BATTERY_SAVER_SETTINGS, lastActivity().action)
+        brancher(true)
+        val refus = describe(economie(FakeShizuku(ready = false), "on"))
+        assertTrue(refus, "Débranche" in refus)
+    }
+
+    @Test
+    fun `chaque reglage a une cle, un ecran et des mots`() {
+        assertEquals(Reglage.entries.size, Reglage.entries.map { it.cle }.toSet().size)
+        for (r in Reglage.entries) {
+            assertEquals(r, Reglage.de(r.cle))
+            assertTrue(r.name, r.cible.ecran.isNotBlank() && r.cible.mots.isNotEmpty() && r.allume.endsWith('.') && r.eteint.endsWith('.'))
+            r.lire(application)
+        }
+    }
+
     // --- Helpers -------------------------------------------------------------
 
     private class FakeShizuku(

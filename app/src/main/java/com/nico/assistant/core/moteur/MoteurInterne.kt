@@ -19,6 +19,9 @@ import com.nico.assistant.action.impl.SetAlarmAction
 import com.nico.assistant.action.impl.SetBrightnessAction
 import com.nico.assistant.action.impl.SetTimerAction
 import com.nico.assistant.action.impl.SetVolumeAction
+import com.nico.assistant.action.impl.Reglage
+import com.nico.assistant.action.impl.ToggleParam
+import com.nico.assistant.action.impl.ToggleSettingAction
 import com.nico.assistant.action.impl.ToggleTorchAction
 import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.core.appareils.Appareils
@@ -160,6 +163,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val n = Politesse.sansFin(Politesse.sansDebut(phrase)).norme
             val r = repertoire.reperes().firstOrNull { it.sorte == Sorte.PHRASE && it.dit == n } ?: return null
             if (r.gestes.isEmpty()) return demande(Phrase.de(r.vaut))
+            // Appris du temps où il ne savait qu'ouvrir l'écran : « mets le mode éco » veut dire le faire.
+            if (r.gestes.any { it.type == ActionType.OPEN_SETTINGS } && !Regex("\\b(?:reglages?|parametres?|$OUVRIR|montre|affiche|va)\\b").containsMatchIn(n)) return null
             return Comprehension(r.gestes.mapIndexed { i, geste ->
                 Commande(r.vaut, listOf(geste.action()), if (i == r.gestes.lastIndex) "C'est fait." else "", muette = i < r.gestes.lastIndex)
             })
@@ -239,7 +244,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             reference(p)?.let { return it }
             ncos(p)?.let { return it }
             PhrasesUtiles.comprendre(p, repertoire, instant.maintenant)?.let { return Comprehension(it) }
-            return (info(n) ?: bascule(n) ?: relier(p) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
+            return (info(n) ?: bascule(n) ?: reglage(n) ?: relier(p) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n) ?: maMusique(p) ?: titre(p)?.let(::Comprehension)
         }
@@ -380,6 +385,36 @@ class MoteurInterne(private val repertoire: Repertoire) {
         private fun calendrier() = Calendar.getInstance().apply { timeInMillis = instant.maintenant }
 
         // --- Lampe, Wi-Fi, Bluetooth, Ne pas déranger, mode avion ----------------
+
+        /** « mets le mode économie d'énergie », « coupe la localisation », « passe en mode sombre » */
+        private fun reglage(n: String): Commande? {
+            MODE_CLAIR.matchEntire(n)?.let { return changer(Reglage.SOMBRE, false) }
+            if (ECONOMISER.matches(n)) return changer(Reglage.ECONOMIE, true)
+            ROTATION_BLOQUEE.matchEntire(n)?.let { return tourner(it.groupValues[1].startsWith("de")) }
+            val m = CHANGER.matchEntire(n) ?: return null
+            val verbe = m.groupValues[1]
+            val quoi = m.groupValues[2]
+            // « mode sombre » se suffit. « localisation » seul peut répondre à une question.
+            if (verbe.isEmpty() && !quoi.startsWith("mode ")) return null
+            val allumer = !Regex(QUITTER).matches(verbe)
+            if (Regex(ROTATION).matches(quoi)) return tourner(allumer)
+            val reglage = REGLAGES.firstOrNull { it.second.matches(quoi) }?.first ?: return null
+            // « mets le GPS » : il veut peut-être l'itinéraire.
+            if ("gps" in quoi && Regex("$METTRE|ouvre").matches(verbe)) return null
+            return changer(reglage, allumer)
+        }
+
+        private fun changer(r: Reglage, allumer: Boolean) = Commande(
+            r.label.substringBefore(" ("),
+            listOf(ActionSpec(type = ActionType.TOGGLE_SETTING, params = mapOf(ToggleSettingAction.PARAM_REGLAGE to r.cle, ToggleParam.KEY to if (allumer) ToggleParam.ON else ToggleParam.OFF), critical = true)),
+            if (allumer) r.allume else r.eteint
+        )
+
+        private fun tourner(allumer: Boolean) = Commande(
+            "Rotation automatique",
+            listOf(ActionSpec(type = ActionType.TOGGLE_ROTATION, params = mapOf(ToggleParam.KEY to if (allumer) ToggleParam.ON else ToggleParam.OFF), critical = true)),
+            if (allumer) "Rotation automatique activée." else "Rotation bloquée."
+        )
 
         private fun bascule(n: String): Commande? {
             val m = BASCULE.matchEntire(n) ?: return null
@@ -1132,6 +1167,29 @@ class MoteurInterne(private val repertoire: Repertoire) {
         const val LAMPE = "(?:(?:la |ma |le )?(?:lampe(?: (?:torche|de poche|du telephone))?|torche|flash|lumiere(?: du telephone)?))"
         const val WIFI = "(?:(?:le |la )?(?:wi|oui|why) ?fi)"
         val BASCULE = Regex("(?:($ETEINDRE|$ALLUMER) )?($LAMPE|$WIFI|(?:le )?(?:blue?|bleu) ?tooth|(?:le |en )?mode avion|(?:le |en )?(?:mode )?ne pas deranger)")
+
+        // --- Réglages à deux positions (voir Reglage) ---
+        private const val TELEPHONE = "(?: (?:le |mon |ton |ce )?(?:telephone|tel|portable|ecran)(?= (?:en|sur) ))?"
+        const val QUITTER = "(?:$ETEINDRE|(?:sor(?:s|t|tir)|quitt(?:e|er)))"
+        private const val ECO = "(?:(?:mode )?(?:economiseur|economie|eco|economique|basse consommation|faible consommation)(?: (?:d |de |de la )?(?:energie|batterie|conso(?:mmation)?))?)"
+        const val ROTATION = "(?:rotation(?: (?:auto(?:matique)?|de l ecran|d ecran|ecran|du telephone))*)"
+        val REGLAGES = listOf(
+            // « économie » tout seul ne veut rien dire ; « économiseur », si.
+            Reglage.ECONOMIE to Regex("(?!economie$|eco$|economique$|basse|faible)$ECO"),
+            Reglage.SOMBRE to Regex("(?:mode|theme) (?:sombre|noir|nuit|fonce|dark)"),
+            Reglage.LOCALISATION to Regex("(?:geo ?)?localisation|gps|position gps"),
+            Reglage.DONNEES to Regex("donnees(?: (?:mobiles?|cellulaires?))?|data|(?:4|5) ?g|connexion mobile"),
+            Reglage.NFC to Regex("n ?f ?c|(?:paiement )?sans contact"),
+            Reglage.PARTAGE to Regex("partage de (?:la |ma )?(?:connexion|co)|point d acces(?: (?:wi ?fi|mobile))?|hot ?spot"),
+            Reglage.NOCTURNE to Regex("eclairage nocturne|filtre (?:a |de |de la |anti )?lumiere bleue|(?:mode )?(?:anti )?lumiere bleue")
+        )
+        val CHANGER = Regex(
+            "(?:($QUITTER|$ALLUMER|(?:re)?passe(?:r)?)(?: (?:moi|toi))?$TELEPHONE )?(?:le |la |les |l |mon |ma |mes |en |au |du |de l |de la |sur )?" +
+                "($ECO|$ROTATION|${REGLAGES.drop(1).joinToString("|") { it.second.pattern }})(?: (?:du |de mon |sur le |sur mon )(?:telephone|tel|portable))?"
+        )
+        val MODE_CLAIR = Regex("(?:(?:$ALLUMER|(?:re)?passe(?:r)?|revien(?:s|t))(?: (?:moi|toi))?$TELEPHONE )?(?:le |en |au |sur )?(?:mode|theme) (?:clair|jour|blanc)")
+        val ECONOMISER = Regex("(?:economis(?:e|er|es)|preserv(?:e|er)|menag(?:e|er))(?: (?:de )?(?:la |ma |l |mon )?(?:batterie|energie))")
+        val ROTATION_BLOQUEE = Regex("((?:de)?(?:bloqu|verrouill)(?:e|er|es)) (?:la |l )?(?:$ROTATION|orientation(?: de l ecran)?|ecran en (?:portrait|vertical))")
 
         /** « te connecte à… » : dans une explication, « tu actives le Bluetooth et te connectes à… ». */
         val RELIER = Regex(

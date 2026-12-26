@@ -39,6 +39,16 @@ class InterrupteursTest {
     }
 
     @Test
+    fun `l economie d energie, et rien d autre sur son ecran`() {
+        val fin = ligne("Désactiver lorsque la batterie est chargée")
+        val utiliser = Element("Utiliser l'économiseur de batterie", cochable = true, cliquable = true)
+        assertSame(utiliser, choisir(Element("", enfants = listOf(texte("Économiseur de batterie"), utiliser, fin)), Cible.ECONOMISEUR.mots))
+        // Pendant la charge, Android le grise : on le voit, pour le dire tout de suite.
+        val grise = Element("Utiliser l'économiseur de batterie", cochable = true, grise = true)
+        assertSame(grise, choisir(Element("", enfants = listOf(grise, fin)), Cible.ECONOMISEUR.mots))
+    }
+
+    @Test
     fun `au moindre doute, rien`() {
         assertNull(choisir(Element("", enfants = listOf(ligne("Données mobiles"), ligne("Itinérance"))), Cible.AVION.mots))
         assertNull("le titre ne suffit pas", choisir(Element("Mode avion", enfants = listOf(ligne("Itinérance"), ligne("Données"))), Cible.AVION.mots))

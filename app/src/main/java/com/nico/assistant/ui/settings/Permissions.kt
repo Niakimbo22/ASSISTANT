@@ -31,7 +31,7 @@ enum class Permission(val title: String, val why: String) {
     BLUETOOTH("Bluetooth", "Pour l'allumer ou le couper."),
     SILENCE("Couper le son", "Pour le silencieux et « Ne pas déranger »."),
     REGLAGES("Luminosité et rotation", "Pour baisser l'écran ou bloquer la rotation."),
-    ACCESSIBILITY("Pilotage de l'écran", "Pour le Wi-Fi, le Bluetooth, le mode avion et les captures.");
+    ACCESSIBILITY("Pilotage de l'écran", "Pour changer les réglages tout seul (Wi-Fi, économie d'énergie, mode sombre…) et faire des captures.");
 
     fun isGranted(context: Context): Boolean = when (this) {
         MICRO -> granted(context, Manifest.permission.RECORD_AUDIO)

@@ -4,6 +4,9 @@ import com.nico.assistant.action.ActionType
 import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.core.appareils.Appareil
 import com.nico.assistant.core.appareils.Genre
+import com.nico.assistant.core.apprentissage.Geste
+import com.nico.assistant.core.apprentissage.Repere
+import com.nico.assistant.core.apprentissage.Sorte
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -21,6 +24,8 @@ class MoteurInterneTest {
     ) : Repertoire {
         override fun ncos() = ncos
         var appareils = emptyList<Appareil>()
+        var appris = emptyList<Repere>()
+        override fun reperes() = appris
         override fun appareils() = appareils
         override fun contacts() = contacts
         override fun applis() = listOf(
@@ -251,6 +256,47 @@ class MoteurInterneTest {
         "active ne pas déranger" to "TOGGLE_DND on",
         "mets le téléphone en silencieux" to "SET_VOLUME ring 0"
     )
+
+    @Test
+    fun `les reglages, il les change au lieu de les ouvrir`() {
+        for (dit in listOf(
+            "met le mode économie d'énergie", "mets le mode économie d'énergie", "mets-moi le mode éco", "active l'économiseur de batterie", "passe en mode éco",
+            "mets le téléphone en économie d'énergie", "mets mon téléphone en mode économie de batterie", "mode économie d'énergie", "tu peux activer le mode économie d'énergie s'il te plaît",
+            "économise la batterie", "active l'économie d'énergie sur le téléphone", "mets-toi en mode économiseur d'énergie", "active le mode basse consommation", "mode éco"
+        )) assertEquals(dit, "TOGGLE_SETTING economie_energie on", resume(comprendre(dit)))
+        verifier(
+            "enlève le mode économie d'énergie" to "TOGGLE_SETTING economie_energie off",
+            "désactive l'économiseur de batterie" to "TOGGLE_SETTING economie_energie off",
+            "sors du mode éco" to "TOGGLE_SETTING economie_energie off",
+            "mets le mode sombre" to "TOGGLE_SETTING mode_sombre on",
+            "passe le téléphone en mode sombre" to "TOGGLE_SETTING mode_sombre on",
+            "désactive le thème sombre" to "TOGGLE_SETTING mode_sombre off",
+            "remets le mode clair" to "TOGGLE_SETTING mode_sombre off",
+            "coupe la localisation" to "TOGGLE_SETTING localisation off",
+            "active le GPS" to "TOGGLE_SETTING localisation on",
+            "active les données mobiles" to "TOGGLE_SETTING donnees_mobiles on",
+            "coupe la 4G" to "TOGGLE_SETTING donnees_mobiles off",
+            "active le NFC" to "TOGGLE_SETTING nfc on",
+            "active le partage de connexion" to "TOGGLE_SETTING partage_connexion on",
+            "mets le filtre de lumière bleue" to "TOGGLE_SETTING eclairage_nocturne on",
+            "bloque la rotation" to "TOGGLE_ROTATION off",
+            "débloque la rotation de l'écran" to "TOGGLE_ROTATION on",
+            "active la rotation automatique" to "TOGGLE_ROTATION on",
+            "coupe le wifi et active le mode éco" to "TOGGLE_WIFI off | TOGGLE_SETTING economie_energie on",
+            "coupe le bluetooth et la localisation" to "TOGGLE_BLUETOOTH off | TOGGLE_SETTING localisation off"
+        )
+        // Le montrer, ou en parler, ce n'est pas le changer.
+        verifier("ouvre les réglages de la batterie" to "OPEN_SETTINGS batterie")
+        laisser("c'est quoi le mode économie d'énergie", "est-ce que le mode éco est activé", "n'active pas le mode éco", "localisation", "mets le GPS", "économie", "mets l'économie", "active le mode éco à 20 %", "active l'économiseur de données")
+    }
+
+    @Test
+    fun `ce qu il avait appris a ouvrir ne l empeche pas de le faire`() {
+        val ouvrir = listOf(Geste(ActionType.OPEN_SETTINGS, mapOf("screen" to "batterie")))
+        telephone.appris = listOf(Repere(Sorte.PHRASE, "gere la batterie au mieux", "Réglages", gestes = ouvrir), Repere(Sorte.PHRASE, "montre la batterie", "Réglages", gestes = ouvrir))
+        laisser("gère la batterie au mieux")
+        verifier("montre la batterie" to "OPEN_SETTINGS batterie")
+    }
 
     @Test
     fun `connecter un appareil`() {
