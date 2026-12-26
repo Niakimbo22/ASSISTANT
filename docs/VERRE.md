@@ -11,12 +11,19 @@ restent celles d'`IosColors` : le verre n'ajoute que de la lumière.
 - **Coloré** (bouton bleu, dégradé de l'orbe, pictogramme) : `verreTeinte(forme, couleur)`.
 - **Liste paresseuse** : `verreRang(premier, dernier)`, une seule grande carte.
 - **Feuille, alerte, carte sur une autre appli** : `verreFenetre(forme, floute)`, presque plein sans flou.
+- **Réponse de Talos** : `verreReponse(rayon, lueur, ecran)`. Sur une autre appli, entourer l'activité
+  de `SurUneAppli(this) { }` : Android floute l'appli dans une fenêtre glissée sous la carte
+  (`FlouCarte`). Refusé par le téléphone : carte presque pleine.
+- **Photo** : `verreBord(forme)` par-dessus, légende en `verreSurPhoto`.
 - **Message éphémère** : `mobile(cle) { }`, le doigt le déplace ou le chasse.
 
 ## Règles
 
 - Jamais deux textes l'un sur l'autre : `IosScreen` efface la liste sous la barre du haut.
 - Aucune surface plate dans un nouvel écran ; aucune couleur nouvelle non plus.
+
+Relire les réponses sans téléphone : `FONDS=<dossier de PNG> ./gradlew testDebugUnitTest -Pcaptures
+--tests '*ApercuReponses*'` (images dans `app/build/captures/reponses`).
 
 ## Compatibilité
 

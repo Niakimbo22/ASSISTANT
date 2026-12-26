@@ -3,6 +3,8 @@
 Le verre des apps NC.OS, dosé à 80 % (`DoseVerre`), sans toucher aux couleurs de Talos.
 Règles et composants : `docs/VERRE.md`. Haze, devenu inutile, est retiré.
 
+Les réponses aussi : carte, bulles de la discussion, météo, minuteur, photos, mots importants.
+
 ---
 
 # Refonte « iOS » et Talos — décembre 2026

@@ -3,7 +3,6 @@ package com.nico.assistant
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -28,13 +27,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.Backend
@@ -42,23 +40,22 @@ import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.wake.TalosService
-import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.maj.PiloteMiseAJour
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.shizuku.ShizukuManager
-import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ui.connaissance.ConnaissanceScreen
 import com.nico.assistant.ui.ecrire.rememberEcrit
 import com.nico.assistant.ui.editor.EditorScreen
+import com.nico.assistant.ui.editor.EditorViewModel
 import com.nico.assistant.ui.ia.AccueilIaScreen
 import com.nico.assistant.ui.ia.ReglagesIaScreen
-import com.nico.assistant.ui.editor.EditorViewModel
 import com.nico.assistant.ui.list.AutomationListScreen
 import com.nico.assistant.ui.list.AutomationListViewModel
 import com.nico.assistant.ui.logs.LogsScreen
 import com.nico.assistant.ui.logs.LogsViewModel
 import com.nico.assistant.ui.maj.BandeauMiseAJour
 import com.nico.assistant.ui.maj.OuvrirInstallation
-import com.nico.assistant.ui.connaissance.ConnaissanceScreen
 import com.nico.assistant.ui.ncos.NcosScreen
 import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
 import com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen
@@ -73,12 +70,15 @@ import com.nico.assistant.ui.settings.rememberResumeCount
 import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.IosAlert
 import com.nico.assistant.ui.theme.IosAlertButton
-import com.nico.assistant.ui.theme.barresSelon
 import com.nico.assistant.ui.theme.IosBackground
 import com.nico.assistant.ui.theme.IosMotion
 import com.nico.assistant.ui.theme.NicoAssistantTheme
+import com.nico.assistant.ui.theme.barresSelon
+import com.nico.assistant.ui.theme.rememberEtatVerre
+import com.nico.assistant.ui.theme.sourceVerre
 import com.nico.assistant.ui.voice.ListeningIsland
 import com.nico.assistant.ui.voice.VoiceViewModel
+import kotlinx.coroutines.delay
 
 /**
  * Activité unique de l'appli (Compose). Ouverte par l'icône, la tuile, le widget, le raccourci
@@ -355,6 +355,15 @@ private fun AppRoot(
         }
     }
 
+    // L'écran passe sous la carte de Talos, le temps qu'elle est là (et finisse de glisser).
+    val ecran = rememberEtatVerre()
+    var sousLaCarte by remember { mutableStateOf(false) }
+    val carteLa = voiceState !is AssistantState.Idle
+    LaunchedEffect(carteLa) {
+        if (!carteLa) delay(600)
+        sousLaCarte = carteLa
+    }
+
     IosBackground {
         AnimatedContent(
             targetState = screen,
@@ -369,7 +378,7 @@ private fun AppRoot(
                 }
             },
             label = "navigation",
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.fillMaxSize().then(if (sousLaCarte) Modifier.sourceVerre(ecran) else Modifier)
         ) { current ->
             etats.SaveableStateProvider(current.name) {
                 when (current) {
@@ -488,6 +497,7 @@ private fun AppRoot(
                 onInterrompre = voiceViewModel::interrompre,
                 onRetry = voiceViewModel::reessayer,
                 ecrit = ecrit,
+                ecran = ecran,
                 onChoose = voiceViewModel::choose,
                 onConfirm = voiceViewModel::confirm,
                 // La phrase non reconnue ouvre l'éditeur déjà pré-rempli : le catalogue se

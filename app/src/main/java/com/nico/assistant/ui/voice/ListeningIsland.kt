@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -75,15 +74,18 @@ import com.nico.assistant.ui.reponse.CartesDuHaut
 import com.nico.assistant.ui.reponse.PleinEcran
 import com.nico.assistant.ui.reponse.TexteRiche
 import com.nico.assistant.ui.theme.ActionIconTile
+import com.nico.assistant.ui.theme.EtatVerre
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosMotion
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
+import com.nico.assistant.ui.theme.rememberEtatVerre
 import com.nico.assistant.ui.theme.rememberHaptics
-import com.nico.assistant.ui.theme.verreFenetre
+import com.nico.assistant.ui.theme.sourceVerre
 import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreReponse
 import com.nico.assistant.ui.theme.verreTeinte
 import kotlinx.coroutines.delay
 
@@ -105,7 +107,9 @@ fun BoxScope.ListeningIsland(
     /** Toucher la réponse coupe Talos, qui réécoute. */
     onInterrompre: () -> Unit = {},
     /** De quoi écrire à Talos ; `null` : la carte ne sait qu'écouter. */
-    ecrit: Ecrit? = null
+    ecrit: Ecrit? = null,
+    /** L'écran de Talos sur lequel la carte se pose ; `null` : une autre appli. */
+    ecran: EtatVerre? = null
 ) {
     val haptics = rememberHaptics()
 
@@ -149,7 +153,9 @@ fun BoxScope.ListeningIsland(
 
     // Au clavier, la réponse reste affichée longtemps : la lumière s'éteint une fois qu'elle est là.
     val lue = ecrit?.actif == true && (state as? AssistantState.Answered)?.enCours == false
-    LisereLumineux(if (lue) AssistantState.Idle else state, Modifier.matchParentSize())
+    // La lumière du tour passe aussi au travers de la carte.
+    val lueur = rememberEtatVerre()
+    LisereLumineux(if (lue) AssistantState.Idle else state, Modifier.matchParentSize().sourceVerre(lueur))
 
     AnimatedVisibility(
         visible = state !is AssistantState.Idle && !pleine,
@@ -161,13 +167,11 @@ fun BoxScope.ListeningIsland(
             .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
     ) {
         val colors = Ios.colors
-        val shape = RoundedCornerShape(30.dp)
         Column(
             Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .shadow(24.dp, shape)
-                .verreFenetre(shape, floute = false, couleur = if (colors.isDark) Color(0xFF241A33) else Color.White)
+                .verreReponse(30.dp, lueur, ecran)
                 // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
                 // Pendant une réponse, il coupe la parole à Talos.
                 .clickable(interactionSource = null, indication = null, onClick = onInterrompre)
@@ -433,7 +437,7 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
             else -> answer.brain
         },
         style = IosType.caption,
-        color = colors.tertiaryLabel
+        color = colors.secondaryLabel
     )
 }
 

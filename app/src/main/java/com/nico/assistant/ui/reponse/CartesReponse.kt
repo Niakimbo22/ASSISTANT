@@ -36,9 +36,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -56,7 +54,12 @@ import com.nico.assistant.ia.savoir.ImageWeb
 import com.nico.assistant.ia.savoir.Recherche
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosType
+import com.nico.assistant.ui.theme.rememberEtatVerre
+import com.nico.assistant.ui.theme.sourceVerre
+import com.nico.assistant.ui.theme.verreBord
 import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreSurPhoto
+import com.nico.assistant.ui.theme.verreTeinte
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -129,13 +132,13 @@ private fun Photos(images: List<ImageWeb>, surTouche: (Int) -> Unit) {
 @Composable
 private fun UnePhoto(image: ImageWeb, modifier: Modifier, surTouche: () -> Unit) {
     val photo by produceState(Photo.gardee(image.url), image.url) { value = Photo.charger(image.url) }
-    Box(modifier.clip(RoundedCornerShape(20.dp)).background(Ios.colors.fill).clickable(onClick = surTouche)) {
-        photo?.let { Image(it.asImageBitmap(), image.titre, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-        Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
-                .padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 9.dp)
-        ) {
+    val dessous = rememberEtatVerre()
+    val forme = RoundedCornerShape(24.dp)
+    Box(modifier.verrePose(forme, Ios.colors.fill).clickable(onClick = surTouche)) {
+        Box(Modifier.fillMaxSize().sourceVerre(dessous)) { photo?.let { Image(it.asImageBitmap(), image.titre, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+        Box(Modifier.matchParentSize().verreBord(forme))
+        // La légende flotte sur la photo, dans sa propre goutte.
+        Column(Modifier.align(Alignment.BottomStart).padding(8.dp).verreSurPhoto(RoundedCornerShape(17.dp), dessous).padding(horizontal = 13.dp, vertical = 7.dp)) {
             Text(image.titre, style = IosType.subheadline.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(image.credit, style = IosType.caption, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -235,7 +238,7 @@ private val RougeNothing = Color(0xFFD71921)
 
 @Composable
 private fun CarteHorloge(carte: Carte.Horloge) {
-    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(22.dp), Color(0xFF131416)).padding(horizontal = 18.dp, vertical = 16.dp)) {
+    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(24.dp), Color(0xFF0B0C0E).copy(alpha = if (Ios.colors.isDark) 0.62f else 0.82f), epais = true, texteBlanc = true).padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(7.dp).height(7.dp).background(RougeNothing, RoundedCornerShape(50)))
             Text(carte.legende, style = IosType.subheadline, color = Color.White.copy(alpha = 0.66f), modifier = Modifier.padding(start = 8.dp), maxLines = 1)
@@ -276,7 +279,7 @@ private fun BullePing(carte: Carte.Bulle) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Text(
             carte.texte, style = IosType.body, color = Color.White,
-            modifier = Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)).background(Color(0xFF0A84FF)).padding(horizontal = 14.dp, vertical = 9.dp)
+            modifier = Modifier.widthIn(max = 280.dp).verreTeinte(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), Color(0xFF0A84FF).copy(alpha = 0.92f), texteBlanc = true).padding(horizontal = 14.dp, vertical = 9.dp)
         )
         Text(
             if (carte.destinataire.isBlank()) "Envoyé" else "Envoyé à ${carte.destinataire}",

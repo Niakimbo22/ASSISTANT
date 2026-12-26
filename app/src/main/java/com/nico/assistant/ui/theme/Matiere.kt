@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
@@ -42,11 +43,15 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
 import java.util.function.Consumer
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 
 /*
@@ -81,7 +86,9 @@ internal fun DrawScope.dessinerMatiere(contour: Outline, clair: Boolean, epais: 
  */
 internal fun DrawScope.dessinerEpaisseur(contour: Outline, clair: Boolean, force: Float) {
     val petit = size.minDimension
-    val bord = (petit * 0.22f).coerceIn(3.dp.toPx(), 13.dp.toPx())
+    // Une grande carte a le bord fin : large comme celui d'un bouton, il ferait un cadre.
+    val grand = petit > 90.dp.toPx()
+    val bord = if (grand) 3.5.dp.toPx() else (petit * 0.22f).coerceIn(3.dp.toPx(), 13.dp.toPx())
     // Des traits de plus en plus larges, presque transparents : un dégradé qui suit la forme.
     val ombre = if (clair) Encre.copy(alpha = 0.020f * force) else Color.Black.copy(alpha = 0.055f * force)
     for (i in 1..PasEpaisseur) drawOutline(contour, ombre, style = Stroke(bord * 2f * i / PasEpaisseur))
@@ -148,18 +155,18 @@ private val IosColors.voileCarte: Color get() = if (isDark) cell.copy(alpha = ce
 
 /** Verre posé sur le fond (carte, champ, bouton gris) : rien à flouter, donc presque gratuit. */
 @Composable
-fun Modifier.verrePose(forme: Shape, couleur: Color = Ios.colors.voileCarte, epais: Boolean = false): Modifier = verrePeint(forme, SolidColor(couleur), epais)
+fun Modifier.verrePose(forme: Shape, couleur: Color = Ios.colors.voileCarte, epais: Boolean = false, texteBlanc: Boolean = false): Modifier = verrePeint(forme, SolidColor(couleur), epais, texteBlanc)
 
-/** Verre coloré : le dégradé ou la couleur de Talos, avec la lumière du verre par-dessus. */
+/** Verre coloré : le dégradé ou la couleur de Talos, avec la lumière du verre par-dessus. [texteBlanc] : reflets doux même en clair, pour qu'il reste lisible. */
 @Composable
-fun Modifier.verreTeinte(forme: Shape, couleur: Color): Modifier = verrePeint(forme, SolidColor(couleur), epais = true)
-
-@Composable
-fun Modifier.verreTeinte(forme: Shape, degrade: Brush): Modifier = verrePeint(forme, degrade, epais = true)
+fun Modifier.verreTeinte(forme: Shape, couleur: Color, texteBlanc: Boolean = false): Modifier = verrePeint(forme, SolidColor(couleur), epais = true, texteBlanc)
 
 @Composable
-private fun Modifier.verrePeint(forme: Shape, peinture: Brush, epais: Boolean): Modifier {
-    val clair = !Ios.colors.isDark
+fun Modifier.verreTeinte(forme: Shape, degrade: Brush, texteBlanc: Boolean = false): Modifier = verrePeint(forme, degrade, epais = true, texteBlanc)
+
+@Composable
+private fun Modifier.verrePeint(forme: Shape, peinture: Brush, epais: Boolean, texteBlanc: Boolean): Modifier {
+    val clair = !Ios.colors.isDark && !texteBlanc
     return this.clip(forme).drawWithCache {
         val contour = forme.createOutline(size, layoutDirection, this)
         onDrawBehind {
@@ -176,6 +183,33 @@ fun Modifier.verreFlottant(forme: Shape): Modifier {
     val etat = LocalVerreContenu.current ?: return verrePose(forme, epais = true)
     val voile = if (colors.isDark) Color(0xFF33264A).copy(alpha = 0.48f) else Color.White.copy(alpha = 0.36f)
     return verreSur(etat, forme, voile, !colors.isDark, if (colors.isDark) Color(0xFF1C1430) else colors.backgroundTop)
+}
+
+/**
+ * La carte où Talos répond : [lueur] (la lumière du tour) et l'écran derrière passent au travers,
+ * très floutés, sous un voile assez dense pour lire sur n'importe quoi. Dans Talos, l'écran est
+ * [ecran] ; sur une autre appli, c'est Android qui la floute ([FlouCarte]). Sans l'un ni l'autre,
+ * la carte est presque pleine.
+ */
+@Composable
+fun Modifier.verreReponse(rayon: Dp, lueur: EtatVerre? = null, ecran: EtatVerre? = null): Modifier {
+    val colors = Ios.colors
+    val forme = RoundedCornerShape(rayon)
+    val appli = LocalFlouCarte.current
+    val dansTalos = LocalFondVerre.current != null
+    val rayonPx = with(LocalDensity.current) { rayon.toPx() }
+    DisposableEffect(appli) { onDispose { appli?.oublier() } }
+    val suivi = if (appli == null || dansTalos) this else this.onGloballyPositioned { c ->
+        val coin = c.positionInWindow()
+        appli.suivre(coin.x.roundToInt(), coin.y.roundToInt(), c.size.width, c.size.height, rayonPx)
+    }
+    val voile = if (colors.isDark) Color(0xFF20162F).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.44f)
+    return when {
+        dansTalos && lueur != null -> verreSur(lueur, forme, voile, !colors.isDark, if (colors.isDark) Color(0xFF1C1430) else colors.backgroundTop, FlouReponse, ecran)
+        appli?.actif != true -> suivi.shadow(24.dp, forme).verreFenetre(forme, floute = false, couleur = if (colors.isDark) Color(0xFF241A33) else Color.White)
+        lueur != null -> suivi.verreSur(lueur, forme, voile, !colors.isDark, Color.Transparent, FlouReponse)
+        else -> suivi.ombreVerre(forme, !colors.isDark).verrePose(forme, voile, epais = true)
+    }
 }
 
 /** La goutte qui glisse sous le choix d'un contrôle segmenté. */
@@ -245,6 +279,18 @@ fun flouDerriereFenetre(): Boolean {
 @Composable
 fun Modifier.verreFenetre(forme: Shape, floute: Boolean, couleur: Color = Ios.colors.sheet): Modifier =
     verrePose(forme, couleur.copy(alpha = if (floute) 0.76f else 0.97f), epais = false)
+
+/** Une légende posée sur une photo : toujours sombre, le texte y est blanc. */
+@Composable
+internal fun Modifier.verreSurPhoto(forme: Shape, photo: EtatVerre): Modifier = verreSur(photo, forme, Color.Black.copy(alpha = 0.34f), clair = false, fond = Color(0xFF2A2A30))
+
+/** Le bord du verre par-dessus une image, sans la voiler. */
+internal fun Modifier.verreBord(forme: Shape): Modifier = drawWithCache {
+    val contour = forme.createOutline(size, layoutDirection, this)
+    onDrawBehind {
+        drawOutline(contour, Brush.linearGradient(0f to Color.White.copy(alpha = 0.75f * DoseVerre), 0.3f to Color.White.copy(alpha = 0.12f), 0.7f to Color.White.copy(alpha = 0.12f), 1f to Color.White.copy(alpha = 0.55f * DoseVerre), start = Offset.Zero, end = Offset(size.width, size.height)), style = Stroke(2.6.dp.toPx()))
+    }
+}
 
 /** Appui sur un verre : lumière qui naît sous le doigt, et bouton qui gonfle un peu (iOS 26). */
 @Stable
