@@ -34,7 +34,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,6 +55,7 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verrePose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -67,9 +67,11 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("🔋", "« Mets le mode économie d'énergie »", "Je le fais moi-même, au lieu de t'ouvrir les réglages"),
-    Nouveaute("🌙", "D'autres réglages aussi", "Mode sombre, localisation, données mobiles, NFC, partage de connexion, éclairage nocturne, rotation"),
-    Nouveaute("🔙", "Je vais au bout", "Quand tu m'écris, je ne m'arrête plus au milieu des réglages : je change, puis je reviens")
+    Nouveaute("🔋", "« Mets le mode économie d'énergie »", "Je le fais moi-même, au lieu de t'ouvrir les réglages. Pareil quand tu me l'écris"),
+    Nouveaute("🌙", "D'autres réglages aussi", "Mode sombre, localisation, données mobiles, partage de connexion, NFC, rotation"),
+    Nouveaute("🫧", "Je passe au verre liquide", "Mêmes couleurs, avec des boutons et des cartes qui laissent passer la lumière"),
+    Nouveaute("👆", "Un message te gêne ?", "« Supprimé · Annuler » se déplace, ou se lance sur le côté"),
+    Nouveaute("🗣️", "Je te lis tes notes", "Dans Trace, maintiens une note et touche « Talos me la lit ». Je n'en garde rien")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */
@@ -220,8 +222,7 @@ private fun BoutonQuiSeRemplit(pret: Boolean, avance: () -> Float, onClick: () -
     Box(
         modifier
             .height(52.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.fill)
+            .verrePose(RoundedCornerShape(26.dp), colors.fill, epais = true)
             .drawBehind { drawRect(Brush.horizontalGradient(Lumiere), size = Size(size.width * avance(), size.height)) }
             .clickable(enabled = pret, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center

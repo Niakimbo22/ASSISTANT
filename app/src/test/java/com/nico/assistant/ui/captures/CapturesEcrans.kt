@@ -79,7 +79,7 @@ class CapturesEcrans {
         compose.mainClock.advanceTimeBy(1_500 + plusMs)
         val vue = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
-        vue.draw(android.graphics.Canvas(bitmap))
+        dessinerCommeUnTelephone(vue, bitmap)
         val dossier = File("build/captures").apply { mkdirs() }
         File(dossier, "$nom.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -227,7 +227,7 @@ class CapturesEcrans {
         capture("66-question-feuille", Appearance.LIGHT) { com.nico.assistant.ui.editor.QuestionSheet(vm.draft.value.actions.single(), emptyList(), { true }, {}, {}) }
         val vue = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!.window!!.decorView
         val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
-        vue.draw(android.graphics.Canvas(bitmap))
+        dessinerCommeUnTelephone(vue, bitmap)
         File("build/captures/66-question-feuille.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -531,7 +531,7 @@ class CapturesEcrans {
             compose.mainClock.advanceTimeBy(1_000)
             val vue = compose.activity.window.decorView
             val bitmap = Bitmap.createBitmap(vue.width, vue.height, Bitmap.Config.ARGB_8888)
-            vue.draw(android.graphics.Canvas(bitmap))
+            dessinerCommeUnTelephone(vue, bitmap)
             val dossier = File("build/captures/film").apply { mkdirs() }
             File(dossier, "${tableau.ordinal + 1}-${tableau.name.lowercase()}-${if (clair) "clair-" else ""}${"%05d".format(ms)}.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
@@ -790,5 +790,10 @@ class CapturesEcrans {
     @Test
     fun copieKeepRatee() = capture("copie-keep-ratee", Appearance.LIGHT) {
         com.nico.assistant.ui.ncos.EcranCopieKeep(com.nico.assistant.ui.ncos.EtapeKeep.RATE, {}, {}, {})
+    }
+
+    @Test
+    fun lectureNote() = capture("lecture-note", Appearance.DARK) {
+        com.nico.assistant.ui.ncos.CarteLecture("Pare-feux", "Les règles se lisent de haut en bas. La première qui correspond gagne.") {}
     }
 }

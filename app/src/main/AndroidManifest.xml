@@ -144,6 +144,19 @@
             </intent-filter>
         </activity>
 
+        <!-- « Talos me la lit », depuis une note de Trace (NC.OS) : une carte qui lit et s'en va. -->
+        <activity
+            android:name=".ui.ncos.LectureNoteActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.NicoAssistant.Assist">
+            <intent-filter>
+                <action android:name="com.nico.talos.action.LIRE_NOTE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <!-- Talos assistant par défaut : appui long sur le bouton power (ou bouton de casque),
              la carte d'écoute s'ouvre par-dessus l'appli en cours. -->
         <activity

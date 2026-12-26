@@ -156,17 +156,17 @@ object IosType {
 object IosMetrics {
     /** Marge horizontale des listes groupées « inset ». */
     val ScreenPadding = 16.dp
-    /** Rayon des cartes de liste (iOS 17+). */
-    val CellRadius = 12.dp
+    /** Rayon des cartes de liste (iOS 26). */
+    val CellRadius = 22.dp
     val CellMinHeight = 48.dp
     val CellPaddingH = 16.dp
     val CellPaddingV = 11.dp
     /** Carré coloré des pictogrammes (Réglages). */
     val IconTile = 30.dp
-    val IconTileRadius = 7.dp
+    val IconTileRadius = 8.5.dp
     /** Espace entre deux sections. */
     val SectionGap = 34.dp
-    val SheetRadius = 14.dp
+    val SheetRadius = 34.dp
     val Hairline = 0.5.dp
 }
 
