@@ -267,7 +267,7 @@ private fun BulleToi(texte: String, onCorriger: (() -> Unit)?) {
         Text(
             texte, style = IosType.body, color = Color.White,
             modifier = Modifier
-                .verreTeinte(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp), BLEU_BULLE)
+                .verreTeinte(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp), BLEU_BULLE, texteBlanc = true)
                 .then(if (onCorriger == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Corriger", onClick = onCorriger))
                 .padding(horizontal = 15.dp, vertical = 10.dp)
         )

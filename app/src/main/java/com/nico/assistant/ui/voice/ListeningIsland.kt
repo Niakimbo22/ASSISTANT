@@ -74,6 +74,7 @@ import com.nico.assistant.ui.reponse.CartesDuHaut
 import com.nico.assistant.ui.reponse.PleinEcran
 import com.nico.assistant.ui.reponse.TexteRiche
 import com.nico.assistant.ui.theme.ActionIconTile
+import com.nico.assistant.ui.theme.EtatVerre
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBarButton
 import com.nico.assistant.ui.theme.IosMotion
@@ -106,7 +107,9 @@ fun BoxScope.ListeningIsland(
     /** Toucher la réponse coupe Talos, qui réécoute. */
     onInterrompre: () -> Unit = {},
     /** De quoi écrire à Talos ; `null` : la carte ne sait qu'écouter. */
-    ecrit: Ecrit? = null
+    ecrit: Ecrit? = null,
+    /** L'écran de Talos sur lequel la carte se pose ; `null` : une autre appli. */
+    ecran: EtatVerre? = null
 ) {
     val haptics = rememberHaptics()
 
@@ -164,12 +167,11 @@ fun BoxScope.ListeningIsland(
             .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
     ) {
         val colors = Ios.colors
-        val shape = RoundedCornerShape(30.dp)
         Column(
             Modifier
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
-                .verreReponse(shape, lueur)
+                .verreReponse(30.dp, lueur, ecran)
                 // Un toucher sur la carte reste sur la carte (sinon il fermerait la vue d'assistant).
                 // Pendant une réponse, il coupe la parole à Talos.
                 .clickable(interactionSource = null, indication = null, onClick = onInterrompre)

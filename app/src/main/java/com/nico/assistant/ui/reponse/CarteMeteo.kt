@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import com.nico.assistant.ia.savoir.Ciel
 import com.nico.assistant.ia.savoir.DonneesMeteo
 import com.nico.assistant.ia.savoir.JourMeteo
+import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.verrePose
 import com.nico.assistant.ui.theme.verreTeinte
@@ -46,7 +47,7 @@ internal fun CarteMeteo(m: DonneesMeteo, entiere: Boolean = false, surTouche: ((
     Column(
         Modifier.fillMaxWidth()
             // En plein écran, le ciel est déjà derrière.
-            .then(if (entiere) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier.verreTeinte(RoundedCornerShape(24.dp), Brush.verticalGradient(couleursCiel(ciel, estJour).map { it.copy(alpha = 0.80f) })))
+            .then(if (entiere) Modifier.clip(RoundedCornerShape(24.dp)) else Modifier.verreTeinte(RoundedCornerShape(24.dp), Brush.verticalGradient(couleursCiel(ciel, estJour).map { it.copy(alpha = if (Ios.colors.isDark) 0.80f else 0.90f) }), texteBlanc = true))
             .then(if (surTouche != null) Modifier.clickable(onClick = surTouche) else Modifier)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -88,7 +89,7 @@ internal fun CarteMeteo(m: DonneesMeteo, entiere: Boolean = false, surTouche: ((
 
 @Composable
 private fun Verre(contenu: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(18.dp), Color.Black.copy(alpha = 0.20f))) { contenu() }
+    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(18.dp), Color.Black.copy(alpha = 0.20f), texteBlanc = true)) { contenu() }
 }
 
 @Composable

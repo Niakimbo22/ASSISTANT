@@ -1,7 +1,7 @@
 package com.nico.assistant.ui.assist
 
-import android.content.Context
 import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -32,15 +32,16 @@ import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.prefs.Prefs
-import kotlinx.coroutines.delay
 import com.nico.assistant.ui.ecrire.rememberEcrit
 import com.nico.assistant.ui.theme.Appearance
 import com.nico.assistant.ui.theme.NicoAssistantTheme
+import com.nico.assistant.ui.theme.SurUneAppli
 import com.nico.assistant.ui.theme.barresSelon
 import com.nico.assistant.ui.voice.ListeningIsland
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -69,7 +70,7 @@ class AssistActivity : ComponentActivity() {
         if (savedInstanceState == null) ecouterSiBesoin(intent)
 
         setContent {
-            NicoAssistantTheme(appearance) {
+            NicoAssistantTheme(appearance) { SurUneAppli(this@AssistActivity) {
                 val state by AssistantSession.state.collectAsState()
                 var started by remember { mutableStateOf(false) }
 
@@ -113,7 +114,7 @@ class AssistActivity : ComponentActivity() {
                         }
                     )
                 }
-            }
+            } }
         }
     }
 

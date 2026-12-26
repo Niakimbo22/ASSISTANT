@@ -99,10 +99,10 @@ private val FlouVerre = 6.dp
 internal val FlouReponse = 18.dp
 
 /** Verre qui flotte au-dessus de [etat] : flou, bords courbes, teinte [voile] et matière. */
-internal fun Modifier.verreSur(etat: EtatVerre, forme: Shape, voile: Color, clair: Boolean, fond: Color, flou: Dp = FlouVerre): Modifier = this
+internal fun Modifier.verreSur(etat: EtatVerre, forme: Shape, voile: Color, clair: Boolean, fond: Color, flou: Dp = FlouVerre, milieu: EtatVerre? = null): Modifier = this
     .ombreVerre(forme, clair)
     .clip(forme)
-    .then(ElementVerre(etat, forme, voile, clair, fond, flou))
+    .then(ElementVerre(etat, forme, voile, clair, fond, flou, milieu))
 
 private data class ElementSource(val etat: EtatVerre) : ModifierNodeElement<NoeudSource>() {
     override fun create() = NoeudSource(etat)
@@ -164,8 +164,9 @@ private data class ElementVerre(
     val clair: Boolean,
     val fond: Color,
     val flou: Dp,
+    val milieu: EtatVerre?,
 ) : ModifierNodeElement<NoeudVerre>() {
-    override fun create() = NoeudVerre(etat, forme, voile, clair, fond, flou)
+    override fun create() = NoeudVerre(etat, forme, voile, clair, fond, flou, milieu)
     override fun update(node: NoeudVerre) {
         node.etat = etat
         node.forme = forme
@@ -173,6 +174,7 @@ private data class ElementVerre(
         node.clair = clair
         node.fond = fond
         node.flou = flou
+        node.milieu = milieu
         node.oublier()
         node.invalidateDraw()
     }
@@ -189,6 +191,8 @@ private class NoeudVerre(
     var clair: Boolean,
     var fond: Color,
     var flou: Dp,
+    /** Entre le fond et [etat] : l'écran sur lequel une carte se pose. */
+    var milieu: EtatVerre?,
 ) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode, CompositionLocalConsumerModifierNode {
     private var calque: GraphicsLayer? = null
     private var place by mutableStateOf(Offset.Zero)
@@ -228,6 +232,7 @@ private class NoeudVerre(
                 c.record(size = IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())) {
                     drawRect(fond)
                     dessous?.let { poser(it) }
+                    milieu?.let { poser(it) }
                     poser(etat)
                 }
                 drawLayer(c)

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,9 +37,10 @@ import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosFilledButton
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.NicoAssistantTheme
+import com.nico.assistant.ui.theme.SurUneAppli
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.barresSelon
-import com.nico.assistant.ui.theme.verreFenetre
+import com.nico.assistant.ui.theme.verreReponse
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -62,7 +62,7 @@ class LectureNoteActivity : ComponentActivity() {
         barresSelon(apparence)
         super.onCreate(savedInstanceState)
         lire(intent)
-        setContent { NicoAssistantTheme(apparence) { CarteLecture(titre, ligne, souci, ::finish) } }
+        setContent { NicoAssistantTheme(apparence) { SurUneAppli(this) { CarteLecture(titre, ligne, souci, ::finish) } } }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -120,7 +120,7 @@ fun CarteLecture(titre: String, ligne: String, souci: String?, onArreter: () -> 
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
-            Modifier.navigationBarsPadding().padding(10.dp).fillMaxWidth().verreFenetre(RoundedCornerShape(32.dp), floute = false)
+            Modifier.navigationBarsPadding().padding(10.dp).fillMaxWidth().verreReponse(32.dp)
                 .clickable(interactionSource = null, indication = null) {}.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {

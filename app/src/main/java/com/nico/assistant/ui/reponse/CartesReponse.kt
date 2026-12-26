@@ -238,7 +238,7 @@ private val RougeNothing = Color(0xFFD71921)
 
 @Composable
 private fun CarteHorloge(carte: Carte.Horloge) {
-    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(24.dp), Color(0xFF0B0C0E).copy(alpha = 0.62f), epais = true).padding(horizontal = 18.dp, vertical = 16.dp)) {
+    Column(Modifier.fillMaxWidth().verrePose(RoundedCornerShape(24.dp), Color(0xFF0B0C0E).copy(alpha = if (Ios.colors.isDark) 0.62f else 0.82f), epais = true, texteBlanc = true).padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(7.dp).height(7.dp).background(RougeNothing, RoundedCornerShape(50)))
             Text(carte.legende, style = IosType.subheadline, color = Color.White.copy(alpha = 0.66f), modifier = Modifier.padding(start = 8.dp), maxLines = 1)
@@ -279,7 +279,7 @@ private fun BullePing(carte: Carte.Bulle) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Text(
             carte.texte, style = IosType.body, color = Color.White,
-            modifier = Modifier.widthIn(max = 280.dp).verreTeinte(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), Color(0xFF0A84FF).copy(alpha = 0.88f)).padding(horizontal = 14.dp, vertical = 9.dp)
+            modifier = Modifier.widthIn(max = 280.dp).verreTeinte(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp), Color(0xFF0A84FF).copy(alpha = 0.92f), texteBlanc = true).padding(horizontal = 14.dp, vertical = 9.dp)
         )
         Text(
             if (carte.destinataire.isBlank()) "Envoyé" else "Envoyé à ${carte.destinataire}",
