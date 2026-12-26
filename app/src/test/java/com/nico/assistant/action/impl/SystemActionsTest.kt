@@ -176,6 +176,12 @@ class SystemActionsTest {
     @Test
     fun `sans aucun droit, l ecran s ouvre, sauf pendant la charge`() = runTest {
         brancher(false)
+        assertEquals("Failure(Ton téléphone n'a pas ce réglage : économie d'énergie.)", describe(economie(FakeShizuku(ready = false), "on")))
+        val reglages = android.content.ComponentName("com.android.settings", "com.android.settings.Economiseur")
+        shadowOf(application.packageManager).run {
+            addActivityIfNotPresent(reglages)
+            addIntentFilterForActivity(reglages, android.content.IntentFilter(Settings.ACTION_BATTERY_SAVER_SETTINGS).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+        }
         assertEquals("Success(Réglages ouverts : Économie d'énergie)", describe(economie(FakeShizuku(ready = false), "on")))
         assertEquals(Settings.ACTION_BATTERY_SAVER_SETTINGS, lastActivity().action)
         brancher(true)
