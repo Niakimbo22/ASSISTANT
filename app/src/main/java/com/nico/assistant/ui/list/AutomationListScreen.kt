@@ -1,8 +1,6 @@
 package com.nico.assistant.ui.list
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -61,13 +59,14 @@ import com.nico.assistant.ui.theme.IosScreen
 import com.nico.assistant.ui.theme.IosSearchField
 import com.nico.assistant.ui.theme.IosSection
 import com.nico.assistant.ui.theme.IosSectionGap
-import com.nico.assistant.ui.theme.IosSwitch
 import com.nico.assistant.ui.theme.IosToast
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verreFlottant
+import com.nico.assistant.ui.theme.verreTeinte
 import kotlinx.coroutines.delay
 
 /** Au-delà, la recherche apparaît sous le titre. */
@@ -372,7 +371,7 @@ private fun BoutonCreer(onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(if (pressed) IosMotion.PressedScale else 1f, IosMotion.bouncy(), label = "créer")
-    val forme = RoundedCornerShape(24.dp)
+    val forme = RoundedCornerShape(28.dp)
     Row(
         Modifier
             .padding(horizontal = IosMetrics.ScreenPadding)
@@ -380,13 +379,12 @@ private fun BoutonCreer(onClick: () -> Unit) {
             .fillMaxWidth()
             .scale(scale)
             .shadow(14.dp, forme, ambientColor = OrbColors.Violet, spotColor = OrbColors.Violet)
-            .clip(forme)
-            .background(Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
+            .verreTeinte(forme, Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 22.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(52.dp).verreTeinte(CircleShape, Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
             Icon(Symbols.Add, null, tint = Color.White, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.width(16.dp))
@@ -416,10 +414,7 @@ private fun androidx.compose.foundation.layout.BoxScope.BarreParler(
             Modifier
                 .weight(1f)
                 .height(60.dp)
-                .shadow(12.dp, CircleShape)
-                .clip(CircleShape)
-                .background(if (colors.isDark) Color(0xFF33264A) else Color.White)
-                .border(IosMetrics.Hairline, colors.separator, CircleShape)
+                .verreFlottant(CircleShape)
                 .clickable(role = Role.Button, onClick = onEcrire)
                 .padding(start = 22.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -446,8 +441,7 @@ private fun MicButton(listening: Boolean, level: Float, onClick: () -> Unit) {
             .scale(scale)
             .size(60.dp)
             .shadow(16.dp, CircleShape, ambientColor = OrbColors.Violet, spotColor = OrbColors.Violet)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
+            .verreTeinte(CircleShape, Brush.linearGradient(listOf(OrbColors.Magenta, OrbColors.Violet, OrbColors.Blue)))
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .semantics { if (listening) contentDescription = "Arrêter d'écouter" },
         contentAlignment = Alignment.Center

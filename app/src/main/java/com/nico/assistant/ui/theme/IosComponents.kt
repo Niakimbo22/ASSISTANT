@@ -5,20 +5,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -30,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -38,8 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,20 +43,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -119,8 +118,7 @@ fun IosSection(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(IosMetrics.CellRadius))
-                    .background(colors.cell)
+                    .verrePose(RoundedCornerShape(IosMetrics.CellRadius))
             ) {
                 scope.rows.forEachIndexed { index, row ->
                     if (index > 0) IosSeparator(separatorInset)
@@ -165,14 +163,11 @@ fun <T> LazyListScope.lignesIos(
     ligne: @Composable (T) -> Unit
 ) {
     itemsIndexed(lignes, key = { _, element -> cle(element) }, contentType = { _, _ -> "ligne" }) { index, element ->
-        val haut = if (index == 0) IosMetrics.CellRadius else 0.dp
-        val bas = if (index == lignes.lastIndex) IosMetrics.CellRadius else 0.dp
         Column(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = IosMetrics.ScreenPadding)
-                .clip(RoundedCornerShape(topStart = haut, topEnd = haut, bottomStart = bas, bottomEnd = bas))
-                .background(Ios.colors.cell)
+                .verreRang(index == 0, index == lignes.lastIndex)
         ) {
             if (index > 0) IosSeparator(separatorInset)
             ligne(element)
@@ -388,8 +383,7 @@ fun IosIconTile(
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * (IosMetrics.IconTileRadius / IosMetrics.IconTile)))
-            .background(if (dimmed) Ios.colors.gray.copy(alpha = 0.5f) else color),
+            .verreTeinte(RoundedCornerShape(size * (IosMetrics.IconTileRadius / IosMetrics.IconTile)), if (dimmed) Ios.colors.gray.copy(alpha = 0.5f) else color),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
@@ -433,8 +427,7 @@ private fun DessinInterrupteur(checked: Boolean, enabled: Boolean, modifier: Mod
         modifier = modifier
             .size(width = 51.dp, height = 31.dp)
             .alpha(if (enabled) 1f else 0.4f)
-            .clip(CircleShape)
-            .background(track)
+            .verreTeinte(CircleShape, track)
     ) {
         Box(
             Modifier
@@ -473,9 +466,8 @@ fun <T> IosSegmented(
         modifier
             .fillMaxWidth()
             .heightIn(min = 34.dp)
-            .clip(RoundedCornerShape(9.dp))
-            .background(colors.fill)
-            .padding(2.dp)
+            .verrePose(CircleShape, colors.fill)
+            .padding(3.dp)
     ) {
         BoxWithConstraints(Modifier.matchParentSize()) {
             val segment = maxWidth / options.size
@@ -485,8 +477,7 @@ fun <T> IosSegmented(
                     .offset(x = offset)
                     .width(segment)
                     .fillMaxHeight()
-                    .shadow(2.dp, RoundedCornerShape(7.dp))
-                    .background(if (colors.isDark) Color(0xFF636366) else Color.White, RoundedCornerShape(7.dp))
+                    .goutteVerre(CircleShape)
             )
         }
         Row(Modifier.fillMaxWidth()) {
@@ -662,10 +653,9 @@ fun IosSearchField(
     Row(
         modifier
             .fillMaxWidth()
-            .height(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.fill)
-            .padding(horizontal = 8.dp),
+            .height(44.dp)
+            .verrePose(CircleShape, colors.fill)
+            .padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Symbols.Search, null, tint = colors.secondaryLabel, modifier = Modifier.size(20.dp))
@@ -708,8 +698,7 @@ fun IosFilledButton(
         modifier
             .scale(scale)
             .heightIn(min = 50.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (enabled) color else Ios.colors.fill)
+            .then(if (enabled) Modifier.verreTeinte(CircleShape, color) else Modifier.verrePose(CircleShape, Ios.colors.fill))
             .clickable(enabled = enabled, interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.Center,
@@ -736,16 +725,24 @@ fun IosBarButton(
     contentDescription: String? = text
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val appui = rememberAppuiVerre(interaction)
+    // La zone touchable garde ses 44 dp ; le verre, lui, en fait 40.
     Row(
         modifier
             .heightIn(min = 44.dp)
-            .alpha(if (!enabled) 0.35f else if (pressed) 0.4f else 1f)
             .clickable(enabled = enabled, interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = 3.dp, vertical = 2.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .gonfle(appui)
+            .verreFlottant(CircleShape)
+            .halo(appui)
+            .heightIn(min = 40.dp)
+            .widthIn(min = 40.dp)
+            .padding(horizontal = if (text == null) 8.dp else 14.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (icon != null) Icon(icon, contentDescription = contentDescription, tint = color, modifier = Modifier.size(if (text == null) 26.dp else 24.dp))
+        if (icon != null) Icon(icon, contentDescription = contentDescription, tint = color, modifier = Modifier.size(if (text == null) 24.dp else 22.dp))
         if (text != null) {
             Text(text, style = if (bold) IosType.headline else IosType.body, color = color)
         }

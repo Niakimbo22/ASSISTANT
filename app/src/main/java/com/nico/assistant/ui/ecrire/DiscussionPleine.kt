@@ -10,7 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -84,11 +83,13 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.rememberHaptics
-import kotlinx.coroutines.delay
+import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreTeinte
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 /** La carte agrandie : toute la discussion, du plus ancien au plus récent, et le champ pour continuer. */
 @Composable
@@ -256,8 +257,7 @@ private fun BulleToi(texte: String, onCorriger: (() -> Unit)?) {
         Text(
             texte, style = IosType.body, color = Color.White,
             modifier = Modifier
-                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp))
-                .background(BLEU_BULLE)
+                .verreTeinte(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp), BLEU_BULLE)
                 .then(if (onCorriger == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Corriger", onClick = onCorriger))
                 .padding(horizontal = 15.dp, vertical = 10.dp)
         )
@@ -304,7 +304,7 @@ private fun Outil(icone: ImageVector, nom: String, actif: Boolean, onClick: () -
 private fun Pastille(texte: String, forte: Boolean, onClick: () -> Unit) {
     val colors = Ios.colors
     Box(
-        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).background(if (forte) colors.accent else colors.fill)
+        Modifier.heightIn(min = 44.dp).verreTeinte(RoundedCornerShape(50), if (forte) colors.accent else colors.fill)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) { Text(texte, style = IosType.headline, color = if (forte) Color.White else colors.label) }
@@ -354,8 +354,7 @@ private fun Accueil(modifier: Modifier, anciennes: List<Conversation>, onRouvrir
                     .padding(vertical = 5.dp)
                     .widthIn(max = 340.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.cell)
+                    .verrePose(RoundedCornerShape(22.dp))
                     .clickable(role = Role.Button) { onExemple(exemple) }
                     .padding(horizontal = 16.dp, vertical = 13.dp)
             )
@@ -400,7 +399,7 @@ private fun Historique(
 private fun Ligne(c: Conversation, quand: String, confirmer: Boolean, onClick: () -> Unit, onEffacer: (() -> Unit)?) {
     val colors = Ios.colors
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.cell).clickable(role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+        Modifier.fillMaxWidth().verrePose(RoundedCornerShape(22.dp)).clickable(role = Role.Button, onClick = onClick).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {

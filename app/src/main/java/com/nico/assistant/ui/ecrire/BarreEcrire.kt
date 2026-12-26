@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -36,7 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -64,6 +62,8 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.OrbColors
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreTeinte
 
 /** Ce que la carte sait faire au clavier, branché sur la session d'écoute. */
 class Ecrit(
@@ -186,8 +186,7 @@ internal fun BarreEcrire(ecrit: Ecrit, brouillon: Brouillon, state: AssistantSta
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(colors.fill)
+            .verrePose(RoundedCornerShape(26.dp), colors.fill, epais = true)
             .clickable(interactionSource = null, indication = null) { runCatching { focus.requestFocus() } }
             .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.Bottom
@@ -220,8 +219,7 @@ internal fun BarreEcrire(ecrit: Ecrit, brouillon: Brouillon, state: AssistantSta
         Box(
             Modifier
                 .size(40.dp)
-                .clip(CircleShape)
-                .background(if (geste == Geste.PARLER) SolidColor(colors.fill) else DegradeTalos)
+                .verreTeinte(CircleShape, if (geste == Geste.PARLER) SolidColor(colors.fill) else DegradeTalos)
                 .clickable(role = Role.Button) {
                     when (geste) {
                         Geste.ENVOYER -> envoyer()

@@ -2,7 +2,6 @@ package com.nico.assistant.ui.ecrire
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -33,6 +31,8 @@ import com.nico.assistant.ui.theme.IosMotion
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verrePose
+import com.nico.assistant.ui.theme.verreTeinte
 
 /** Les trois façons de discuter avec Talos (demande de Nico, 25/12). */
 enum class ModeTalos(val titre: String, val icone: ImageVector, val detail: String) {
@@ -48,11 +48,11 @@ internal fun ChoixMode(ecrit: Ecrit, modifier: Modifier = Modifier) {
     val haptics = rememberHaptics()
     val modes = ModeTalos.entries
     val choisi = ecrit.mode
-    Box(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(colors.fill).padding(3.dp)) {
+    Box(modifier.fillMaxWidth().verrePose(RoundedCornerShape(23.dp), colors.fill).padding(3.dp)) {
         BoxWithConstraints(Modifier.matchParentSize()) {
             val largeur = maxWidth / modes.size
             val x by animateDpAsState(largeur * choisi.ordinal, IosMotion.snappy(), label = "mode")
-            Box(Modifier.offset(x = x).width(largeur).fillMaxHeight().clip(RoundedCornerShape(19.dp)).background(DegradeTalos))
+            Box(Modifier.offset(x = x).width(largeur).fillMaxHeight().verreTeinte(RoundedCornerShape(20.dp), DegradeTalos))
         }
         Row(Modifier.fillMaxWidth()) {
             modes.forEach { mode ->

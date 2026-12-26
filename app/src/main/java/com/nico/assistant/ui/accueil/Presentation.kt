@@ -36,6 +36,7 @@ import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.Symbols
 import com.nico.assistant.ui.theme.rememberHaptics
+import com.nico.assistant.ui.theme.verreTeinte
 
 /**
  * Les six tableaux qui présentent Talos à quelqu'un qui ne l'a jamais vu : une image qui bouge,
@@ -146,7 +147,7 @@ private fun Facon(icone: ImageVector, texte: String, active: Boolean, modifier: 
         modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(fond).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(32.dp).clip(CircleShape).background(if (active) colors.accent else colors.fill), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(32.dp).verreTeinte(CircleShape, if (active) colors.accent else colors.fill), contentAlignment = Alignment.Center) {
             Icon(icone, null, tint = if (active) Color.White else colors.secondaryLabel, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))

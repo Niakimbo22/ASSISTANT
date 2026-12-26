@@ -1,3 +1,10 @@
+# Verre liquide — 26 décembre 2026
+
+Le verre des apps NC.OS, dosé à 80 % (`DoseVerre`), sans toucher aux couleurs de Talos.
+Règles et composants : `docs/VERRE.md`. Haze, devenu inutile, est retiré.
+
+---
+
 # Refonte « iOS » et Talos — décembre 2026
 
 Branche `claude/talos-refonte-ios`. Remplace la refonte « liquid glass » décrite plus bas

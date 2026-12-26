@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +35,7 @@ import com.nico.assistant.ui.theme.IosType
 import com.nico.assistant.ui.theme.NicoAssistantTheme
 import com.nico.assistant.ui.theme.TalosOrb
 import com.nico.assistant.ui.theme.barresSelon
+import com.nico.assistant.ui.theme.verreFenetre
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -117,7 +117,7 @@ fun CarteLecture(titre: String, ligne: String, onArreter: () -> Unit) {
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
-            Modifier.navigationBarsPadding().padding(10.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(colors.sheet)
+            Modifier.navigationBarsPadding().padding(10.dp).fillMaxWidth().verreFenetre(RoundedCornerShape(32.dp), floute = false)
                 .clickable(interactionSource = null, indication = null) {}.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
