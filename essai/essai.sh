@@ -18,6 +18,8 @@ adb root; sleep 3; adb wait-for-device
 adb logcat -G 16M
 adb shell svc power stayon true; adb shell input keyevent 82; adb shell wm dismiss-keyguard
 adb shell settings put global window_animation_scale 0.5
+# Le lanceur du téléphone simulé cale parfois au démarrage : sa fenêtre « ne répond pas » cacherait tout.
+adb shell settings put global hide_error_dialogs 1
 
 photo() { adb exec-out screencap -p > "$R/$1.png"; }
 installer() {

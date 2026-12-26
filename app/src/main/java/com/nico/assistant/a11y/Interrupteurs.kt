@@ -47,9 +47,10 @@ object Interrupteurs {
     /**
      * @param chemin lignes à ouvrir quand le premier écran n'a pas l'interrupteur, comme le Bluetooth chez Nothing
      * @param panneau petit panneau d'Android à essayer ensuite ; sinon, le volet rapide
+     * @param ailleurs un autre écran où cet interrupteur peut se trouver, selon les marques et les versions
      * @param confirme Android peut demander « Désactiver ? » : Talos répond oui, c'est ce qu'on lui a demandé
      */
-    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null, val confirme: Boolean = false) {
+    enum class Cible(val ecran: String, val mots: List<String>, val chemin: List<List<String>> = emptyList(), val panneau: String? = null, val confirme: Boolean = false, val ailleurs: String? = null) {
         WIFI(Settings.ACTION_WIFI_SETTINGS, listOf("wi fi", "wifi", "wlan"), panneau = "android.settings.panel.action.WIFI"),
         BLUETOOTH(
             Settings.ACTION_BLUETOOTH_SETTINGS, listOf("bluetooth"),
@@ -59,7 +60,7 @@ object Interrupteurs {
         ECONOMISEUR(Settings.ACTION_BATTERY_SAVER_SETTINGS, listOf("economiseur de batterie", "economiseur d energie", "economiseur", "economie de batterie", "economie d energie", "battery saver")),
         SOMBRE("android.settings.DARK_THEME_SETTINGS", listOf("theme sombre", "mode sombre", "dark theme", "dark mode")),
         LOCALISATION(Settings.ACTION_LOCATION_SOURCE_SETTINGS, listOf("localisation", "position", "location")),
-        DONNEES(Settings.ACTION_NETWORK_OPERATOR_SETTINGS, listOf("donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true),
+        DONNEES(Settings.ACTION_NETWORK_OPERATOR_SETTINGS, listOf("donnees mobiles", "donnees cellulaires", "mobile data"), confirme = true, ailleurs = "android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS"),
         NFC(Settings.ACTION_NFC_SETTINGS, listOf("nfc")),
         PARTAGE("com.android.settings.WIFI_TETHER_SETTINGS", listOf("point d acces wi fi", "point d acces", "partage de connexion", "wi fi hotspot", "hotspot")),
         NOCTURNE("android.settings.NIGHT_DISPLAY_SETTINGS", listOf("eclairage nocturne", "night light"))
@@ -118,21 +119,28 @@ object Interrupteurs {
                 // Le volet le refuserait aussi : inutile d'y perdre dix secondes.
                 if (a.grise) {
                     Log.i(TAG, "${cible.name} : interrupteur grisé")
-                    rendre(ouverts)
+                    rendre(ouverts, cible)
                     return false
                 }
                 touche = toucher(a, voulu, etat, cible.confirme)
             }
+            if (!touche && etat() != voulu && cible.ailleurs != null) {
+                rendre(ouverts, cible)
+                ouverts = 0
+                val second = runCatching { context.startActivity(Intent(cible.ailleurs).addFlags(A_PART)) }.isSuccess
+                if (second) attendre(TROUVER_MS) { trouver(cible) }?.let { touche = toucher(it, voulu, etat, cible.confirme) }
+            }
+            if (!touche && etat() != voulu) Log.i(TAG, "${cible.name} pas trouvé parmi : ${racineDesReglages()?.let { cochables(lire(it, 0)) }}")
             // Écran vide, trop lent, ou sans cet interrupteur : Android en a un second ailleurs.
             if (!touche && etat() != voulu) touche = if (cible.panneau != null) parLePanneau(context, cible, voulu, etat) else parLeVolet(cible, voulu, etat)
+            val fait = etat() == voulu
+            Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
+            // Raté aussi : l'appelant rouvre le bon écran, où l'utilisateur finit.
+            rendre(ouverts, cible)
+            return fait
         } finally {
             MusicAccessibilityService.toutVoir(false)
         }
-        val fait = etat() == voulu
-        Log.i(TAG, "${cible.name} → $voulu : ${if (fait) "fait" else if (touche) "touché, sans effet" else "interrupteur introuvable"}")
-        // Raté aussi : l'appelant rouvre le bon écran, où l'utilisateur finit.
-        rendre(ouverts)
-        return fait
     }
 
     /** Ce qu'a donné [connecter]. */
@@ -206,15 +214,32 @@ object Interrupteurs {
         return runCatching { racineDesReglages()?.let { parcourir(it, 0) } }.getOrNull() == true
     }
 
-    /** Rend l'écran d'avant, en refermant les [ouverts] écrans de réglages et le premier. */
-    private suspend fun rendre(ouverts: Int) {
+    /**
+     * Rend l'écran d'avant, en refermant les [ouverts] écrans de réglages et le premier.
+     *
+     * @param cible si son interrupteur se voit encore, l'écran n'est pas parti : l'économie d'énergie
+     * et le mode sombre le redessinent, et il avale le « retour » pendant ce temps
+     */
+    private suspend fun rendre(ouverts: Int, cible: Cible? = null) {
         for (i in 0..ouverts) {
             // Seulement si les réglages sont devant : un « retour » de trop fermerait l'appli de l'utilisateur.
             if ("settings" !in MusicAccessibilityService.racine()?.packageName?.toString().orEmpty()) break
             MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
             delay(300)
         }
+        if (cible == null) return
+        repeat(3) {
+            delay(400)
+            if (trouver(cible, grise = true) == null) return
+            MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        }
     }
+
+    /** Pour le journal : les interrupteurs de l'écran, quand aucun n'est le bon. */
+    private fun cochables(e: Element, ligne: Element = e): String =
+        (if (e.cochable) "[${textes(ligne).take(60)}${if (e.grise) ", grisé" else ""}] " else "") + e.enfants.joinToString("") { cochables(it, if (compter(it) == 1) (if (compter(e) == 1) ligne else it) else e) }
+
+    private fun textes(e: Element): String = (e.texte.trim() + " " + e.enfants.joinToString(" ") { textes(it) }).trim()
 
     /** La fenêtre « Autoriser » d'Android vient de s'ouvrir : Talos l'accepte, c'est lui qui l'a demandée. */
     suspend fun accepter(etat: () -> Boolean?, voulu: Boolean): Boolean {
@@ -300,9 +325,9 @@ object Interrupteurs {
     private fun racineDesReglages(): AccessibilityNodeInfo? =
         MusicAccessibilityService.racine { "settings" in it }
 
-    private fun trouver(cible: Cible): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots) }
+    private fun trouver(cible: Cible, grise: Boolean = false): Element? = racineDesReglages()?.let { choisir(lire(it, 0), cible.mots) }
         // Ailleurs, un interrupteur grisé est en train de changer : il va revenir.
-        ?.takeUnless { it.grise && cible != Cible.ECONOMISEUR }
+        ?.takeUnless { it.grise && !grise && cible != Cible.ECONOMISEUR }
 
     private fun lire(n: AccessibilityNodeInfo, profondeur: Int): Element = Element(
         texte = "${n.text ?: ""} ${n.contentDescription ?: ""}",
