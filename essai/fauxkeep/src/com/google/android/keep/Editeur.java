@@ -22,6 +22,13 @@ public class Editeur extends Activity {
         setContentView(racine);
     }
 
+    /** Keep a ses humeurs : une note d'où le retour ne marche pas, une d'où il ferme tout. Talos doit s'en remettre. */
+    @Override public void onBackPressed() {
+        int n = getIntent().getIntExtra("n", 1);
+        if (n == 9) return;
+        if (n == 4) finishAffinity(); else super.onBackPressed();
+    }
+
     private Button bouton(String nom, View.OnClickListener l) { Button x = new Button(this); x.setText("·"); x.setContentDescription(nom); x.setOnClickListener(l); return x; }
     private EditText champ(String t, String indice) { EditText e = new EditText(this); e.setText(t); e.setHint(indice); return e; }
 
@@ -36,7 +43,11 @@ public class Editeur extends Activity {
         List<Integer> libres = new ArrayList<>(), faites = new ArrayList<>();
         for (int i = 0; i < n.cases.size(); i++) (n.coches.get(i) ? faites : libres).add(i);
         boolean[] deplie = {false};
-        ListView l = new ListView(this);
+        // La liste 17 ne défile qu'au doigt.
+        boolean raide = n.titre.endsWith("17");
+        ListView l = new ListView(this) {
+            @Override public boolean performAccessibilityAction(int a, Bundle b) { return !(raide && a == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && super.performAccessibilityAction(a, b); }
+        };
         l.setItemsCanFocus(true);
         l.setAdapter(new BaseAdapter() {
             public int getCount() { return 1 + libres.size() + 1 + (deplie[0] ? faites.size() : 0); }

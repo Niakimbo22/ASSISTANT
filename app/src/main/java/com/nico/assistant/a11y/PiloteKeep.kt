@@ -41,6 +41,12 @@ interface EcranPilote {
     fun defiler(v: Vu): Boolean
     fun retour()
 
+    /** Fait glisser un doigt vers le haut dans [v] : certaines zones ignorent le défilement de l'accessibilité. */
+    suspend fun glisser(v: Vu): Boolean = false
+
+    /** Relance l'appli sur son premier écran. @return faux si ce n'est pas possible */
+    fun rouvrir(): Boolean = false
+
     /** Remplace le contenu d'un champ. */
     fun ecrire(v: Vu, texte: String): Boolean = false
 
@@ -75,10 +81,35 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
     /** À quoi ressemble la liste des notes, vue en premier : une note ouverte sans champ ne doit pas passer pour elle. */
     private var repere: String? = null
 
+    /** Les cartes déjà vues dans la liste : elles la font reconnaître même si sa forme a changé entre-temps. */
+    private val connues = HashSet<String>()
+
     private fun laListe(racine: Vu): Vu? = liste(racine)?.takeIf { l ->
         val signe = "${l.classe}#${l.id}#${l.gauche}#${l.droite}"
-        if (repere == null) repere = signe
+        if (repere == null || signe != repere && connues.isNotEmpty() && cartes(l).count { it.first in connues } >= minOf(2, connues.size)) repere = signe
         signe == repere
+    }
+
+    private var reprises = 0
+    private var absences = 0
+    private var sansProgres = 0
+    private var dernierCompte = -1
+
+    /**
+     * Perdu en route : on rouvre Keep, et les notes déjà lues sont passées. S'arrête si ça ne sert à
+     * rien, ou si Keep n'est plus devant pour la troisième fois : l'utilisateur veut son téléphone.
+     */
+    private suspend fun reprendre(compte: Int): Boolean {
+        sansProgres = if (compte == dernierCompte) sansProgres + 1 else 0
+        dernierCompte = compte
+        if (arrete || sansProgres >= 2 || ++reprises > REPRISES_MAX) return false
+        if (ecran.racine() == null && ++absences > 2) return false
+        if (!ecran.rouvrir()) return false
+        noter("reprise $reprises")
+        repere = null
+        // L'écran d'avant met un instant à partir.
+        attente(1_500)
+        return jusqua(OUVRIR_MS) { ecran.racine()?.let(::laListe) } != null
     }
 
     suspend fun copier(surNote: (Int) -> Unit): CopieFaite {
@@ -96,13 +127,16 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
         while (!arrete && notes.size + ratees < NOTES_MAX) {
             val racine = jusqua(DEVANT_MS) { ecran.racine()?.takeIf { laListe(it) != null } }
             if (racine == null) {
-                // L'utilisateur est parti ailleurs, ou un écran imprévu s'est ouvert : on rend ce qu'on a.
+                // L'utilisateur est parti ailleurs, ou un écran imprévu s'est ouvert.
                 noter("liste perdue après ${notes.size} notes")
                 decrire()
+                if (reprendre(vues.size)) continue
                 break
             }
             val liste = laListe(racine)!!
-            val carte = cartes(liste).firstOrNull { (cle, _) -> cle !in vues }
+            val visibles = cartes(liste)
+            visibles.mapTo(connues) { it.first }
+            val carte = visibles.firstOrNull { (cle, _) -> cle !in vues }
             if (carte == null) {
                 val avant = cartes(liste).map { it.first }
                 val bouge = ecran.defiler(liste)
@@ -128,7 +162,7 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
             if (!revenir()) {
                 noter("retour impossible après ${notes.size} notes")
                 decrire()
-                break
+                if (!reprendre(vues.size)) break
             }
         }
         noter("${notes.size} notes, $ratees incomplètes, complet : $complete")
@@ -156,15 +190,23 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
         var deplie = false
         var immobile = 0
         var tours = 0
+        var doigt = true
         while (!arrete && tours++ < PAGES_MAX) {
             val racine = ecran.racine() ?: break
             val zone = zone(racine)
-            val bouge = zone != null && ecran.defiler(zone)
+            var bouge = zone != null && ecran.defiler(zone)
             if (bouge) attente(280)
+            else if (doigt && remplie(racine, zone)) {
+                // La note va jusqu'au bord de l'écran, mais dit ne pas défiler : on vérifie au doigt.
+                bouge = ecran.glisser(zone ?: racine)
+                attente(450)
+            }
             val p = ecran.racine()?.let { page(it, premiere = false) } ?: break
             if (titre.isBlank()) titre = p.titre
             val suite = enchainer(lignes, p.lignes)
             immobile = if (suite.size == lignes.size) immobile + 1 else 0
+            // Le doigt n'a rien apporté : c'était bien la fin.
+            if (immobile > 0) doigt = false
             lignes = suite
             if (!bouge || immobile >= 2) {
                 // « 3 éléments cochés », repliés : on les ouvre une fois.
@@ -172,6 +214,7 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
                 if (deplie || replie == null || lignes.count { it.coche == true } >= replie.second) break
                 deplie = true
                 immobile = 0
+                doigt = true
                 if (!ecran.toucher(replie.first)) break
                 attente(500)
             }
@@ -183,11 +226,15 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
     }
 
     private suspend fun revenir(): Boolean {
-        repeat(5) {
+        repeat(5) { essai ->
             // Jamais un « retour » depuis la liste : il fermerait Keep.
             if (ecran.racine()?.let(::laListe) != null) return true
             // Plus devant (il a changé d'appli) : un « retour » agirait ailleurs.
-            if (ecran.racine() != null) ecran.retour()
+            ecran.racine()?.let { r ->
+                // Plus de note ouverte, mais une liste qu'on ne reconnaît pas : un « retour » de plus fermerait Keep.
+                if (essai > 0 && liste(r) != null) return false
+                ecran.retour()
+            }
             if (jusqua(1_200) { ecran.racine()?.let(::laListe) } != null) return true
         }
         return false
@@ -236,6 +283,7 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
         const val NOTE_MS = 4_000L
         const val NOTES_MAX = 5_000
         const val PAGES_MAX = 400
+        const val REPRISES_MAX = 40
         private val INTERTITRES = setOf("épinglées", "épinglée", "autres", "pinned", "others", "à venir", "upcoming")
         private val CHERCHER = listOf("recherch", "search")
         private val TITRES = setOf("titre", "title")
@@ -277,6 +325,12 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
 
         /** La zone qui défile dans une note ouverte. */
         fun zone(racine: Vu): Vu? = racine.tous().filter { it.defilable }.maxByOrNull { it.surface }
+
+        /** Ce qui s'écrit descend dans le bas de la zone (des lignes vides ont pu y rester) : il y a peut-être une suite. */
+        fun remplie(racine: Vu, zone: Vu?): Boolean {
+            val bas = zone?.bas ?: racine.bas
+            return champs(racine).any { it.bas >= bas - (zone ?: racine).hauteur / 3 }
+        }
 
         private fun Vu.contenu(): String = texte.takeUnless { it == indice || it.trim().lowercase() in INDICES }.orEmpty()
 

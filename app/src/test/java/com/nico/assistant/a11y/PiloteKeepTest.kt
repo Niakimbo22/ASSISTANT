@@ -20,7 +20,11 @@ class PiloteKeepTest {
      * Un Keep de poche : une liste de cartes qui ne montrent que le début, des notes qui défilent
      * ligne à ligne, les éléments cochés repliés. [nomme] : ses champs disent leur nom.
      */
-    private class FauxKeep(val fiches: List<Fiche>, val nomme: Boolean = true, val parPage: Int = 10, val devant: () -> Boolean = { true }) : EcranPilote {
+    private class FauxKeep(val fiches: List<Fiche>, val nomme: Boolean = true, val parPage: Int = 10, val devant: () -> Boolean = { true },
+        /** Notes d'où le retour ne marche pas, et d'où il ferme Keep. */
+        val collees: Set<String> = emptySet(), val fermantes: Set<String> = emptySet(), val listeMouvante: Boolean = false, val raides: Set<String> = emptySet()) : EcranPilote {
+        var ferme = false
+        var ouvertures = 0
         var ouverte: Fiche? = null
         var debut = 0
         var ligne = 0
@@ -28,7 +32,7 @@ class PiloteKeepTest {
         var retours = 0
         val touches = ArrayList<String>()
 
-        override fun racine(): Vu? = if (!devant()) null else Vu(classe = "FrameLayout", droite = 1080, bas = 2400, enfants = ouverte?.let(::note) ?: liste())
+        override fun racine(): Vu? = if (!devant() || ferme) null else Vu(classe = "FrameLayout", droite = 1080, bas = 2400, enfants = ouverte?.let(::note) ?: liste())
 
         private fun liste(): List<Vu> {
             // Trois cartes et demie : la quatrième dépasse, sans montrer son texte.
@@ -39,7 +43,7 @@ class PiloteKeepTest {
             }
             return listOf(
                 Vu(texte = "Rechercher dans vos notes", cliquable = true, gauche = 20, droite = 1060, haut = 100, bas = 220, touche = "recherche"),
-                Vu(classe = "RecyclerView", id = "keep:id/browse", defilable = true, droite = 1080, haut = 240, bas = 2300, touche = "liste", enfants = listOf(Vu(texte = "Autres", gauche = 20, droite = 1060, haut = 250, bas = 290)) + cartes),
+                Vu(classe = "RecyclerView", id = if (listeMouvante) "keep:id/browse$retours" else "keep:id/browse", defilable = true, droite = 1080, haut = 240, bas = 2300, touche = "liste", enfants = listOf(Vu(texte = "Autres", gauche = 20, droite = 1060, haut = 250, bas = 290)) + cartes),
                 Vu(description = "Nouvelle note", cliquable = true, gauche = 880, droite = 1040, haut = 2100, bas = 2260, touche = "nouvelle")
             )
         }
@@ -82,9 +86,15 @@ class PiloteKeepTest {
         }
         override fun defiler(v: Vu): Boolean = when (v.touche) {
             "liste" -> if (debut + 4 >= fiches.size) false else { debut = minOf(debut + 3, fiches.size - 4); true }
-            else -> if (ligne + parPage >= dernier) false else { ligne = minOf(ligne + parPage - 2, dernier - parPage); true }
+            else -> if (ouverte!!.titre in raides || ligne + parPage >= dernier) false else { ligne = minOf(ligne + parPage - 2, dernier - parPage); true }
         }
-        override fun retour() { retours++; check(ouverte != null) { "un retour depuis la liste fermerait Keep" }; ouverte = null }
+        override fun retour() { retours++; check(ouverte != null) { "un retour depuis la liste fermerait Keep" }
+            if (ouverte!!.titre in collees) return
+            if (ouverte!!.titre in fermantes) ferme = true
+            ouverte = null
+        }
+        override suspend fun glisser(v: Vu): Boolean { if (ligne + parPage < dernier) ligne = minOf(ligne + parPage - 2, dernier - parPage); return true }
+        override fun rouvrir(): Boolean { ouvertures++; ferme = false; ouverte = null; debut = 0; return true }
     }
 
     private fun copier(k: FauxKeep, compte: (Int) -> Unit = {}) = runBlocking { PiloteKeep(k, attente = {}).copier(compte) }
@@ -133,6 +143,45 @@ class PiloteKeepTest {
         assertEquals(5, fait.notes.size)
         assertFalse(fait.complete)
         assertFalse("aucun mot des notes dans le journal", "Contenu" in fait.journal || "Note 1" in fait.journal)
+    }
+
+    @Test
+    fun `une liste qui change de forme après chaque note reste la liste`() {
+        val k = FauxKeep((1..20).map { texte(it) }, listeMouvante = true)
+        val fait = copier(k)
+        assertEquals((1..20).map { "Note $it" }, fait.notes.map { it.titre })
+        assertTrue(fait.complete)
+        assertEquals("sans avoir à rouvrir Keep", 0, k.ouvertures)
+    }
+
+    @Test
+    fun `perdu en route, on rouvre Keep et on continue`() {
+        val k = FauxKeep((1..20).map { texte(it) }, collees = setOf("Note 1", "Note 9"), fermantes = setOf("Note 4"))
+        val fait = copier(k)
+        assertEquals((1..20).map { "Note $it" }, fait.notes.map { it.titre })
+        assertTrue(fait.complete)
+        // La note 4 dépasse d'abord en bas de l'écran : elle s'ouvre deux fois, et ferme Keep deux fois.
+        assertEquals(4, k.ouvertures)
+    }
+
+    @Test
+    fun `une note qui ne défile qu'au doigt est lue jusqu'au bout`() {
+        val lignes = (1..60).map { LigneKeep("Couplet $it") }
+        val fait = copier(FauxKeep(listOf(Fiche("Jersey", lignes), texte(2)), raides = setOf("Jersey", "Note 2")))
+        assertEquals(lignes, fait.notes[0].lignes)
+        assertEquals(2, fait.notes.size)
+        // Et les cochées, une fois dépliées.
+        val cases = (1..60).map { LigneKeep("Article $it", it % 2 == 0) }
+        assertEquals(60, copier(FauxKeep(listOf(Fiche("Courses", cases)), raides = setOf("Courses"))).notes[0].lignes.size)
+    }
+
+    @Test
+    fun `Keep toujours fermé, on n'insiste pas`() {
+        val k = FauxKeep((1..20).map { texte(it) }, fermantes = (1..20).map { "Note $it" }.toSet())
+        val fait = copier(k)
+        assertEquals(3, fait.notes.size)
+        assertFalse(fait.complete)
+        assertEquals(2, k.ouvertures)
     }
 
     @Test

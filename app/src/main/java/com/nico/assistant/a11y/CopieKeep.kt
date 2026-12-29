@@ -50,6 +50,10 @@ object CopieKeep {
     var rapport = ""
         private set
 
+    /** La dernière copie s'est arrêtée en route, sans qu'on le lui demande. */
+    var coupee = false
+        private set
+
     fun installe(context: Context, paquet: String): Boolean = runCatching { context.packageManager.getPackageInfo(paquet, 0) }.isSuccess
 
     private fun version(context: Context, paquet: String): String = runCatching { context.packageManager.getPackageInfo(paquet, 0).versionName }.getOrNull().orEmpty()
@@ -65,7 +69,7 @@ object CopieKeep {
         val service = MusicAccessibilityService.service() ?: return false.also { rapport = "service d'accessibilité absent" }
         if (enCours) return true
         val app = context.applicationContext
-        val p = PiloteKeep(EcranAppli(KEEP))
+        val p = PiloteKeep(EcranAppli(KEEP, relancer = { ouvrir(app) }))
         pilote = p
         val pastille = Pastille(service) { p.arrete = true }
         portee.launch {
@@ -75,6 +79,7 @@ object CopieKeep {
                 val fait = p.copier { pastille.dire(it) }
                 rapport = "Talos ${version(app, app.packageName)}, Android ${Build.VERSION.SDK_INT}, ${Build.MANUFACTURER} ${Build.MODEL}, " +
                     "Keep ${version(app, KEEP)}\n${fait.journal}"
+                coupee = !fait.complete && !p.arrete
                 Log.i(TAG, "${fait.notes.size} notes copiées, ${fait.ratees} incomplètes")
                 when {
                     fait.notes.isNotEmpty() -> envoyer(app, fait)
