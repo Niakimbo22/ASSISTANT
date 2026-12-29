@@ -15,7 +15,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class EcranAppli(
     private val paquet: String,
     /** Lire aussi ce qu'Android dit invisible : Snap dessine ses lignes lui-même. */
-    private val tout: Boolean = false
+    private val tout: Boolean = false,
+    private val relancer: (() -> Unit)? = null
 ) : EcranPilote {
     override fun racine(): Vu? = MusicAccessibilityService.racine { it == paquet }?.let { lire(it, 0, tout) }
     override fun toucher(v: Vu) = agir(v, AccessibilityNodeInfo.ACTION_CLICK)
@@ -28,10 +29,20 @@ internal class EcranAppli(
     override suspend fun appuyer(v: Vu): Boolean {
         // Une autre appli est passée devant : le doigt tomberait chez elle.
         if (v.largeur <= 0 || v.hauteur <= 0 || MusicAccessibilityService.racine()?.packageName != paquet) return false
+        return doigt(Path().apply { moveTo((v.gauche + v.droite) / 2f, (v.haut + v.bas) / 2f) }, 60)
+    }
+
+    override suspend fun glisser(v: Vu): Boolean {
+        if (v.largeur <= 0 || v.hauteur <= 0 || !MusicAccessibilityService.devant(paquet)) return false
+        val x = (v.gauche + v.droite) / 2f
+        // Moins d'un écran, et sans élan : la page suivante doit garder des lignes de celle-ci.
+        return doigt(Path().apply { moveTo(x, v.haut + v.hauteur * 0.7f); lineTo(x, v.haut + v.hauteur * 0.25f) }, 700)
+    }
+
+    private suspend fun doigt(chemin: Path, dureeMs: Long): Boolean {
         val service = MusicAccessibilityService.service() ?: return false
-        val doigt = Path().apply { moveTo((v.gauche + v.droite) / 2f, (v.haut + v.bas) / 2f) }
-        val geste = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(doigt, 0, 60)).build()
-        return withTimeoutOrNull(1_500) {
+        val geste = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(chemin, 0, dureeMs)).build()
+        return withTimeoutOrNull(1_500 + dureeMs) {
             suspendCancellableCoroutine { suite ->
                 val retour = object : AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(g: GestureDescription?) { if (suite.isActive) suite.resume(true) }
@@ -45,8 +56,10 @@ internal class EcranAppli(
     override fun defiler(v: Vu) = agir(v, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
     override fun retour() {
         // Une autre appli est passée devant : « retour » agirait chez elle.
-        if (MusicAccessibilityService.racine()?.packageName == paquet) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        if (MusicAccessibilityService.devant(paquet)) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
     }
+
+    override fun rouvrir(): Boolean = relancer?.let { r -> runCatching(r).onFailure { Log.w("NICO_A11Y", "Pas rouverte", it) }.isSuccess } ?: false
 
     private fun agir(v: Vu, action: Int): Boolean {
         val n = v.touche as? AccessibilityNodeInfo ?: return false

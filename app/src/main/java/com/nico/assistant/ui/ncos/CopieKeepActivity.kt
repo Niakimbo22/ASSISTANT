@@ -63,7 +63,7 @@ class CopieKeepActivity : ComponentActivity() {
                         else -> EtapeKeep.PRET
                     }
                 }
-                EcranCopieKeep(etape, ::agir, onRapport = ::rapporter, onFermer = ::finish)
+                EcranCopieKeep(etape, ::agir, onRapport = ::rapporter, onFermer = ::finish, coupee = remember(retour) { CopieKeep.coupee })
             }
         }
     }
@@ -100,7 +100,7 @@ class CopieKeepActivity : ComponentActivity() {
 }
 
 @Composable
-fun EcranCopieKeep(etape: EtapeKeep, onAgir: (EtapeKeep) -> Unit, onRapport: () -> Unit, onFermer: () -> Unit) {
+fun EcranCopieKeep(etape: EtapeKeep, onAgir: (EtapeKeep) -> Unit, onRapport: () -> Unit, onFermer: () -> Unit, coupee: Boolean = false) {
     val colors = Ios.colors
     val (titre, texte, bouton) = when (etape) {
         EtapeKeep.SANS_TRACE -> Triple("Il me faut Trace", "C'est là que je range tes notes. Installe-la, puis reviens ici.", "Installer Trace")
@@ -127,7 +127,7 @@ fun EcranCopieKeep(etape: EtapeKeep, onAgir: (EtapeKeep) -> Unit, onRapport: () 
                 )
             }
             IosFilledButton(bouton, { onAgir(etape) }, Modifier.fillMaxWidth())
-            if (etape == EtapeKeep.RATE) Lien("Envoyer un rapport (sans tes notes)", onRapport)
+            if (etape == EtapeKeep.RATE || coupee && etape == EtapeKeep.PRET) Lien("Envoyer un rapport (sans tes notes)", onRapport)
             Lien("Plus tard", onFermer)
         }
     }
