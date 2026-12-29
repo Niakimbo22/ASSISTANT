@@ -22,6 +22,13 @@ public class Editeur extends Activity {
         setContentView(racine);
     }
 
+    /** Keep a ses humeurs : une note d'où le retour ne marche pas, une d'où il ferme tout. Talos doit s'en remettre. */
+    @Override public void onBackPressed() {
+        int n = getIntent().getIntExtra("n", 1);
+        if (n == 9) return;
+        if (n == 4) finishAffinity(); else super.onBackPressed();
+    }
+
     private Button bouton(String nom, View.OnClickListener l) { Button x = new Button(this); x.setText("·"); x.setContentDescription(nom); x.setOnClickListener(l); return x; }
     private EditText champ(String t, String indice) { EditText e = new EditText(this); e.setText(t); e.setHint(indice); return e; }
 

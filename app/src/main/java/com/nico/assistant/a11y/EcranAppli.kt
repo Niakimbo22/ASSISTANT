@@ -15,7 +15,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class EcranAppli(
     private val paquet: String,
     /** Lire aussi ce qu'Android dit invisible : Snap dessine ses lignes lui-même. */
-    private val tout: Boolean = false
+    private val tout: Boolean = false,
+    private val relancer: (() -> Unit)? = null
 ) : EcranPilote {
     override fun racine(): Vu? = MusicAccessibilityService.racine { it == paquet }?.let { lire(it, 0, tout) }
     override fun toucher(v: Vu) = agir(v, AccessibilityNodeInfo.ACTION_CLICK)
@@ -45,8 +46,10 @@ internal class EcranAppli(
     override fun defiler(v: Vu) = agir(v, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
     override fun retour() {
         // Une autre appli est passée devant : « retour » agirait chez elle.
-        if (MusicAccessibilityService.racine()?.packageName == paquet) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
+        if (MusicAccessibilityService.devant(paquet)) MusicAccessibilityService.performGlobal(AccessibilityService.GLOBAL_ACTION_BACK)
     }
+
+    override fun rouvrir(): Boolean = relancer?.let { r -> runCatching(r).onFailure { Log.w("NICO_A11Y", "Pas rouverte", it) }.isSuccess } ?: false
 
     private fun agir(v: Vu, action: Int): Boolean {
         val n = v.touche as? AccessibilityNodeInfo ?: return false

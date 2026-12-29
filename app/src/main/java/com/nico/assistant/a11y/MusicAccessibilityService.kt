@@ -12,6 +12,7 @@ import android.text.TextUtils
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.nico.assistant.core.matching.TextNormalizer as NicoMatcher
 import com.nico.assistant.propositions.Guetteur
 import com.nico.assistant.util.TextUtils as NicoText
@@ -480,6 +481,10 @@ class MusicAccessibilityService : AccessibilityService() {
         fun racine(voulue: (String) -> Boolean): AccessibilityNodeInfo? =
             racine()?.takeIf { voulue(it.packageName?.toString().orEmpty()) }
                 ?: runCatching { instance?.windows?.firstNotNullOfOrNull { f -> f.root?.takeIf { voulue(it.packageName?.toString().orEmpty()) } } }.getOrNull()
+
+        /** L'appli est devant, même si une bulle ou la pastille de Talos a pris la place de fenêtre active. */
+        fun devant(paquet: String): Boolean = racine()?.packageName == paquet ||
+            runCatching { instance?.windows?.any { f -> f.type == AccessibilityWindowInfo.TYPE_APPLICATION && f.isFocused && f.root?.packageName == paquet } }.getOrNull() == true
 
         /**
          * Certains Android ne signalent pas l'interrupteur d'une ligne de réglages : il est classé
