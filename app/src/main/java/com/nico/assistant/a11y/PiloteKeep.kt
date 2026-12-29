@@ -214,6 +214,7 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
                 if (deplie || replie == null || lignes.count { it.coche == true } >= replie.second) break
                 deplie = true
                 immobile = 0
+                doigt = true
                 if (!ecran.toucher(replie.first)) break
                 attente(500)
             }

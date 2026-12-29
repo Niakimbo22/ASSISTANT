@@ -170,6 +170,9 @@ class PiloteKeepTest {
         val fait = copier(FauxKeep(listOf(Fiche("Jersey", lignes), texte(2)), raides = setOf("Jersey", "Note 2")))
         assertEquals(lignes, fait.notes[0].lignes)
         assertEquals(2, fait.notes.size)
+        // Et les cochées, une fois dépliées.
+        val cases = (1..60).map { LigneKeep("Article $it", it % 2 == 0) }
+        assertEquals(60, copier(FauxKeep(listOf(Fiche("Courses", cases)), raides = setOf("Courses"))).notes[0].lignes.size)
     }
 
     @Test
