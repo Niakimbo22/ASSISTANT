@@ -22,7 +22,7 @@ class PiloteKeepTest {
      */
     private class FauxKeep(val fiches: List<Fiche>, val nomme: Boolean = true, val parPage: Int = 10, val devant: () -> Boolean = { true },
         /** Notes d'où le retour ne marche pas, et d'où il ferme Keep. */
-        val collees: Set<String> = emptySet(), val fermantes: Set<String> = emptySet(), val listeMouvante: Boolean = false) : EcranPilote {
+        val collees: Set<String> = emptySet(), val fermantes: Set<String> = emptySet(), val listeMouvante: Boolean = false, val raides: Set<String> = emptySet()) : EcranPilote {
         var ferme = false
         var ouvertures = 0
         var ouverte: Fiche? = null
@@ -86,13 +86,14 @@ class PiloteKeepTest {
         }
         override fun defiler(v: Vu): Boolean = when (v.touche) {
             "liste" -> if (debut + 4 >= fiches.size) false else { debut = minOf(debut + 3, fiches.size - 4); true }
-            else -> if (ligne + parPage >= dernier) false else { ligne = minOf(ligne + parPage - 2, dernier - parPage); true }
+            else -> if (ouverte!!.titre in raides || ligne + parPage >= dernier) false else { ligne = minOf(ligne + parPage - 2, dernier - parPage); true }
         }
         override fun retour() { retours++; check(ouverte != null) { "un retour depuis la liste fermerait Keep" }
             if (ouverte!!.titre in collees) return
             if (ouverte!!.titre in fermantes) ferme = true
             ouverte = null
         }
+        override suspend fun glisser(v: Vu): Boolean { if (ligne + parPage < dernier) ligne = minOf(ligne + parPage - 2, dernier - parPage); return true }
         override fun rouvrir(): Boolean { ouvertures++; ferme = false; ouverte = null; debut = 0; return true }
     }
 
@@ -161,6 +162,14 @@ class PiloteKeepTest {
         assertTrue(fait.complete)
         // La note 4 dépasse d'abord en bas de l'écran : elle s'ouvre deux fois, et ferme Keep deux fois.
         assertEquals(4, k.ouvertures)
+    }
+
+    @Test
+    fun `une note qui ne défile qu'au doigt est lue jusqu'au bout`() {
+        val lignes = (1..60).map { LigneKeep("Couplet $it") }
+        val fait = copier(FauxKeep(listOf(Fiche("Jersey", lignes), texte(2)), raides = setOf("Jersey", "Note 2")))
+        assertEquals(lignes, fait.notes[0].lignes)
+        assertEquals(2, fait.notes.size)
     }
 
     @Test

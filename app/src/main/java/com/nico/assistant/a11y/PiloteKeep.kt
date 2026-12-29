@@ -41,6 +41,9 @@ interface EcranPilote {
     fun defiler(v: Vu): Boolean
     fun retour()
 
+    /** Fait glisser un doigt vers le haut dans [v] : certaines zones ignorent le défilement de l'accessibilité. */
+    suspend fun glisser(v: Vu): Boolean = false
+
     /** Relance l'appli sur son premier écran. @return faux si ce n'est pas possible */
     fun rouvrir(): Boolean = false
 
@@ -187,15 +190,23 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
         var deplie = false
         var immobile = 0
         var tours = 0
+        var doigt = true
         while (!arrete && tours++ < PAGES_MAX) {
             val racine = ecran.racine() ?: break
             val zone = zone(racine)
-            val bouge = zone != null && ecran.defiler(zone)
+            var bouge = zone != null && ecran.defiler(zone)
             if (bouge) attente(280)
+            else if (doigt && remplie(racine, zone)) {
+                // La note va jusqu'au bord de l'écran, mais dit ne pas défiler : on vérifie au doigt.
+                bouge = ecran.glisser(zone ?: racine)
+                attente(450)
+            }
             val p = ecran.racine()?.let { page(it, premiere = false) } ?: break
             if (titre.isBlank()) titre = p.titre
             val suite = enchainer(lignes, p.lignes)
             immobile = if (suite.size == lignes.size) immobile + 1 else 0
+            // Le doigt n'a rien apporté : c'était bien la fin.
+            if (immobile > 0) doigt = false
             lignes = suite
             if (!bouge || immobile >= 2) {
                 // « 3 éléments cochés », repliés : on les ouvre une fois.
@@ -313,6 +324,12 @@ class PiloteKeep(private val ecran: EcranPilote, private val attente: suspend (L
 
         /** La zone qui défile dans une note ouverte. */
         fun zone(racine: Vu): Vu? = racine.tous().filter { it.defilable }.maxByOrNull { it.surface }
+
+        /** Ce qui s'écrit descend dans le bas de la zone (des lignes vides ont pu y rester) : il y a peut-être une suite. */
+        fun remplie(racine: Vu, zone: Vu?): Boolean {
+            val bas = zone?.bas ?: racine.bas
+            return champs(racine).any { it.bas >= bas - (zone ?: racine).hauteur / 3 }
+        }
 
         private fun Vu.contenu(): String = texte.takeUnless { it == indice || it.trim().lowercase() in INDICES }.orEmpty()
 

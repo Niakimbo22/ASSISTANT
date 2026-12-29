@@ -43,7 +43,11 @@ public class Editeur extends Activity {
         List<Integer> libres = new ArrayList<>(), faites = new ArrayList<>();
         for (int i = 0; i < n.cases.size(); i++) (n.coches.get(i) ? faites : libres).add(i);
         boolean[] deplie = {false};
-        ListView l = new ListView(this);
+        // La liste 17 ne défile qu'au doigt.
+        boolean raide = n.titre.endsWith("17");
+        ListView l = new ListView(this) {
+            @Override public boolean performAccessibilityAction(int a, Bundle b) { return !(raide && a == android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) && super.performAccessibilityAction(a, b); }
+        };
         l.setItemsCanFocus(true);
         l.setAdapter(new BaseAdapter() {
             public int getCount() { return 1 + libres.size() + 1 + (deplie[0] ? faites.size() : 0); }
