@@ -92,6 +92,7 @@ class TalosService : Service(), MicArbiter.Holder {
 
     override fun onCreate() {
         super.onCreate()
+        Prefs(this).recalerConfiance()
         engine = WakeEngine(this)
         besoinDUnGeste = false
         AssistantSession.init(this)

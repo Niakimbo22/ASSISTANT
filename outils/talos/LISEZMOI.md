@@ -24,6 +24,45 @@ quand on leur donne un mot isolé.
 
 `verifier_flux.py` rejoue le calcul exact de l'app, bloc par bloc.
 
+## Affinage du 29/12/2026 : la musique du haut-parleur
+
+Nico devait dire « Talos » cinq ou six fois. Deux causes trouvées à la mesure :
+
+1. **La voix apprise refusait la moitié des appels dans la musique.** Apprise au calme, elle comptait pour un
+   tiers de la confiance et devait dépasser 0,5 ; dans la musique, elle tombe vers 0,35. Elle ne sert plus qu'à
+   écarter ce qui ne lui ressemble pas du tout (0,3, ou 0,2 quand le téléphone joue du son).
+2. **Le modèle n'avait jamais entendu de fond plus fort que le mot**, ce qui est le cas du haut-parleur du téléphone.
+
+Le modèle du 24/12 a été repris (pas refait) avec 13 800 « Talos » jusqu'à 13 dB sous la musique, et 28 h de son
+piège. Scripts dans `affinage/`, dans l'ordre : `sons`, `generer`, `sous_la_musique`, `fauxemb`, `plus`, `passe1`, `passe2`,
+`melanger` (trois quarts du nouveau, un quart de l'ancien : moins de faux réveils que le nouveau seul), `juger`. Ce sont des
+scripts de travail : ils lisent et écrivent dans le dossier courant.
+
+Seul, il perdait un peu au calme (98 → 94 %). L'app garde donc les deux : `talos.onnx` (24/12) et
+`talos_musique.onnx` (29/12), et croit le plus sûr des deux. Quand le téléphone ne joue rien, le second doit être
+bien plus sûr de lui (1,6 en logit, `WakePipeline.retenue`).
+
+Voix, morceaux et heures de parole jamais entraînés, sans voix apprise, 0,85, premier appel / en deux (`duo.py`) :
+
+| | 24/12 seul | Les deux, téléphone muet | Les deux, téléphone qui joue |
+|---|---|---|---|
+| Calme | 98 / 98 % | 98 / 98 % | |
+| Très loin, pièce qui résonne | 94 / 96 % | 95 / 96 % | |
+| Musique 10 dB sous la voix | 92 / 95 % | 93 / 96 % | 96 / 97 % |
+| Musique 5 dB sous la voix | 82 / 90 % | 90 / 93 % | 93 / 95 % |
+| Aussi forte que la voix | 65 / 75 % | 74 / 81 % | 78 / 86 % |
+| 5 dB plus forte | 32 / 40 % | 43 / 51 % | 52 / 58 % |
+| 10 dB plus forte | 10 / 11 % | 13 / 16 % | 18 / 22 % |
+| Faux réveils/h, français lu (10 h) | 1,09 | 1,59 | 2,09 |
+| Faux réveils/h, musique (1 h) | 1,10 | 1,10 | 2,20 |
+
+Avec la voix apprise (`voix_apprise.py`, 10 personnes simulées, mélanges de voix d'entraînement : à lire en écart, pas en
+absolu), ancienne règle et ancien modèle → les deux modèles et la nouvelle règle, premier appel : calme 99 → 100 %,
+musique 10 dB dessous 90 → 100 %, aussi forte 71 → 96 %, 5 dB plus forte 30 → 74 %, 10 dB plus forte 12 → 40 %.
+Faux réveils/h : français lu 0 → 0,6 au plus, musique 0 → 0,7.
+
+Rien de tout ça n'est mesuré sur un vrai téléphone, ni l'anti-écho d'Android (`AntiEcho`), qui devrait aider en plus.
+
 ## Résultats (24/12/2026)
 
 Réglage par défaut de l'app (0,85), règle de `DecisionReveil`, premier appel / en deux appels :

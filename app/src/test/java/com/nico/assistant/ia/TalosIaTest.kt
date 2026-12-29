@@ -155,6 +155,35 @@ class TalosIaTest {
         assertEquals("Gemini", r.cerveau)
     }
 
+    private class VoixEcoutee : Parole {
+        val dites = mutableListOf<String>()
+        override fun phrase(texte: String) { dites += texte }
+        override fun annuler() = dites.clear()
+    }
+
+    @Test
+    fun `une action qui se voit s affiche sans se dire`() = runTest {
+        val musique = OutilIa("action_media_control", "Musique.", libelle = "Musique", type = ActionType.MEDIA_CONTROL)
+        val relancer = AppelOutil("action_media_control", mapOf("command" to "play"))
+        suspend fun essai(phrase: String, vararg script: Any, ok: Boolean = true, detail: String = "fait"): Pair<ResultatIa, List<String>> {
+            val voix = VoixEcoutee()
+            val env = FauxEnv(listOf(FauxCerveau("Gemini", script.toList())), outils = OUTILS + musique) { ResultatOutil(it, ok, detail) }
+            return TalosIa(env).traiter(phrase, parole = voix) to voix.dites
+        }
+        // Même annoncée avant d'être faite.
+        val (r, dites) = essai("tu peux me remettre le son que j'écoutais", Reponse("Je relance ta musique. ", listOf(relancer)), txt("Et voilà, ta musique est repartie. Bonne écoute."))
+        assertTrue(r.muet)
+        assertFalse("le micro ne se rouvre pas par-dessus", r.relancer)
+        assertEquals("Et voilà, ta musique est repartie. Bonne écoute.", r.texte)
+        assertEquals(emptyList<String>(), dites)
+        // Un échec, une question ou une vraie réponse se disent.
+        assertEquals(listOf("Ça n'a pas marché."), essai("remets le son", appels(relancer), txt("Ça n'a pas marché."), ok = false).second)
+        assertEquals("il reste un geste à faire", listOf("Touche l'interrupteur."), essai("remets-le", appels(relancer), txt("Touche l'interrupteur."), detail = "Panneau Wifi ouvert").second)
+        assertEquals(listOf("Laquelle ?"), essai("remets la chanson", appels(relancer), txt("Laquelle ?")).second)
+        assertEquals(listOf("Rome."), essai("remets la musique et dis-moi la capitale de l'Italie", appels(relancer), txt("Rome.")).second)
+        assertEquals(listOf("Minuteur lancé."), essai("minuteur 5 minutes", appels(MINUTEUR), txt("Minuteur lancé.")).second)
+    }
+
     @Test
     fun `un appel d outil est execute puis son resultat rendu au cerveau`() = runTest {
         val cerveau = FauxCerveau("Gemini", listOf(appels(MINUTEUR), txt("Minuteur lancé.")))

@@ -57,6 +57,21 @@ class Prefs(context: Context) {
         get() = sp.getFloat(KEY_WAKE_CONFIANCE, 0.85f)
         set(value) = sp.edit().putFloat(KEY_WAKE_CONFIANCE, value.coerceIn(0.5f, 0.97f)).apply()
 
+    /**
+     * La confiance ne se calcule plus pareil (la voix apprise n'y entre plus) : une exigence montée avec
+     * l'ancien calcul rendrait Talos sourd. Une seule fois, elle revient au réglage de départ.
+     */
+    fun recalerConfiance() {
+        if (sp.getInt(KEY_REGLE_REVEIL, 1) >= 2) return
+        if (wakeConfiance > 0.85f) wakeConfiance = 0.85f
+        sp.edit().putInt(KEY_REGLE_REVEIL, 2).apply()
+    }
+
+    /** Retirer du micro la musique que joue le haut-parleur, pour entendre son nom par-dessus. */
+    var wakeSansEcho: Boolean
+        get() = sp.getBoolean("wake_sans_echo", true)
+        set(value) = sp.edit().putBoolean("wake_sans_echo", value).apply()
+
     /** Écouter son nom avec le micro des écouteurs quand rien ne se joue. Éteint : ça use leur batterie. */
     var wakeEcouteurs: Boolean
         get() = sp.getBoolean(KEY_WAKE_ECOUTEURS, false)
@@ -163,6 +178,7 @@ class Prefs(context: Context) {
         private const val KEY_WAKE_WORD = "wake_word_modele"
         private const val KEY_WAKE_ECOUTEURS = "wake_ecouteurs"
         private const val KEY_WAKE_CONFIANCE = "wake_confiance"
+        private const val KEY_REGLE_REVEIL = "wake_regle"
         private const val KEY_JOURNAL_REVEILS = "journal_reveils"
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
         private const val KEY_KNOW_ME = "know_me"

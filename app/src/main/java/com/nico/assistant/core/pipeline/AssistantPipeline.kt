@@ -629,8 +629,8 @@ class AssistantPipeline(
                 }
                 if (accord != Accord.Oui) {
                     etapes += LigneAction(commande.libelle, commande.type, false, "Annulé")
+                    // Il vient de dire non : il le sait.
                     reponses += ANNULE
-                    aDire += ANNULE
                     toutVaBien = false
                     annule = true
                     continue
@@ -643,10 +643,12 @@ class AssistantPipeline(
                 continue
             }
             if (commande.direAvant) {
-                Chrono.premiersMots(SUR_LE_TELEPHONE)
-                // La question vient de dire qui on appelle : inutile de le répéter.
-                speaker.ajouter(if (confirmation != null) "C'est parti." else commande.reponse)
-                dejaDit = true
+                // La question vient de dire qui on appelle, et il a dit oui : la sonnerie suffit.
+                if (confirmation == null) {
+                    Chrono.premiersMots(SUR_LE_TELEPHONE)
+                    speaker.ajouter(commande.reponse)
+                    dejaDit = true
+                }
             }
             // Notre carte n'a rien à faire sur la capture d'écran.
             _state.value = if (commande.type == ActionType.TAKE_SCREENSHOT) AssistantState.Idle else AssistantState.Running(commande.libelle, commande.type)
@@ -677,11 +679,11 @@ class AssistantPipeline(
             // L'action n'a pas pu aller au bout et a ouvert un écran à la place : le dire.
             val repli = if (ok) rapport.outcomes.firstNotNullOfOrNull { (it.result as? ActionResult.Success)?.message }?.let(::repli)
                 // « Respawn » : que le mode avion soit déjà coupé n'intéresse personne.
-                ?.takeUnless { commande.muette && " déjà " in it } else null
+                ?.takeUnless { commande.sansMots && " déjà " in it } else null
             if (commande.type in TalosIa.QUITTENT_L_ECRAN || repli != null) ecranQuitte = true
             val reponse = if (!ok) phraseEchec(raison) else repli ?: commande.reponse
             reponses += reponse
-            if (!ok || repli != null || (!commande.muette && !commande.direAvant)) aDire += reponse
+            if (!ok || repli != null || (!commande.sansMots && !commande.direAvant)) aDire += reponse
             if (!ok || repli != null) toutVaBien = false
         }
 
@@ -730,6 +732,8 @@ class AssistantPipeline(
             dejaDit = true
         }
         if (dejaDit) speaker.finir()
+        // Une action réussie sans un mot termine l'échange : rouvrir le micro couvrirait la musique.
+        val sansMots = !dejaDit && etapes.isNotEmpty()
         derniere = Dite(heard, clock())
         // Un ordre isolé termine l'échange ; en pleine conversation, elle continue.
         // Le contenu des messages reste sur le téléphone : l'IA sait seulement qu'ils ont été lus.
@@ -737,7 +741,7 @@ class AssistantPipeline(
         // Ses proches et ses adresses non plus : ce qu'il vient d'en dire ne part pas chez Google.
         val secret = compris.apprend.isNotEmpty() || compris.oublie.isNotEmpty() || question?.prive == true || compris.commandes.any { it.personnel }
         val su = if (secret) "" else listOfNotNull((if (prive) MESSAGES_LUS else faits).takeIf { faits.isNotEmpty() }, question?.question).joinToString(" ")
-        val enchainer = conversation && toutVaBien && !ecranQuitte && ia?.conversationSuivie == true && !Personnalite.estUneFin(heard)
+        val enchainer = conversation && toutVaBien && !sansMots && !ecranQuitte && ia?.conversationSuivie == true && !Personnalite.estUneFin(heard)
         _state.value = AssistantState.Answered(
             heard, reponses.filter { it.isNotBlank() }.joinToString(" "), etapes, SUR_LE_TELEPHONE,
             followUp = question != null || enchainer, coupableALaVoix = !ecranQuitte,
@@ -870,10 +874,10 @@ class AssistantPipeline(
                 pose = pose,
                 passe = passe
             )
-            if (!result.dejaDit) speaker.ajouter(result.texte)
+            if (!result.dejaDit && !result.muet) speaker.ajouter(result.texte)
             val aLui = !restreint && locuteur != Locuteur.AUTRE
             val appris = aLui && !suite && habitudes?.observer(heard, result.lances) == true
-            if (appris && !ecranQuitte) speaker.ajouter(JE_RETIENS)
+            if (appris && !ecranQuitte && !result.muet) speaker.ajouter(JE_RETIENS)
             speaker.finir()
             derniere = Dite(heard, clock()).takeIf { aLui }
             ratee = Dite(heard, clock()).takeIf { aLui && result.lances.isEmpty() && PAS_COMPRIS.containsMatchIn(Phrase.normer(result.texte)) }
@@ -979,7 +983,10 @@ class AssistantPipeline(
                 return askAi(brain, accord.quoi.first(), qui, suite = true)
             }
         }
-        if (accord != Accord.Oui) return repondre(heard, ANNULE)
+        if (accord != Accord.Oui) {
+            _state.value = AssistantState.Answered(heard, ANNULE, emptyList(), SUR_LE_TELEPHONE, followUp = false)
+            return
+        }
         if (converse) return derouler(result, heard, qui, essai)
         _state.value = AssistantState.Running(automation.name)
         Log.i(TAG, "Exécution de « ${automation.name} » (score ${result.score})")
@@ -991,7 +998,8 @@ class AssistantPipeline(
             matchScore = result.score
         )
         // La chaîne a peut-être déjà parlé (« Bonne nuit ») : un « OK » lui couperait la parole.
-        report.texteADire().takeIf { it.isNotBlank() }?.let(speaker::speak)
+        // Celui livré avec l'appli annonce « Je mets… » alors que la musique joue déjà.
+        report.texteADire().takeUnless { report.success && Arbitrage.estLivre(automation) && automation.actions.all { it.type.seVoit } }.orEmpty().takeIf { it.isNotBlank() }?.let(speaker::speak)
         _state.value = AssistantState.Done(report, heard)
         aReprendre = AReprendre(automation.actions.map { it.type }.toSet(), !report.success, clock()) { dit, voix -> execute(result, dit, voix) }
         ia?.takeIf { it.estPrete }?.noter(heard, if (prive) MESSAGES_LUS else report.feedbackText(), quiParle(qui))

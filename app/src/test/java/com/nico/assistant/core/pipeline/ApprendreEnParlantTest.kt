@@ -126,7 +126,8 @@ class ApprendreEnParlantTest {
         p.dire("appelle ma copine")
         p.dire("oui", "non", suite = true)
         assertTrue(fait.isEmpty())
-        assertEquals("D'accord, j'annule.", dit.last())
+        assertEquals("Il a dit non, il le sait.", "D'accord, j'annule.", p.reponse.reply)
+        assertFalse("D'accord, j'annule." in dit)
         assertEquals(1, reperes.tous.value.size)
     }
 
@@ -191,7 +192,9 @@ class ApprendreEnParlantTest {
         p.dire("prépare une ambiance cinéma")
         assertFalse(dit.any { "Je retiens" in it })
         p.dire("Prépare une ambiance cinéma.")
-        assertEquals("Je retiens : la prochaine fois, ce sera direct.", dit.last())
+        // Le son et la luminosité se voient : c'est écrit sur la carte, pas dit.
+        assertTrue(p.reponse.reply, "Je retiens : la prochaine fois, ce sera direct." in p.reponse.reply)
+        assertTrue(dit.toString(), dit.isEmpty())
         assertEquals(2, demandeIa.size)
         fait.clear()
         p.dire("prépare une ambiance cinéma")
@@ -242,7 +245,7 @@ class ApprendreEnParlantTest {
     fun `annuler un appel n empeche pas la question d apres`() = runTest {
         val p = pipeline(avecIa = false)
         p.dire("appelle papa et mets un minuteur", "non")
-        assertEquals("D'accord, j'annule. De combien de temps ?", dit.last())
+        assertEquals("De combien de temps ?", dit.last())
         p.dire("5 minutes", suite = true)
         assertEquals(listOf("SET_TIMER 300"), fait)
     }
@@ -254,7 +257,7 @@ class ApprendreEnParlantTest {
         val p = pipeline(avecIa = false)
         p.dire("appelle papa", "non, plutôt maman", "oui")
         assertEquals(listOf("CALL_NUMBER 0622222222"), fait)
-        assertEquals(listOf("J'appelle Papa ?", "J'appelle Maman ?", "C'est parti."), dit)
+        assertEquals(listOf("J'appelle Papa ?", "J'appelle Maman ?"), dit)
         fait.clear()
         // Sans même dire non.
         p.dire("appelle papa", "maman", "oui")
@@ -275,7 +278,7 @@ class ApprendreEnParlantTest {
         fait.clear()
         p.dire("appelle papa", "non, bidule machin")
         assertTrue(fait.isEmpty())
-        assertEquals("D'accord, j'annule.", dit.last())
+        assertEquals("D'accord, j'annule.", p.reponse.reply)
     }
 
     @Test

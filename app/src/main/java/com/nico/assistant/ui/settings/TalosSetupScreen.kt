@@ -245,6 +245,28 @@ fun TalosSetupScreen(
             IosSectionGap()
         }
 
+        item(key = "musique") {
+            var sansEcho by remember { mutableStateOf(prefs.wakeSansEcho) }
+            IosSection(
+                header = "Dans la musique",
+                footer = "Quand la musique sort du téléphone, Talos la retire de ce qu'il entend. Si c'est pire chez toi, coupe ce réglage.",
+                separatorInset = 60.dp
+            ) {
+                row {
+                    IosRow(
+                        title = "M'entendre par-dessus",
+                        icon = { IosIconTile(Symbols.MusicNoteFilled, colors.purple) },
+                        accessory = IosAccessory.Switch(sansEcho) {
+                            sansEcho = it
+                            prefs.wakeSansEcho = it
+                            TalosService.restart(context)
+                        }
+                    )
+                }
+            }
+            IosSectionGap()
+        }
+
         item(key = "confiance") {
             var confiance by remember { mutableStateOf(prefs.wakeConfiance) }
             val journal = remember(resume) { JournalReveils.lire(prefs) }

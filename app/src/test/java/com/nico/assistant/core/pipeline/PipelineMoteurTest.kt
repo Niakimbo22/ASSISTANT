@@ -105,7 +105,8 @@ class PipelineMoteurTest {
         assertEquals(1, demandeIa.size)
         assertEquals(ActionType.CALL_NUMBER to mapOf("number" to "0611111111"), fait.single())
         assertEquals("Sur le téléphone", reponse(p).brain)
-        assertEquals(listOf("J'appelle Papa ?", "C'est parti."), dit.takeLast(2))
+        // Il a dit oui : la sonnerie suffit.
+        assertEquals("J'appelle Papa ?", dit.last())
         // Pas de micro ouvert pendant l'appel.
         assertFalse(reponse(p).followUp)
     }
@@ -149,7 +150,7 @@ class PipelineMoteurTest {
         assertTrue(dit.single(), dit.single() in com.nico.assistant.core.moteur.Repliques.chercher("respawn")!!.dits)
         dit.clear()
         p.handle("coupe le mode avion")
-        assertEquals("Mode avion déjà désactivé.", dit.single())
+        assertTrue(dit.isEmpty())
     }
 
     @Test
@@ -231,9 +232,11 @@ class PipelineMoteurTest {
     }
 
     @Test
-    fun `en pleine conversation, elle continue apres l action`() = runTest {
+    fun `en pleine conversation, une action sans un mot rend la main, une reponse continue`() = runTest {
         val p = pipeline()
         p.handle("allume la lampe", followUp = true)
+        assertFalse(reponse(p).followUp)
+        p.handle("quelle heure est-il", followUp = true)
         assertTrue(reponse(p).followUp)
     }
 
@@ -254,7 +257,7 @@ class PipelineMoteurTest {
             oui = false
             pipeline().handle(phrase, qui = CompletableDeferred(Locuteur.INCERTAIN))
             assertTrue(phrase, fait.isEmpty())
-            assertEquals("D'accord, j'annule.", dit.last())
+            assertFalse("D'accord, j'annule." in dit)
             oui = true
             pipeline().handle(phrase, qui = CompletableDeferred(Locuteur.AUTRE))
             assertEquals(phrase, 1, fait.size)
@@ -332,7 +335,37 @@ class PipelineMoteurTest {
         dit.clear()
         resultat = { ActionResult.Success("Économie d'énergie déjà activée") }
         p.handle("mets le mode économie d'énergie")
-        assertEquals("Économie d'énergie déjà activée.", dit.single())
+        assertTrue("déjà comme ça : rien à dire", dit.isEmpty())
+    }
+
+    @Test
+    fun `ce qui se voit ou s entend ne se dit pas, le reste si`() = runTest {
+        livrer()
+        ncos = emptySet()
+        for (phrase in listOf(
+            "remets ma musique", "relance ma musique", "reprends ma musique", "remets-moi ma musique s'il te plaît", "relance la musique", "mets pause",
+            "musique suivante", "mets du Jul", "coupe le wifi", "active le Bluetooth", "active ne pas déranger", "mets le mode économie d'énergie", "bloque la rotation",
+            "monte le son", "luminosité à 50", "ouvre YouTube", "emmène-moi à Grenoble", "retourne à l'accueil", "ouvre les réglages", "connecte mes écouteurs"
+        )) {
+            dit.clear()
+            fait.clear()
+            val p = pipeline()
+            p.handle(phrase)
+            assertTrue("$phrase : rien fait", fait.isNotEmpty())
+            assertEquals(phrase, emptyList<String>(), dit)
+            assertTrue(phrase, reponse(p).reply.isNotBlank())
+            assertFalse(phrase, reponse(p).followUp)
+        }
+        assertTrue(demandeIa.isEmpty())
+        for (phrase in listOf("mets un minuteur de 5 minutes", "réveille-moi à 7 heures", "quelle heure est-il")) {
+            dit.clear()
+            pipeline().handle(phrase)
+            assertEquals(phrase, 1, dit.size)
+        }
+        dit.clear()
+        resultat = { ActionResult.Failure("J'ai ouvert ton appli de musique, mais rien ne s'est lancé.") }
+        pipeline().handle("remets ma musique")
+        assertEquals("un échec se dit toujours", 1, dit.size)
     }
 
     // --- Messages de Ping ---------------------------------------------------------

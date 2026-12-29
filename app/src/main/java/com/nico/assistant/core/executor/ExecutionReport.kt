@@ -66,11 +66,16 @@ data class ExecutionReport(
         }
     }
 
-    /** Comme [feedbackText], mais muet quand la chaîne a déjà parlé : un « OK » couperait la phrase. */
+    /**
+     * Comme [feedbackText], mais muet quand « OK » n'apprendrait rien : la chaîne a déjà parlé, ou tout
+     * ce qu'elle a fait se voit. La phrase choisie par l'utilisateur et les échecs se disent toujours.
+     */
     fun texteADire(): String {
-        val dejaDit = success && automation.feedbackText.isNullOrBlank() &&
-            outcomes.any { it.spec.type == ActionType.SPEAK && it.succeeded } && outcomes.none { it.spec.type.repond }
-        return if (dejaDit) "" else feedbackText()
+        val inutile = success && total > 0 && automation.feedbackText.isNullOrBlank() && outcomes.none { it.spec.type.repond } &&
+            (outcomes.any { it.spec.type == ActionType.SPEAK && it.succeeded } || outcomes.all { it.spec.type.seVoit }) &&
+            // « Touche… dans la liste » : il lui reste un geste à faire.
+            feedbackText() == "OK, ${automation.name}"
+        return if (inutile) "" else feedbackText()
     }
 
     fun toLog(heardText: String, matchScore: Float, timestamp: Long): ExecutionLogEntity =

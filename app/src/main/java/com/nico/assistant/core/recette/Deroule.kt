@@ -75,7 +75,7 @@ internal object Deroule {
         }
         if (finale != null) return liste + Commande("Réponse", reponse = SlotResolver.resolve(finale, slots))
         val derniere = liste.lastOrNull() ?: return liste
-        val parle = liste.any { !it.muette || it.type == ActionType.AI_TASK || it.type?.repond == true }
+        val parle = liste.all { it.actions.isNotEmpty() && it.sansMots && it.type?.seVoit == true } || liste.any { !it.muette || it.type == ActionType.AI_TASK || it.type?.repond == true }
         return if (suit || parle) liste else liste.dropLast(1) + derniere.copy(reponse = "C'est fait.", muette = false)
     }
 
