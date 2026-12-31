@@ -35,7 +35,9 @@ data class ResultatIa(
     /** Talos vient de lui demander de redire sa phrase. */
     val aRedire: Boolean = false,
     /** Ce que le cerveau sait de cette réponse, sans le contenu des messages lus. */
-    val connu: String = texte
+    val connu: String = texte,
+    /** Tout ce qui a été fait se voit ou s'entend : la réponse s'affiche, sans être dite. */
+    val muet: Boolean = false
 )
 
 /** Un outil que l'IA a lancé, et ce que ça a donné. */
@@ -304,9 +306,14 @@ class TalosIa(
         val lignes = mutableListOf<LigneAction>()
         val lances = mutableListOf<Lance>()
         val dit = StringBuilder()
+        /** Les phrases d'après une action qui se voit : gardées pour l'écran, dites seulement si c'est une question. */
+        var enSilence = false
+        val gardees = mutableListOf<String>()
         val phrases = DecoupeurPhrases(surBrut = parole::affiche) {
-            dit.append(it).append(' ')
-            parole.phrase(it)
+            if (enSilence) gardees += it else {
+                dit.append(it).append(' ')
+                parole.phrase(it)
+            }
         }
         fun recu(morceau: String) {
             Chrono.premiersMots(cerveau.nom)
@@ -333,6 +340,11 @@ class TalosIa(
                 reecouter?.invoke()?.also { vraie = it }
             }
             aRedire = reecoute != null && juste == null
+            // « Je relance ta musique » dit avant même de la lancer : coupé, il parlerait par-dessus.
+            if (dit.isNotBlank() && !Personnalite.attendUneReponse(phrase) && reponse.appels.all { CatalogueOutils.typeDe(it.nom)?.seVoit == true }) {
+                parole.annuler()
+                dit.clear()
+            }
             val resultats = reponse.appels.map { appel ->
                 when {
                     reecoute == null -> lancer(appel, phrase, suivi, confirmateur, lignes, lances)
@@ -354,6 +366,8 @@ class TalosIa(
             }
             suivi(EtapeIa.Reflechit(cerveau.nom))
             dit.clear()
+            gardees.clear()
+            enSilence = seVoit(phrase, lances, lignes)
             reponse = try {
                 s.rendre(resultats, ::recu)
             } catch (e: ErreurCerveau) {
@@ -368,6 +382,13 @@ class TalosIa(
         }
         dernierUsage = horloge()
 
+        // Il a une question : là, il faut la poser à voix haute.
+        val demande = gardees.any { it.trimEnd().endsWith("?") }
+        if (demande) gardees.forEach {
+            dit.append(it).append(' ')
+            parole.phrase(it)
+        }
+        val muet = enSilence && !demande && !fini && !aRedire && seVoit(phrase, lances, lignes)
         val suite = if (fini) "" else nettoyer(reponse.texte.ifBlank { conclusionParDefaut(lignes) })
         // Dit une fois le reste réglé, d'un bloc : la carte garde ainsi toute la réponse.
         direct.forEach { parole.phrase(it) }
@@ -388,7 +409,7 @@ class TalosIa(
             texte = texte,
             actions = lignes,
             cerveau = cerveau.nom,
-            relancer = aRedire || env.conversationSuivie && !Personnalite.estUneFin(phrase) &&
+            relancer = aRedire || env.conversationSuivie && !muet && !Personnalite.estUneFin(phrase) &&
                 // Une appli vient de s'ouvrir ou de la musique de partir : rouvrir le micro
                 // capterait le son de l'appli, et l'utilisateur est passé à autre chose.
                 lignes.none { it.ok && it.type in QUITTENT_L_ECRAN },
@@ -397,9 +418,14 @@ class TalosIa(
             riche = if (direct.isEmpty()) reponse.texte.trim() else "",
             lances = lances,
             aRedire = aRedire,
-            connu = connu
+            connu = connu,
+            muet = muet
         )
     }
+
+    /** Tout ce qui a été lancé a marché et se voit ou s'entend, et il n'avait rien demandé d'autre. */
+    private fun seVoit(phrase: String, lances: List<Lance>, lignes: List<LigneAction>): Boolean =
+        lances.isNotEmpty() && lignes.none { UN_GESTE_RESTE.containsMatchIn(it.detail) } && lances.all { it.ok && CatalogueOutils.typeDe(it.appel.nom)?.seVoit == true } && !Personnalite.attendUneReponse(phrase)
 
     /** Le fil de la conversation, pour un cerveau qui la prend en cours. */
     private fun rappel(): String = if (fil.isEmpty()) "" else fil.joinToString(
@@ -497,6 +523,9 @@ class TalosIa(
             ActionType.OPEN_SETTINGS, ActionType.CALL_NUMBER, ActionType.OPEN_WHATSAPP_CHAT, ActionType.OPEN_SNAP_CHAT, ActionType.SHARE_TEXT,
             ActionType.PLAY_MUSIC_SEARCH, ActionType.PLAY_MUSIC_UI, ActionType.MEDIA_CONTROL, ActionType.NCOS_APPELS
         )
+
+        /** L'action n'a pu qu'ouvrir un écran : il faut dire à l'utilisateur quoi y toucher. */
+        private val UN_GESTE_RESTE = Regex("^(?:Panneau|Réglages|Fenêtre|Autorise|Touche) |pré-rempli")
 
         /** Garde-fou : un modèle qui appelle des outils en boucle finit par devoir conclure. */
         const val MAX_TOURS = 6

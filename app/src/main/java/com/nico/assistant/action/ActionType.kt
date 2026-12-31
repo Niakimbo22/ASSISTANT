@@ -80,7 +80,21 @@ enum class ActionType(
     /** Son résultat est une phrase à dire telle quelle, réussite ou non. */
     val repond: Boolean get() = this in REPONDENT
 
+    /**
+     * Son résultat se voit ou s'entend tout seul : le dire en plus ne sert à rien, et baisse la
+     * musique (demande de Nico, 28/12/2026). Un échec, lui, se dit toujours. Restent parlés ceux
+     * qu'on ne peut pas vérifier d'un coup d'œil : minuteur, réveil, message envoyé.
+     */
+    val seVoit: Boolean get() = this in SE_VOIENT
+
     companion object {
+        private val SE_VOIENT = setOf(
+            LAUNCH_APP, OPEN_URL, OPEN_SETTINGS, NAVIGATE_TO, SEARCH_WEB, CALL_NUMBER, SHARE_TEXT, OPEN_SNAP_CHAT,
+            PLAY_MUSIC_SEARCH, PLAY_MUSIC_UI, MEDIA_CONTROL,
+            TOGGLE_WIFI, TOGGLE_BLUETOOTH, TOGGLE_DND, CONNECT_BLUETOOTH, TOGGLE_AIRPLANE, TOGGLE_ROTATION, TOGGLE_SETTING, TOGGLE_TORCH,
+            SET_VOLUME, SET_BRIGHTNESS, VIBRATE, WAIT, CREATE_NOTE, COPY_TO_CLIPBOARD, SHOW_TOAST,
+            TAKE_SCREENSHOT, GLOBAL_ACTION, TAP_TEXT, TYPE_TEXT
+        )
         private val REPONDENT = setOf(NCOS_APPELS, NCOS_MESSAGES, NCOS_METEO, NCOS_HORLOGE, STOPWATCH, CANCEL_ALARM)
     }
 }

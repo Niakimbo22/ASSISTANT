@@ -37,7 +37,6 @@ class SignatureVoix(private val moyenne: FloatArray, private val echelle: FloatA
     companion object {
         /** À changer si les embeddings changent : l'ancienne voix apprise ne vaudrait plus rien. */
         private const val VERSION = 1
-        const val SEUIL = 0.5f
 
         fun lire(fichier: File): SignatureVoix? = runCatching {
             DataInputStream(fichier.inputStream().buffered()).use { s ->

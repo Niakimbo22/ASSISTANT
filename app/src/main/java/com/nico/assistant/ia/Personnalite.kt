@@ -1,5 +1,6 @@
 package com.nico.assistant.ia
 
+import com.nico.assistant.core.moteur.Phrase
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,7 +81,8 @@ object Personnalite {
             if (!p.verrouille) appendLine("- Ne dis jamais qu'une chose t'est interdite ou impossible quand un outil la permet. N'invoque ni règles, ni protocoles, ni vie privée : c'est son téléphone, il t'a donné l'accès.")
             appendLine("- Si aucun outil ne convient, dis en une phrase que tu ne sais pas encore le faire. Ne propose jamais à la place quelque chose qu'aucun outil ne fait.")
             if (!p.invite) appendLine("- Pour ses messages, lance l'outil : ils sont lus à voix haute directement, sans que tu en voies le contenu.")
-            appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission, puis confirme en une phrase courte ce qui a été fait.")
+            appendLine("- Quand on te demande de faire quelque chose, appelle directement les outils, sans demander la permission et sans rien écrire avant.")
+            appendLine("- Une action qui se voit ou s'entend toute seule (musique, volume, lampe, réglage, appli ouverte) : réponds seulement « C'est fait. », sans question ni commentaire. Pour les autres (minuteur, réveil, message), confirme en quelques mots ce qui a été fait.")
             if (p.reperes.isNotEmpty() && !p.invite) appendLine("- Le téléphone sait déjà de qui et d'où il parle pour : ${p.reperes.joinToString(", ")}. Donne ces mots tels quels comme contact ou destination.")
             appendLine("- Une heure n'est pas une durée : « un minuteur jusqu'à 21 h 15 », dit à 20 h 53, fait 22 minutes. Calcule-les depuis l'heure actuelle.")
             appendLine("- Un message ou une note qu'il te dicte : garde ses mots et son ton, mais écris-le proprement, avec majuscules, accents, virgules, points et points d'interrogation.")
@@ -148,6 +150,11 @@ object Personnalite {
     /** Coupé d'un mot : Talos se tait, sans même répondre. */
     fun estUnStop(phrase: String): Boolean =
         phrase.lowercase().replace('’', '\'').trim().trimEnd('.', '!', ' ').replace(",", "").removeSuffix(" talos") in STOPS
+
+    /** Il veut aussi entendre quelque chose : « mets pause et dis-moi pourquoi le ciel est bleu ». */
+    fun attendUneReponse(phrase: String): Boolean = QUESTION.containsMatchIn(Phrase.normer(phrase))
+
+    private val QUESTION = Regex("\\b(?:dis moi|raconte|explique|parle moi|donne moi|resume|lis|c est (?:quoi|qui|ou|quand)|qu est ce|quoi|quels?|quelles?|combien|pourquoi|comment)\\b")
 
     /** L'utilisateur clôt l'échange : Talos répond mais ne relance pas l'écoute. */
     fun estUneFin(phrase: String): Boolean {

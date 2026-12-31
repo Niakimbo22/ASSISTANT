@@ -14,6 +14,8 @@ import android.os.Process
 import android.util.Log
 import com.nico.assistant.prefs.Prefs
 import java.nio.FloatBuffer
+import kotlin.math.exp
+import kotlin.math.ln
 
 /** Ce qui empêche la détection de tourner, dit simplement. */
 sealed interface WakeProblem {
@@ -32,9 +34,13 @@ sealed interface WakeProblem {
 }
 
 /** Les mots d'activation livrés avec l'app (modèles openWakeWord dans les assets). */
-enum class WakeWord(val label: String, val asset: String, val hint: String) {
+enum class WakeWord(
+    val label: String, val asset: String, val hint: String,
+    /** Un second modèle du même mot, entraîné sous de la musique très forte. Le plus sûr des deux l'emporte. */
+    val renfort: String? = null
+) {
     /** Modèle maison, entraîné par les scripts de `outils/talos`. */
-    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Entraîné dans le bruit et la musique"),
+    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Entraîné dans le bruit et la musique", renfort = "talos_musique.onnx"),
     HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Prononcé à l'anglaise");
 
     companion object {
@@ -84,7 +90,7 @@ class WakeEngine(private val context: Context) {
         val prefs = Prefs(context)
         val word = WakeWord.from(prefs.wakeWord)
         val pipeline = try {
-            WakePipeline.load(context, word)
+            WakePipeline.load(context, word, renforce = true)
         } catch (error: Exception) {
             Log.w(TAG, "Chargement des modèles impossible", error)
             return WakeProblem.Other("Le modèle du mot d'activation est illisible.")
@@ -105,6 +111,8 @@ class WakeEngine(private val context: Context) {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val chunk = ShortArray(WakePipeline.CHUNK)
             val decision = decision(context, word, prefs, avecVoix = !ecouteurs, repetition = word == WakeWord.TALOS)
+            val echo = AntiEcho(context, record.audioSessionId, permis = prefs.wakeSansEcho && !ecouteurs)
+            var tours = 0
             var muets = 0
             var entendu = false
             try {
@@ -124,12 +132,17 @@ class WakeEngine(private val context: Context) {
                         filled += n
                     }
                     if (!b.active) break
+                    if (tours++ % UNE_SECONDE == 0) echo.suivre().let {
+                        decision.musique = it
+                        pipeline.musique = it
+                    }
                     // Que des zéros : le micro est ouvert mais Android ne nous donne plus rien.
                     if (chunk.all { it.toInt() == 0 }) muets++ else {
                         if (!entendu) onSon()
                         entendu = true
                         muets = 0
                     }
+                    if (muets == MUET && echo.renoncer()) muets = 0
                     if (muets == MUET) {
                         Log.w(TAG, "Le micro ne donne plus aucun son")
                         onMuet()
@@ -149,6 +162,7 @@ class WakeEngine(private val context: Context) {
                 Log.w(TAG, "Erreur pendant la détection", error)
                 if (b.active) onError(WakeProblem.Other("La détection s'est arrêtée."))
             } finally {
+                echo.close()
                 runCatching { record.stop() }
                 record.release()
                 b.active = false
@@ -196,7 +210,7 @@ class WakeEngine(private val context: Context) {
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
-            maxOf(min, WakePipeline.CHUNK * 2 * 4)
+            maxOf(min, TAMPON)
         )
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
@@ -211,6 +225,14 @@ class WakeEngine(private val context: Context) {
     companion object {
         private const val TAG = "NICO_WAKE"
         const val SAMPLE_RATE = 16_000
+
+        /**
+         * Deux secondes d'avance, en octets. Un téléphone occupé (jeu, économie d'énergie) prend parfois du
+         * retard : avec 0,3 s, des bouts de son se perdaient, et le mot avec.
+         */
+        private const val TAMPON = 2 * SAMPLE_RATE * 2
+
+        private const val UNE_SECONDE = SAMPLE_RATE / WakePipeline.CHUNK
 
         /** Cinq secondes sans le moindre souffle : même une pièce vide en a un. */
         private const val MUET = 5 * SAMPLE_RATE / WakePipeline.CHUNK
@@ -254,8 +276,13 @@ class WakePipeline private constructor(
     private val env: OrtEnvironment,
     private val mel: OrtSession,
     private val embedding: OrtSession,
-    private val classifier: OrtSession
+    private val classifier: OrtSession,
+    private val renfort: OrtSession?
 ) : AutoCloseable {
+
+    /** Le téléphone joue du son : le modèle de renfort est cru sur parole. Au calme, il doit être bien plus sûr de lui. */
+    @Volatile
+    var musique = false
 
     /** Derniers échantillons bruts : le bloc courant et son recouvrement. */
     private val raw = ShortArray(CHUNK + OVERLAP)
@@ -305,13 +332,14 @@ class WakePipeline private constructor(
 
         // 3. Score sur les 16 derniers embeddings.
         val stacked = fenetre()
-        return OnnxTensor.createTensor(
-            env, FloatBuffer.wrap(stacked), longArrayOf(1, FEATURE_WINDOW.toLong(), EMBEDDING_SIZE.toLong())
-        ).use { input ->
-            classifier.run(mapOf(classifier.inputNames.first() to input)).use { out ->
-                (out[0] as OnnxTensor).floatBuffer.get()
-            }
-        }
+        val score = noter(classifier, stacked)
+        return if (renfort == null) score else maxOf(score, retenue(noter(renfort, stacked), musique))
+    }
+
+    private fun noter(modele: OrtSession, fenetre: FloatArray): Float = OnnxTensor.createTensor(
+        env, FloatBuffer.wrap(fenetre), longArrayOf(1, FEATURE_WINDOW.toLong(), EMBEDDING_SIZE.toLong())
+    ).use { input ->
+        modele.run(mapOf(modele.inputNames.first() to input)).use { out -> (out[0] as OnnxTensor).floatBuffer.get() }
     }
 
     /** Les 16 derniers embeddings à la suite, tels que les voit le modèle du mot. */
@@ -335,7 +363,17 @@ class WakePipeline private constructor(
 
         private val MODELES = java.util.concurrent.ConcurrentHashMap<String, OrtSession>()
 
-        fun load(context: Context, word: WakeWord): WakePipeline {
+        /** Au calme, ce que le renfort doit avoir en plus (en logit) : 0,85 demande alors 0,966. */
+        private const val RETENUE = 1.6f
+
+        internal fun retenue(score: Float, musique: Boolean): Float {
+            if (musique) return score
+            val p = score.coerceIn(1e-6f, 1 - 1e-6f)
+            return 1f / (1f + exp(RETENUE - ln(p / (1 - p))))
+        }
+
+        /** @param renforce avec le second modèle du mot, s'il en a un : pour l'écoute permanente */
+        fun load(context: Context, word: WakeWord, renforce: Boolean = false): WakePipeline {
             val env = OrtEnvironment.getEnvironment()
             fun session(asset: String): OrtSession = MODELES.getOrPut(asset) {
                 val bytes = context.assets.open("wake/$asset").use { it.readBytes() }
@@ -345,7 +383,7 @@ class WakePipeline private constructor(
                 }
                 env.createSession(bytes, options)
             }
-            return WakePipeline(env, session("melspectrogram.onnx"), session("embedding_model.onnx"), session(word.asset))
+            return WakePipeline(env, session("melspectrogram.onnx"), session("embedding_model.onnx"), session(word.asset), word.renfort?.takeIf { renforce }?.let(::session))
         }
     }
 }

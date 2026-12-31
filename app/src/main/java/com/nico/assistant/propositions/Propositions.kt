@@ -15,6 +15,7 @@ import com.nico.assistant.core.wake.GardeMicro
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.musique.AppliMusique
+import com.nico.assistant.musique.TelephoneAndroid
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.ui.propositions.FenetreProposition
@@ -324,7 +325,8 @@ object Propositions {
             fermer()
             return
         }
-        val annonce = reglages.annonce
+        // De la musique joue : la carte et une vibration suffisent, sans la baisser pour une question.
+        val annonce = if (TelephoneAndroid.joue(app.getSystemService(AudioManager::class.java))) Annonce.MUET else reglages.annonce
         if (carte is Carte.ChoixAppli) {
             // Il vient de dire oui : pas de question à voix haute, juste le temps de choisir.
             delay(VISIBLE_VOIX_MS)

@@ -50,12 +50,12 @@ class CommandesTest : Essai() {
         dire("active le bluetooth") { bt.adapter.isEnabled }
         sh("dumpsys battery unplug")
         val pm = ctx.getSystemService(PowerManager::class.java)
-        dire("met le mode économie d'énergie") { pm.isPowerSaveMode && "Économie d'énergie activée." in dit.last() && "settings" !in devant() }
-        dire("mets le mode éco") { dit.last() == "Économie d'énergie déjà activée." }
+        dire("met le mode économie d'énergie") { pm.isPowerSaveMode && dit.isEmpty() && "settings" !in devant() }
+        dire("mets le mode éco") { pm.isPowerSaveMode && dit.isEmpty() }
         dire("enlève l'économie d'énergie") { !pm.isPowerSaveMode && "settings" !in devant() }
         // Branché, Android le grise : il dit pourquoi au lieu de laisser les réglages ouverts.
         sh("dumpsys battery set ac 1"); delay(1_500)
-        dire("mets le mode éco") { pm.isPowerSaveMode || "Débranche" in dit.last() && "settings" !in devant() }
+        dire("mets le mode éco") { pm.isPowerSaveMode || "Débranche" in dit.lastOrNull().orEmpty() && "settings" !in devant() }
         sh("dumpsys battery reset"); sh("cmd power set-mode 0")
         fun etat(r: Reglage) = r.lire(ctx)
         sh("cmd uimode night no"); delay(1_500)
@@ -67,11 +67,11 @@ class CommandesTest : Essai() {
         sh("input keyevent HOME"); delay(800)
         dire("remets les données mobiles") { etat(Reglage.DONNEES) == true && "settings" !in devant() }
         // Selon le téléphone simulé, ceux-là existent ou pas : jamais de faux « c'est fait ».
-        dire("active l'éclairage nocturne") { "n'a pas ce réglage" in dit.last() || etat(Reglage.NOCTURNE) == true && "settings" !in devant() }
+        dire("active l'éclairage nocturne") { "n'a pas ce réglage" in dit.lastOrNull().orEmpty() || etat(Reglage.NOCTURNE) == true && "settings" !in devant() }
         dire("coupe l'éclairage nocturne") { etat(Reglage.NOCTURNE) == false && "settings" !in devant() }
         val nfc = etat(Reglage.NFC)
         dire("coupe le NFC") { if (nfc == null) dit.last() == "Ton téléphone n'a pas de NFC." else etat(Reglage.NFC) == false }
-        dire("active le partage de connexion") { ("Partage de connexion activé." in dit.last()) == (etat(Reglage.PARTAGE) == true) }
+        dire("active le partage de connexion") { dit.isEmpty() == (etat(Reglage.PARTAGE) == true) }
         photo("reglages-partage")
         dire("coupe le partage de connexion") { etat(Reglage.PARTAGE) != true }
         sh("input keyevent HOME"); delay(800)

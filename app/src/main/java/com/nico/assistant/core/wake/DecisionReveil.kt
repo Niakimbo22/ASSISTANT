@@ -5,9 +5,11 @@ package com.nico.assistant.core.wake
  * suffit pas : il faut [SUITE] trames d'affilée, et une confiance d'au moins [seuil]. Logique
  * pure, partagée entre l'écoute permanente et la coupure de parole.
  *
- * La confiance est le score du modèle ; si Talos connaît la voix de l'utilisateur, elle compte
- * pour une part. La voix apprise rend donc plus exigeant, jamais moins : avant le 22/12, elle
- * baissait le seuil du modèle de 25 %, et Talos se réveillait pour rien.
+ * La confiance est le score du modèle. Si Talos connaît la voix de l'utilisateur, elle sert à écarter
+ * ce qui ne lui ressemble pas du tout. Elle rend donc plus exigeant, jamais moins : avant le 22/12,
+ * elle baissait le seuil du modèle de 25 %, et Talos se réveillait pour rien. Du 22 au 29/12, elle
+ * comptait pour un tiers de la confiance : apprise au calme, elle ne se ressemblait plus dans la
+ * musique, et refusait un appel sur deux que le modèle avait bien reconnu.
  *
  * Quand on n'est pas entendu, on répète : deux mots ressemblants à moins de cinq secondes valent un
  * réveil, même faibles ([repetition]). Mesuré sur 3 h de français lu : aucun faux réveil de plus.
@@ -21,8 +23,12 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
     private var prochainAppel = 0
     private var trameAvant = 0f
 
-    /** En dessous, ce n'est même pas un candidat. Avec la voix, un score un peu faible peut se rattraper. */
-    private val plancher = if (signature != null) seuil * 0.8f else seuil * 0.9f
+    /** Le téléphone joue du son : la voix apprise se reconnaît moins bien par-dessus. */
+    @Volatile
+    var musique = false
+
+    /** En dessous, ce n'est même pas un candidat. */
+    private val plancher = seuil * 0.9f
 
     private var suite = 0
     private var voix = 0f
@@ -69,9 +75,9 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
         precedent = score
         if (signature != null) voix = maxOf(voix, signature.score(fenetre()))
         if (suite < SUITE) return false
-        confiance = if (signature == null) tenu else (1 - PART_VOIX) * tenu + PART_VOIX * voix
+        confiance = tenu
         if (trames < gardeJusqua || confiance < seuil) return false
-        if (signature != null && voix < SignatureVoix.SEUIL) return false
+        if (signature != null && voix < (if (musique) VOIX_MIN_MUSIQUE else VOIX_MIN)) return false
         return reveiller()
     }
 
@@ -96,7 +102,10 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
 
     companion object {
         const val SUITE = 2
-        private const val PART_VOIX = 0.35f
+
+        /** Sous ces valeurs, ce n'est pas lui. Mesures dans outils/talos/LISEZMOI.md. */
+        private const val VOIX_MIN = 0.3f
+        private const val VOIX_MIN_MUSIQUE = 0.2f
 
         /** Un appel faible : la moitié de ce qu'il faut pour réveiller du premier coup. */
         private const val FAIBLE = 0.5f

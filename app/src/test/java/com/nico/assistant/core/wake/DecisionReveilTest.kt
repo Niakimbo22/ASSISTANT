@@ -94,6 +94,25 @@ class DecisionReveilTest {
     }
 
     @Test
+    fun `une voix a moitie reconnue ne rend plus sourd`() {
+        // Apprise au calme, elle ne se ressemble plus qu'à moitié de loin ou dans la musique.
+        fun d(voix: Float) = DecisionReveil(0.85f, SignatureVoix(FloatArray(1), FloatArray(1), FloatArray(1), kotlin.math.ln(voix / (1 - voix))))
+        val mot = listOf(0.9f, 0.95f, 0.95f, 0f)
+        assertEquals(1, reveils(d(0.35f), mot) { FloatArray(1) })
+        assertEquals(0, reveils(d(0.25f), mot) { FloatArray(1) })
+        assertEquals("dans la musique, un peu plus de souplesse", 1, reveils(d(0.25f).apply { musique = true }, mot) { FloatArray(1) })
+        assertEquals(0, reveils(d(0.1f).apply { musique = true }, mot) { FloatArray(1) })
+    }
+
+    @Test
+    fun `au calme, le modele de la musique doit etre bien plus sur de lui`() {
+        assertEquals(0.9f, WakePipeline.retenue(0.9f, musique = true), 0f)
+        assertTrue(WakePipeline.retenue(0.95f, musique = false) < 0.85f)
+        assertTrue(WakePipeline.retenue(0.97f, musique = false) > 0.85f)
+        assertTrue(WakePipeline.retenue(0f, musique = false) in 0f..0.01f && WakePipeline.retenue(1f, musique = false) in 0.99f..1f)
+    }
+
+    @Test
     fun `un mot pas assez sur est signale avec sa confiance`() {
         val d = DecisionReveil(0.9f)
         assertEquals(0, reveils(d, listOf(0f, 0.84f, 0.86f, 0.85f, 0f)))

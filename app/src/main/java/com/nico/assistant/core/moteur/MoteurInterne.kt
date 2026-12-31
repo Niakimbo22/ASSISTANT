@@ -65,6 +65,9 @@ data class Commande(
     val duMoment: Boolean = false
 ) {
     val type: ActionType? get() = actions.firstOrNull()?.type
+
+    /** Réussie, elle ne se dit pas : voir [ActionType.seVoit]. */
+    val sansMots: Boolean get() = muette || actions.isNotEmpty() && actions.all { it.type.seVoit }
 }
 
 /** @param detail affiché sous la question sans être dit : le numéro, pour vérifier la personne */
@@ -1224,7 +1227,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val PAUSE = Regex("(?:pause|$METTRE (?:$SON )?(?:en |sur )?pause|$METTRE (?:en )?pause (?:a )?$SON|(?:stop|stoppe|stopper|arret(?:e|er|es)|coup(?:e|er|es)) (?:la |ma |cette )?(?:musique|chanson|lecture|video)|pause $SON|fai(?:s|re) pause)")
         val SUIVANT = Regex("(?:(?:$METTRE |pass(?:e|er)(?: a)? |lance )?(?:la |le |au |a la |une? )?(?:musique|chanson|morceau|titre|piste) (?:suivante?|d apres)|pass(?:e|er) (?:la |cette |ce |le )(?:musique|chanson|morceau|titre)|(?:chang(?:e|er)|zapp?e) (?:de |la |cette )?(?:musique|chanson|morceau)|$METTRE (?:une )?autre (?:musique|chanson)|pass(?:e|er) a la suivante|(?:$METTRE |pass(?:e|er) a )?(?:la |celle )(?:suivante|d apres)|chang(?:e|er) de (?:son|titre|morceau)|zapp?e|next)")
         val PRECEDENT = Regex("(?:$METTRE |pass(?:e|er) a |reviens a |revenir a |retourne a )?(?:la |le |au )?(?:musique|chanson|morceau|titre|piste) (?:precedente?|d avant)")
-        val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|er)|continu(?:e|er)|remets?|remettre) (?:la )?(?:musique|chanson|lecture|video)|$METTRE (?:moi )?(?:(?:de )?la musique|ma musique|un peu de musique|du son)|lanc(?:e|es|er)(?: moi)? (?:(?:de )?la|ma) musique|jou(?:e|es|er) (?:de la|ma) musique|mets? play)")
+        val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|es|er)|continu(?:e|er)|(?:re)?demarr(?:e|es|er)|(?:re)?lanc(?:e|es|er)|remets?|remettre)(?: moi)? (?:la |ma |mes |le |les )?(?:musiques?|chansons?|lecture|video)(?: en (?:route|marche|lecture))?|$METTRE (?:moi )?(?:(?:de )?la musique|ma musique|un peu de musique|du son)|lanc(?:e|es|er)(?: moi)? (?:(?:de )?la|ma) musique|jou(?:e|es|er) (?:de la|ma) musique|mets? play)")
 
         val CAPTURE = Regex("(?:(?:fai(?:s|re)|prend(?:s|re))(?: moi)? (?:une? )?)?(?:capture(?: d ecran| de l ecran| l ecran)?|screen ?shot|screen)")
 
