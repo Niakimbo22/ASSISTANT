@@ -98,7 +98,7 @@ abstract class Essai {
                 question = etat.question + (etat.detail?.let { " ($it)" } ?: "")
                 if (reponse != null) {
                     delay(300)
-                    pipeline.answerConfirmation(reponse)
+                    pipeline.answerConfirmation(if (reponse) Accord.Oui else Accord.Non)
                 }
             }
             delay(50)

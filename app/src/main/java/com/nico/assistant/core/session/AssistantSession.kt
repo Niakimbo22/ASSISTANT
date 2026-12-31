@@ -73,6 +73,9 @@ object AssistantSession {
     private const val APRES_ACTION_MS = 4_000L
     private const val FIN_DE_PHRASE_MS = 6_000L
 
+    /** « J'appelle Angelina en haut-parleur. » : au-delà, la voix est en panne et l'appel n'attend plus. */
+    private const val PHRASE_MAX_MS = 7_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
     private lateinit var appContext: Context
@@ -123,6 +126,9 @@ object AssistantSession {
 
         override fun finir() = tts.finir()
         override fun taire() = tts.stop()
+        override suspend fun attendre() {
+            if (aVoixHaute) tts.awaitSilence(PHRASE_MAX_MS)
+        }
     }
 
     val state: StateFlow<AssistantState> get() = pipeline.state
@@ -549,9 +555,9 @@ object AssistantSession {
         }
     }
 
-    /** Oui / Non aux boutons de la carte, quand l'IA demande confirmation. */
-    fun confirm(yes: Boolean) {
-        if (::appContext.isInitialized) pipeline.answerConfirmation(yes)
+    /** Un des boutons de la carte, quand Talos demande confirmation. */
+    fun confirm(accord: Accord) {
+        if (::appContext.isInitialized) pipeline.answerConfirmation(accord)
     }
 
     /** La discussion en cours part dans l'historique, et l'IA en oublie le fil. */
@@ -597,7 +603,7 @@ object AssistantSession {
         val ticket = MicArbiter.borrow()
         return try {
             when (ecouterAccord({ false }, essais = 1)) {
-                Accord.Oui -> true
+                Accord.Oui, Accord.Toujours -> true
                 null -> null
                 // « Non, plutôt demain » : pas maintenant.
                 else -> false

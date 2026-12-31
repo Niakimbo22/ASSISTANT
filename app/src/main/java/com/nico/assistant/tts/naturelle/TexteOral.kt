@@ -8,7 +8,10 @@ package com.nico.assistant.tts.naturelle
 object TexteOral {
 
     fun dire(texte: String): String {
-        var t = texte
+        var t = espaces(texte)
+        t = dates(t)
+        t = intervalles(t)
+        t = comparaisons(t)
         t = SYMBOLES_SEULS.entries.fold(t) { acc, (s, mot) -> acc.replace(s, mot) }
         t = adresses(t)
         t = civilites(t)
@@ -30,6 +33,38 @@ object TexteOral {
         t = initiales(t)
         return t
     }
+
+    // --- Espaces, dates, intervalles ----------------------------------------------------
+
+    /**
+     * L'IA écrit « 20 % » avec une espace insécable, que les règles d'après ne voyaient pas : le
+     * signe arrivait tel quel à la voix, qui le lisait de travers, à l'anglaise parfois (31/12/2026).
+     */
+    private fun espaces(texte: String): String =
+        texte.replace(ESPACES, " ").replace(INVISIBLES, "")
+
+    /** « 25/12/2026 » → « 25 décembre 2026 ». */
+    private fun dates(texte: String): String =
+        Regex("""(?<![\d/.\-])(0?[1-9]|[12]\d|3[01])([/.\-])(0?[1-9]|1[0-2])\2(\d{4})(?![\d/\-]|[.]\d)""").replace(texte) { m ->
+            val jour = m.groupValues[1].toInt()
+            "${if (jour == 1) "1er" else "$jour"} ${MOIS[m.groupValues[3].toInt() - 1]} ${m.groupValues[4]}"
+        }.let { t ->
+            Regex("""(?<![\d/.\-])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?![\d\-])""").replace(t) { m ->
+                val jour = m.groupValues[3].toInt()
+                "${if (jour == 1) "1er" else "$jour"} ${MOIS[m.groupValues[2].toInt() - 1]} ${m.groupValues[1]}"
+            }
+        }
+
+    /** « 10-20 % » → « 10 à 20 % ». Un score (« 3-1 »), un numéro ou une date en chiffres gardent leur tiret. */
+    private fun intervalles(texte: String): String =
+        Regex("""(\b[Ee]ntre )?(?<![\p{L}\d.,/\-–—+])($QUANTITE)(?:-| ?[–—] ?)($QUANTITE)(?![\d/]|[.,]\d|[ .]?[-–—][ ]?\d)""").replace(texte) { m ->
+            val (entre, a, b) = m.destructured
+            fun valeur(t: String) = t.replace(" ", "").replace(',', '.').toDoubleOrNull() ?: 0.0
+            if (a.startsWith("0") && a.length > 1 || valeur(a) >= valeur(b)) m.value else "$entre$a ${if (entre.isEmpty()) "à" else "et"} $b"
+        }
+
+    /** « < 5 % », « 12 × 8 », « ~20 € » : les signes que la voix saute ou invente. */
+    private fun comparaisons(texte: String): String = SIGNES_DITS.fold(texte) { t, (re, mots) -> re.replace(t, mots) }
 
     // --- Adresses et civilités ------------------------------------------------------
 
@@ -313,6 +348,26 @@ object TexteOral {
         "étoile", "étoiles", "page", "pages", "place", "places", "fille", "filles", "photo", "photos", "alarme", "alarmes"
     )
 
+    private val ESPACES = Regex("[\u00a0\u2000-\u200a\u202f\u205f\u3000]")
+    private val INVISIBLES = Regex("[\u00ad\u200b\u200c\u200e\u200f\u2060\ufeff]")
+
+    private val MOIS = listOf(
+        "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"
+    )
+
+    private val SIGNES_DITS: List<Pair<Regex, String>> = listOf(
+        """(?:<=|≤) ?(?=\d)""" to "au plus ",
+        """(?:>=|≥) ?(?=\d)""" to "au moins ",
+        """(?<![\p{L}\d<>=-])< ?(?=\d)""" to "moins de ",
+        """(?<![\p{L}\d<>=-])> ?(?=\d)""" to "plus de ",
+        """(?<=\d) ?[×✕] ?(?=\d)""" to " fois ",
+        """(?<=\d) ?÷ ?(?=\d)""" to " divisé par ",
+        """(?<![\p{L}\d~])~ ?(?=\d)""" to "environ ",
+        """(?<![\p{L}\d])x(?=\d+(?![\p{L}\d]))""" to "fois ",
+        """(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)x(?![\p{L}\d])""" to "$1 fois",
+        """ ?→ ?""" to ", "
+    ).map { (motif, mots) -> Regex(motif) to mots }
+
     private val SYMBOLES_SEULS = linkedMapOf(" & " to " et ", " + " to " plus ", " = " to " égale ", "≈" to "environ ")
 
     /** Un entier, avec ses éventuels groupes de milliers (« 1 254 »). */
@@ -329,6 +384,18 @@ object TexteOral {
         Triple("kW", "kilowatts", "kilowatt"),
         Triple("kHz", "kilohertz", "kilohertz"),
         Triple("Ko", "kilos octets", "kilo octet"),
+        Triple("(?:[Ff][Pp][Ss]|[Ii]ps)", "images par seconde", "image par seconde"),
+        Triple("[Mm]b(?:it)?/s", "mégabits par seconde", "mégabit par seconde"),
+        Triple("[Gg]b(?:it)?/s", "gigabits par seconde", "gigabit par seconde"),
+        Triple("Mo/s", "mégas par seconde", "méga par seconde"),
+        Triple("Go/s", "gigas par seconde", "giga par seconde"),
+        Triple("mAh", "milliampères heure", "milliampère heure"),
+        Triple("m/s", "mètres par seconde", "mètre par seconde"),
+        Triple("(?:MP|Mpx)", "mégapixels", "mégapixel"),
+        Triple("MB", "mégas", "méga"),
+        Triple("GB", "gigas", "giga"),
+        Triple("TB", "téras", "téra"),
+        Triple("ha", "hectares", "hectare"),
         Triple("cm²", "centimètres carrés", "centimètre carré"),
         Triple("cm³", "centimètres cubes", "centimètre cube"),
         Triple("cm", "centimètres", "centimètre"),

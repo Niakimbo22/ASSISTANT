@@ -27,6 +27,7 @@ import com.nico.assistant.apps.AppEntry
 import com.nico.assistant.core.appareils.Appareils
 import com.nico.assistant.core.apprentissage.Chose
 import com.nico.assistant.core.apprentissage.Choses
+import com.nico.assistant.core.apprentissage.Confiance
 import com.nico.assistant.core.apprentissage.Lien
 import com.nico.assistant.core.apprentissage.Liens
 import com.nico.assistant.core.apprentissage.Lieu
@@ -70,8 +71,14 @@ data class Commande(
     val sansMots: Boolean get() = muette || actions.isNotEmpty() && actions.all { it.type.seVoit }
 }
 
-/** @param detail affiché sous la question sans être dit : le numéro, pour vérifier la personne */
-data class Question(val texte: String, val detail: String? = null)
+/**
+ * @param detail affiché sous la question sans être dit : le numéro, pour vérifier la personne
+ * @param appel la personne appelée, si c'est un appel : il peut ne plus vouloir de la question. Voir [Confiance].
+ */
+data class Question(val texte: String, val detail: String? = null, val appel: Proche? = null)
+
+/** Quelqu'un qu'il appelle. [cle] : la fin de son numéro, voir [ContactTel.cle]. */
+data class Proche(val nom: String, val cle: String)
 
 /**
  * Il manque une information : Talos la demande, et [suite] comprend la réponse.
@@ -114,7 +121,7 @@ internal fun commandeAppel(nom: String, numero: String, lisible: String?, questi
     "Appeler $nom",
     listOf(ActionSpec(type = ActionType.CALL_NUMBER, params = listOfNotNull(CallNumberAction.PARAM_NUMBER to numero, (CallNumberAction.PARAM_SPEAKER to "on").takeIf { hautParleur }).toMap(), critical = true)),
     "J'appelle $nom${if (hautParleur) " en haut-parleur" else ""}.",
-    confirmation = Question(question, lisible),
+    confirmation = Question(question, lisible, Proche(nom, ContactTel(nom, numero).cle).takeIf { nom.none(Char::isDigit) }),
     // « et mets le haut-parleur » fait partie de l'appel : ce n'est pas une seconde demande.
     libre = !hautParleur, direAvant = true
 )
@@ -898,6 +905,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             val n = Politesse.sansFin(p).norme
             effacer(n)?.let { return it }
             quiEst(n)?.let { return it }
+            sansDemander(n)?.let { return it }
             val (qui, nom) = Regex("^(?:(?:retiens|note|sache|rappelle toi|souviens toi) (?:bien )?que )?((?:mon|ma) .+?) (?:c est|est|s appelle|s appelait) (.+)$").matchEntire(n)?.let { it.groupValues[1] to it.groupValues[2] }
                 ?: Regex("^(?:(?:retiens|note|sache|rappelle toi|souviens toi) (?:bien )?que )?(.+?) (?:c est|est) ((?:mon|ma) .+)$").matchEntire(n)?.let { it.groupValues[2] to it.groupValues[1] }
                 ?: return null
@@ -908,6 +916,20 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         private fun noter(lien: Lien, c: ContactTel) =
             Comprehension(Commande("Je retiens", reponse = "C'est noté : ${lien.dit}, c'est ${c.nom}.", personnel = true)).retenir(lien, c)
+
+        /** « Ne me demande plus pour appeler Angelina », « redemande-moi avant d'appeler Angelina ». */
+        private fun sansDemander(n: String): Comprehension? {
+            val plus = PLUS_DEMANDER.matchEntire(n)?.groupValues?.get(1)
+            val qui = plus ?: REDEMANDER.matchEntire(n)?.groupValues?.get(1) ?: return null
+            val tous = contacts ?: return null
+            val c = Liens.lire(qui)?.takeIf { it.nom.isEmpty() }?.let { connu(it.cle, tous) } ?: Noms.contacts(qui, tous).singleOrNull() ?: return null
+            val repere = Confiance.repere(Proche(c.nom, c.cle))
+            if (plus != null) return Comprehension(listOf(Commande("Je retiens", reponse = "D'accord, j'appellerai ${c.nom} sans te demander.", personnel = true)), apprend = listOf(repere))
+            return Comprehension(
+                listOf(Commande("Je retiens", reponse = "D'accord, je te demanderai avant d'appeler ${c.nom}.", personnel = true)),
+                oublie = repertoire.reperes().filter { it.sorte == Sorte.APPEL && it.cle == c.cle }
+            )
+        }
 
         /** « c'est qui ma copine ? » : il le dit, ou le demande. « c'est qui Angelina ? » : seulement s'il le sait. */
         private fun quiEst(n: String): Comprehension? {
@@ -1207,6 +1229,11 @@ class MoteurInterne(private val repertoire: Repertoire) {
             "$LES_AVENGERS (?:c est|ce sont|c etait|s appellent?) (?!(?:nuls?|bien|trop|super|cool|un|une|des|qui|quoi|quand)\\b)" +
                 "(?:(?:mon|ma|notre|le|la) (?:groupe|bande)(?: (?:de|d|des|avec) (?:mes )?(?:potes?|potos?|amis?|copains?))?(?: (?:sur|de) snap(?: ?chat)?)?(?: (?:qui s appelle|nomme|appele|c est))?(?: |$))?(.*?)(?: sur snap(?: ?chat)?)?"
         )
+        val PLUS_DEMANDER = Regex(
+            "(?:(?:ne )?me (?:re)?demandes? plus(?: (?:de confirmation|confirmation|la permission|mon accord))?|(?:arrete|evite) de me (?:re)?demander(?: (?:confirmation|la permission|mon accord))?) " +
+                "(?:pour|quand|avant d|si|lorsque) ?(?:je (?:veux |te demande d )?)?(?:appel(?:er|le|es)|telephoner a) (.+)"
+        )
+        val REDEMANDER = Regex("(?:re)?demande moi (?:toujours |encore |a nouveau |confirmation )?(?:pour|avant d|quand) ?(?:je (?:veux )?)?(?:appel(?:er|le|es)|telephoner a) (.+)")
         val DOOM_APPEL = Regex("(?:r?appel(?:le|les|er|ez)?|telephon(?:e|er) a|contact(?:e|er)) ${Repliques.DOOM}(?: $HAUT_PARLEUR)?")
         val PAS_UN_APPAREIL = setOf("a", "au", "aux", "de", "du", "des", "d", "quand", "et", "ou", "pour", "dans", "sur", "si", "avec", "sans", "puis", "apres", "avant", "que", "qui", "dont", "tu", "je", "il", "elle", "est", "sont")
         val MUSIQUE = setOf(ActionType.PLAY_MUSIC_SEARCH, ActionType.MEDIA_CONTROL)

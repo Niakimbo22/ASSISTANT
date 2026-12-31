@@ -3,6 +3,7 @@ package com.nico.assistant.ui.voice
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.nico.assistant.core.matching.MatchResult
+import com.nico.assistant.core.moteur.Accord
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import kotlinx.coroutines.flow.StateFlow
@@ -32,5 +33,5 @@ class VoiceViewModel(application: Application) : AndroidViewModel(application) {
 
     fun interrompre() = AssistantSession.interrompre()
 
-    fun confirm(yes: Boolean) = AssistantSession.confirm(yes)
+    fun confirm(accord: Accord) = AssistantSession.confirm(accord)
 }

@@ -11,7 +11,9 @@ import com.nico.assistant.core.executor.SlotResolver
 import com.nico.assistant.core.moteur.Arbitrage
 import com.nico.assistant.core.moteur.Commande
 import com.nico.assistant.core.moteur.Comprehension
+import com.nico.assistant.core.moteur.ContactTel
 import com.nico.assistant.core.moteur.Precision
+import com.nico.assistant.core.moteur.Proche
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.data.model.ActionSpec
@@ -92,7 +94,8 @@ internal object Deroule {
                 ActionType.OPEN_WHATSAPP_CHAT -> "J'écris à $qui sur WhatsApp ?"
                 else -> "J'appelle $qui en vidéo ?"
             },
-            numero?.takeIf { it != qui && it.isNotBlank() }
+            numero?.takeIf { it != qui && it.isNotBlank() },
+            Proche(qui, ContactTel(qui, numero.orEmpty()).cle).takeIf { a.type == ActionType.CALL_NUMBER }
         )
     }
 }

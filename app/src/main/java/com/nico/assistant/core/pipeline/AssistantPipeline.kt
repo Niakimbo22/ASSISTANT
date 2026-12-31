@@ -39,6 +39,7 @@ import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.impl.AiTaskAction
 import com.nico.assistant.action.impl.ConnectBluetoothAction
+import com.nico.assistant.core.apprentissage.Confiance
 import com.nico.assistant.core.apprentissage.Habitudes
 import com.nico.assistant.core.creation.Avancement
 import com.nico.assistant.core.discussion.Discussion
@@ -67,6 +68,7 @@ import com.nico.assistant.core.moteur.Oreille
 import com.nico.assistant.core.moteur.OuiNon
 import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.moteur.Precision
+import com.nico.assistant.core.moteur.Proche
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.moteur.Reprise
 import com.nico.assistant.core.moteur.RepertoireAndroid
@@ -115,7 +117,11 @@ sealed interface AssistantState {
     data class Choosing(val heard: String, val choices: List<MatchResult>) : AssistantState
 
     /** [surPlace] : une recherche ou un dessin, rien qui change l'écran. */
-    data class Running(val name: String, val type: com.nico.assistant.action.ActionType? = null, val surPlace: Boolean = false) : AssistantState
+    data class Running(
+        val name: String, val type: com.nico.assistant.action.ActionType? = null, val surPlace: Boolean = false,
+        /** Ce qu'il a demandé, qui reste affiché ; `null` : [name] prend sa place. */
+        val heard: String? = null
+    ) : AssistantState
     data class Done(val report: ExecutionReport, val heard: String = "") : AssistantState
 
     /**
@@ -140,7 +146,11 @@ sealed interface AssistantState {
     ) : AssistantState
 
     /** L'IA veut lancer une action sensible : elle attend un oui (bouton ou voix). */
-    data class Confirming(val heard: String, val question: String, val detail: String? = null) : AssistantState
+    data class Confirming(
+        val heard: String, val question: String, val detail: String? = null,
+        /** On peut aussi répondre « toujours » : la question ne sera plus posée. */
+        val toujours: Boolean = false
+    ) : AssistantState
 
     /** C'est ici que le catalogue s'enrichit : on propose de créer l'automatisation manquante. */
     data class NotUnderstood(val heard: String) : AssistantState
@@ -179,6 +189,8 @@ class AssistantPipeline(
     /** Ce que l'utilisateur lui apprend. `null` : il ne retient rien. */
     private val reperes: Reperes? = null,
     private val habitudes: Habitudes? = null,
+    /** Ceux qu'il appelle sans qu'on lui redemande. `null` : on demande toujours. */
+    private val confiance: Confiance? = null,
     /** Transforme « quand je te dis…, tu fais… » en raccourci. `null` : seulement dans l'appli. */
     private val createur: (suspend (Demande) -> Creation)? = null,
     /** Fait réécouter une phrase mal entendue. `null` : on fait avec ce que le téléphone a écrit. */
@@ -429,7 +441,7 @@ class AssistantPipeline(
     }
 
     private suspend fun transcrire(son: ShortArray, hypotheses: List<String>): String? {
-        _state.value = AssistantState.Running("Je réécoute ta phrase", surPlace = true)
+        _state.value = AssistantState.Running("Je réécoute ta phrase", surPlace = true, heard = hypotheses.firstOrNull { it.isNotBlank() })
         return runCatching { reecoute?.transcrire(son, hypotheses.filter { it.isNotBlank() }.distinct()) }
             .onFailure { if (it is CancellationException) throw it else Log.w(TAG, "Réécoute impossible", it) }
             .getOrNull()?.let { stripWakeWord(it, wakeWords()) }?.takeIf { it.isNotBlank() }
@@ -479,8 +491,8 @@ class AssistantPipeline(
     }
 
     /** Réponse de l'utilisateur à [AssistantState.Confirming], par bouton. */
-    fun answerConfirmation(yes: Boolean) {
-        pendingConfirmation?.complete(if (yes) Accord.Oui else Accord.Non)
+    fun answerConfirmation(accord: Accord) {
+        pendingConfirmation?.complete(accord)
     }
 
     // --- Au clavier -------------------------------------------------------------
@@ -611,7 +623,7 @@ class AssistantPipeline(
             if (commande.actions.any(Arbitrage::litDesMessages)) prive = true
             val confirmation = commande.confirmation
             if (confirmation != null) {
-                val accord = confirm(heard, confirmation) { commande.corriger?.invoke(it) != null }
+                val accord = confirm(heard, confirmation, qui) { commande.corriger?.invoke(it) != null }
                 if (accord is Accord.Corrige) {
                     val nouveau = corriger(commande, accord.quoi)
                     if (nouveau != null) {
@@ -647,11 +659,14 @@ class AssistantPipeline(
                 if (confirmation == null) {
                     Chrono.premiersMots(SUR_LE_TELEPHONE)
                     speaker.ajouter(commande.reponse)
+                    speaker.finir()
+                    // La sonnerie part après le dernier mot, pas au milieu.
+                    speaker.attendre()
                     dejaDit = true
                 }
             }
             // Notre carte n'a rien à faire sur la capture d'écran.
-            _state.value = if (commande.type == ActionType.TAKE_SCREENSHOT) AssistantState.Idle else AssistantState.Running(commande.libelle, commande.type)
+            _state.value = if (commande.type == ActionType.TAKE_SCREENSHOT) AssistantState.Idle else AssistantState.Running(commande.libelle, commande.type, heard = heard)
             val rapport = executor.run(
                 Automation(name = commande.libelle, actions = commande.actions),
                 heardText = heard,
@@ -853,11 +868,11 @@ class AssistantPipeline(
                         }
                         is EtapeIa.Agit -> {
                             if (step.type in TalosIa.QUITTENT_L_ECRAN) ecranQuitte = true
-                            AssistantState.Running(step.libelle, step.type, step.surPlace)
+                            AssistantState.Running(step.libelle, step.type, step.surPlace, heard)
                         }
                     }
                 },
-                confirmateur = Confirmateur { confirm(heard, it) },
+                confirmateur = Confirmateur { confirm(heard, it, qui) },
                 parole = parole,
                 qui = locuteur,
                 variantes = variantes,
@@ -904,15 +919,40 @@ class AssistantPipeline(
      * Demande un oui : boutons de la carte et, si possible, réponse à voix haute.
      * @param autre reconnaît une correction dite sans « non »
      */
-    private suspend fun confirm(heard: String, question: Question, autre: (String) -> Boolean = { false }): Accord =
-        demander(heard, question, autre) ?: Accord.Non
+    private suspend fun confirm(heard: String, question: Question, qui: Deferred<Locuteur?>?, autre: (String) -> Boolean = { false }): Accord {
+        // La voix d'un autre ne profite pas de sa confiance, et n'en donne pas.
+        val proche = question.appel?.takeIf { confiance != null && quiParle(qui) != Locuteur.AUTRE }
+            ?: return demander(heard, question, autre) ?: Accord.Non
+        if (confiance!!.acquise(proche)) {
+            // Il sait qui on appelle avant que ça sonne, et peut encore arrêter.
+            _state.value = AssistantState.Running("Appel", ActionType.CALL_NUMBER, heard = heard)
+            speaker.speak(question.texte.trimEnd('?', ' ', '\u00a0') + ".")
+            speaker.attendre()
+            return Accord.Oui
+        }
+        // À l'écran, le bouton le dit déjà.
+        val dite = if (confiance.aProposer(proche)) "${question.texte} ${offre(proche)}" else question.texte
+        val accord = demander(heard, question, autre, toujours = true, dite = dite) ?: return Accord.Non
+        when (accord) {
+            Accord.Toujours -> confiance.accorder(proche)
+            Accord.Oui -> confiance.noter(proche)
+            else -> return accord
+        }
+        return Accord.Oui
+    }
 
-    /** @return `null` s'il n'a pas répondu */
-    private suspend fun demander(heard: String, question: Question, autre: (String) -> Boolean = { false }): Accord? {
+    private fun offre(p: Proche) = "Réponds « toujours », et je ne te demanderai plus pour ${p.nom}."
+
+    /**
+     * @param dite la question à voix haute, si elle en dit plus que l'écran
+     * @param toujours il peut aussi répondre « toujours » ; sinon, c'est un simple oui
+     * @return `null` s'il n'a pas répondu
+     */
+    private suspend fun demander(heard: String, question: Question, autre: (String) -> Boolean = { false }, toujours: Boolean = false, dite: String = question.texte): Accord? {
         val answer = CompletableDeferred<Accord>()
         pendingConfirmation = answer
-        speaker.speak(question.texte)
-        _state.value = AssistantState.Confirming(heard, question.texte, question.detail)
+        speaker.speak(dite)
+        _state.value = AssistantState.Confirming(heard, question.texte, question.detail, toujours)
         return try {
             coroutineScope {
                 val byVoice = voiceYesNo?.let { listen -> launch { listen(autre)?.let { answer.complete(it) } } }
@@ -920,7 +960,7 @@ class AssistantPipeline(
                 // Il écrit : on lui laisse le temps, la carte reste ouverte.
                 while (accord == null && auClavier()) accord = withTimeoutOrNull(CONFIRM_TIMEOUT_MS) { answer.await() }
                 byVoice?.cancel()
-                accord
+                if (accord == Accord.Toujours && !toujours) Accord.Oui else accord
             }
         } finally {
             pendingConfirmation = null
@@ -975,7 +1015,7 @@ class AssistantPipeline(
         val engagement = if (converse) null else Arbitrage.engagement(automation, repository::getById)
         val question = engagement?.let { Arbitrage.question(automation, it, result.slots) }
             ?: Question("Je lance « ${automation.name} » ?").takeIf { automation.confirmBeforeRun }
-        val accord = question?.let { confirm(heard, it) } ?: Accord.Oui
+        val accord = question?.let { confirm(heard, it, qui) } ?: Accord.Oui
         if (accord is Accord.Corrige) {
             comprendre(accord.quoi.first(), accord.quoi.drop(1))?.let { return agir(it, heard, qui, conversation = false) }
             ia?.takeIf { it.estPrete }?.let { brain ->
@@ -988,7 +1028,7 @@ class AssistantPipeline(
             return
         }
         if (converse) return derouler(result, heard, qui, essai)
-        _state.value = AssistantState.Running(automation.name)
+        _state.value = AssistantState.Running(automation.name, heard = heard)
         Log.i(TAG, "Exécution de « ${automation.name} » (score ${result.score})")
 
         val report = executor.run(
@@ -1273,6 +1313,7 @@ class AssistantPipeline(
                 verrou = VerrouAndroid(context),
                 reperes = Reperes.de(context),
                 habitudes = Habitudes(context),
+                confiance = Confiance(context),
                 createur = Createur(context).let { c -> { demande -> c.creer(demande) } },
                 reecoute = Reecoute { son, hypotheses ->
                     ReecouteGemini(ReglagesIa(context).cleGemini, mots = { MesMots.de(context).mots.value.map { it.ecrit } + Reentendus.de(context).mots() }).transcrire(son, hypotheses)

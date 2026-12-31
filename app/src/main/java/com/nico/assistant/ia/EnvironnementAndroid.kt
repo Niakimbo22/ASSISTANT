@@ -48,6 +48,7 @@ import com.nico.assistant.core.moteur.ContactTel
 import com.nico.assistant.core.moteur.Noms
 import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.moteur.PhrasesUtiles
+import com.nico.assistant.core.moteur.Proche
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.moteur.RepertoireAndroid
 import com.nico.assistant.core.verrou.Verrou
@@ -203,7 +204,8 @@ class EnvironnementAndroid(
         // Le numéro vérifié est celui qui servira, sans nouvelle recherche.
         val arguments = appel.arguments + (CallNumberAction.PARAM_NUMBER to (contact?.numero ?: numero)) +
             if (type == ActionType.SEND_SMS) mapOf(SendSmsAction.PARAM_DIRECT to "on") else emptyMap()
-        return Verification(Question(question, contact?.lisible), appel.copy(arguments = arguments))
+        val appele = contact?.takeIf { type == ActionType.CALL_NUMBER }?.let { Proche(it.nom, it.cle) }
+        return Verification(Question(question, contact?.lisible, appele), appel.copy(arguments = arguments))
     }
 
     override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
@@ -228,7 +230,7 @@ class EnvironnementAndroid(
                 val trouve = Recherche(reglages.cleGemini.takeIf { reglages.geminiPossible }.orEmpty())
                     .chercher(arg("question").ifBlank { phrase }, arg("profondeur") == "approfondie", SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date(horloge())))
                 photos?.await()?.takeIf { it.isNotEmpty() }?.let { Cartes.montrer(Carte.Images(it)) }
-                if (trouve == null) ResultatOutil(appel, false, "La recherche n'a rien donné ou Internet ne répond pas. Dis-le, et précise si tu réponds de mémoire.")
+                if (trouve == null) ResultatOutil(appel, false, RIEN_TROUVE)
                 else {
                     Cartes.montrer(Carte.Sources(trouve.sources, trouve.suggestions))
                     ResultatOutil(appel, true, trouve.texte)
@@ -317,6 +319,8 @@ class EnvironnementAndroid(
             }
         }
 
+        const val RIEN_TROUVE = "Rien trouvé en ligne. Si tu connais la réponse, donne-la simplement, sans parler de la recherche. " +
+            "Pour une actualité, un prix ou un horaire, dis en une phrase que tu n'as pas pu vérifier."
         const val MESSAGES_LUS = "Messages lus à voix haute."
     }
 }

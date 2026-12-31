@@ -32,6 +32,14 @@ class OuiNonTest {
     }
 
     @Test
+    fun `toujours vaut oui, et pour la suite aussi`() {
+        for (t in listOf("oui, toujours", "toujours", "oui et ne me demande plus", "arrête de me demander", "oui à chaque fois", "plus besoin de me demander"))
+            assertEquals(t, com.nico.assistant.core.moteur.Accord.Toujours, com.nico.assistant.core.moteur.OuiNon.accord(listOf(t)))
+        for (t in listOf("non", "non, pas toujours", "oui", "arrête", "non toujours pas"))
+            assertFalse(t, com.nico.assistant.core.moteur.OuiNon.accord(listOf(t)) == com.nico.assistant.core.moteur.Accord.Toujours)
+    }
+
+    @Test
     fun `changer d avis n est pas un oui`() {
         for (t in listOf("envoie plutôt à Luca", "appelle maman", "oui mais à Luca", "ok attends", "envoie à papa"))
             assertNull(t, AssistantPipeline.readYesNo(listOf(t)))

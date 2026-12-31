@@ -11,6 +11,7 @@ import com.nico.assistant.action.ActionType
 import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.apps.AppEntry
+import com.nico.assistant.core.apprentissage.Confiance
 import com.nico.assistant.core.apprentissage.Habitudes
 import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.apprentissage.Sorte
@@ -324,6 +325,42 @@ class ApprendreEnParlantTest {
     }
 
     @Test
+    fun `apres deux oui, il propose de ne plus demander, et le retient`() = runTest {
+        val p = pipeline(avecIa = false)
+        repeat(2) { p.dire("appelle papa", "oui") }
+        assertEquals(List(2) { "J'appelle Papa ?" }, dit)
+        dit.clear()
+        p.dire("appelle papa en haut-parleur", "oui toujours")
+        assertEquals(listOf("J'appelle Papa en haut-parleur ? Réponds « toujours », et je ne te demanderai plus pour Papa."), dit)
+        assertEquals(3, fait.size)
+        dit.clear()
+        // Plus de question : il l'annonce, et appelle.
+        p.dire("appelle papa en haut-parleur")
+        assertEquals(listOf("J'appelle Papa en haut-parleur."), dit)
+        assertEquals(4, fait.size)
+        dit.clear()
+        // Les autres se demandent toujours, et la voix d'un autre n'en profite pas.
+        p.dire("appelle maman", "non")
+        p.dire("appelle papa", "non", qui = Locuteur.AUTRE)
+        assertEquals(listOf("J'appelle Maman ?", "J'appelle Papa ?"), dit)
+        assertEquals(4, fait.size)
+        dit.clear()
+        p.dire("redemande-moi avant d'appeler papa")
+        p.dire("appelle papa", "non")
+        assertEquals(listOf("D'accord, je te demanderai avant d'appeler Papa.", "J'appelle Papa ?"), dit.filterNot { it.isBlank() })
+    }
+
+    @Test
+    fun `ne me demande plus pour appeler papa`() = runTest {
+        val p = pipeline(avecIa = false)
+        p.dire("ne me demande plus pour appeler papa")
+        assertEquals(Sorte.APPEL, reperes.tous.value.single().sorte)
+        p.dire("appelle papa")
+        assertEquals(1, fait.size)
+        assertEquals("J'appelle Papa.", dit.last())
+    }
+
+    @Test
     fun `verrouille, sa reponse courte vaut par sa demande`() = runTest {
         verrou.ferme = true
         val p = pipeline(avecIa = false)
@@ -431,7 +468,8 @@ class ApprendreEnParlantTest {
         }),
         verrou = verrou,
         reperes = reperes,
-        habitudes = Habitudes(context)
+        habitudes = Habitudes(context),
+        confiance = Confiance(context)
     )
 
     private val cerveau = object : Cerveau {

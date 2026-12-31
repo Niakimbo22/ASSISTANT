@@ -288,4 +288,42 @@ class SessionGeminiTest {
         }
         assertTrue("${System.currentTimeMillis() - debut} ms", System.currentTimeMillis() - debut < 10_000)
     }
+
+    @Test
+    fun `une vraie question va aux modeles malins, un ordre au plus rapide`() = runTest {
+        val http = FauxTransport(mutableListOf(texte("Fait"), texte("Canberra")))
+        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite")).ouvrir("s", emptyList())
+        session.exigeante(false)
+        session.envoyer("allume la lampe")
+        session.exigeante(true)
+        assertEquals("Canberra", session.envoyer("c'est quoi la capitale de l'Australie").texte)
+        assertEquals(listOf("rapide-lite", ModeGemini.QUESTIONS.first()), modeles(http))
+        assertTrue(""""thinkingLevel":"low"""" in http.corps[1])
+    }
+
+    @Test
+    fun `un modele malin a court de quota pour la journee ne se redemande que le lendemain`() = runTest {
+        var heure = 1_767_200_000_000L
+        val epuise = ReponseHttp(429, """{"error":{"code":429,"message":"Quota","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}""")
+        val http = FauxTransport(mutableListOf(epuise, texte("Un"), texte("Deux"), texte("Trois")))
+        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite"), horloge = { heure }).ouvrir("s", emptyList())
+        session.exigeante(true)
+        session.envoyer("pourquoi")
+        heure += 3_600_000L
+        session.envoyer("pourquoi")
+        heure += 24 * 3_600_000L
+        session.envoyer("pourquoi")
+        val (a, b) = ModeGemini.QUESTIONS
+        assertEquals(listOf(a, b, b, a), modeles(http))
+    }
+
+    @Test
+    fun `une demande refusee par un modele malin repart avec le rapide`() = runTest {
+        val refus = ReponseHttp(400, """{"error":{"code":400,"message":"Function call is missing a signature"}}""")
+        val http = FauxTransport(mutableListOf(refus, texte("Oui")))
+        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite"), horloge = { 4_000_000_000_000L }).ouvrir("s", emptyList())
+        session.exigeante(true)
+        assertEquals("Oui", session.envoyer("pourquoi").texte)
+        assertEquals("rapide-lite", modeles(http).last())
+    }
 }

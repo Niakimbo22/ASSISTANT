@@ -81,7 +81,7 @@ class Recherche(
         val pages = pages(r.corps).filter { it.texte("extract").isNotBlank() }.take(2)
         if (pages.isEmpty()) return null
         return Trouvaille(
-            "Google n'est pas disponible, voici ce que dit Wikipédia (peut ne pas répondre à la question) :\n" +
+            "Trouvé sur Wikipédia. Si ça ne répond pas à la question, ignore-le et réponds avec ce que tu sais, sans parler de la recherche :\n" +
                 pages.joinToString("\n") { "${it.texte("title")} : ${it.texte("extract").take(1_200)}" },
             pages.map { Source("${it.texte("title")} · Wikipédia", it.texte("fullurl")) }
         )
@@ -107,7 +107,7 @@ class Recherche(
                             "Tu fais les recherches d'un assistant vocal français. Nous sommes le $aujourdhui. Cherche toujours sur Google avant de répondre, " +
                                 (if (approfondie) "fais plusieurs recherches, croise les sources et donne les nuances. " else "") +
                                 "Donne en français les faits précis qui répondent à la question (noms, chiffres, dates, conditions), " +
-                                "${if (approfondie) 300 else 120} mots au plus, sans mise en forme. " +
+                                "${if (approfondie) 300 else 80} mots au plus, sans mise en forme. " +
                                 "Si les sources se contredisent ou ne répondent pas, dis-le clairement."
                         )
                     })

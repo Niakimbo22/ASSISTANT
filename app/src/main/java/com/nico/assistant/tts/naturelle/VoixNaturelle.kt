@@ -41,6 +41,10 @@ object VoixNaturelle {
     private const val RETARD_MS = 150
     private const val FIN_MS = 150L
 
+    /** Le temps laissé à la phrase qui suit un « Oui. » pour arriver : un quart de seconde. */
+    private const val ATTENTE_TOURS = 10
+    private const val ATTENTE_PAS_MS = 25L
+
     /** Le retard d'une sortie Bluetooth lente, et un peu plus. */
     private const val MARGE_FIN_NS = 1_500_000_000L
 
@@ -90,7 +94,7 @@ object VoixNaturelle {
      * Une prise de parole : des phrases qui arrivent au fil de l'eau, dites à la suite. Elle
      * reste ouverte (micro fermé, donc) jusqu'à [finir], même si la phrase suivante tarde.
      */
-    private class Lecture(val surEchec: (String) -> Unit) {
+    private class Lecture(val surEchec: (String) -> Unit, val groupee: Boolean) {
         val phrases = Channel<String>(Channel.UNLIMITED)
 
         /** Phrases reçues mais pas encore jouées, à confier à la voix de secours en cas de panne. */
@@ -109,7 +113,7 @@ object VoixNaturelle {
         // Le focus reste pris d'une phrase à l'autre : la musique ne remonte pas entre les deux.
         if (texte.isBlank()) return arreter()
         taire()
-        ajouter(context, texte, voix, vitesse, surEchec)
+        ajouter(context, texte, voix, vitesse, surEchec = surEchec)
         finir()
     }
 
@@ -118,11 +122,13 @@ object VoixNaturelle {
      *
      * @param surEchec appelé si la voix naturelle n'a pas pu parler (modèle abîmé, mémoire), avec
      * tout ce qui n'a pas été dit : l'appelant se rabat alors sur la synthèse Android.
+     * @param groupee les phrases en attente se disent d'un même souffle ; faux pour suivre une
+     * lecture ligne par ligne avec [entames]
      */
     @Synchronized
-    fun ajouter(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit) {
+    fun ajouter(context: Context, texte: String, voix: VoixSupertonic, vitesse: Float, groupee: Boolean = true, surEchec: (String) -> Unit) {
         if (texte.isBlank()) return
-        val l = lecture ?: ouvrir(context.applicationContext, voix, vitesse, surEchec)
+        val l = lecture ?: ouvrir(context.applicationContext, voix, vitesse, groupee, surEchec)
         if (l.enPanne) return surEchec(texte)
         TexteSupertonic.morceaux(texte).forEach {
             l.restantes += it
@@ -137,10 +143,10 @@ object VoixNaturelle {
         lecture = null
     }
 
-    private fun ouvrir(app: Context, voix: VoixSupertonic, vitesse: Float, surEchec: (String) -> Unit): Lecture {
+    private fun ouvrir(app: Context, voix: VoixSupertonic, vitesse: Float, groupee: Boolean, surEchec: (String) -> Unit): Lecture {
         // Une prise de parole terminée mais encore audible ne se mélange pas à la nouvelle.
         audible?.let(::couper)
-        val l = Lecture(surEchec)
+        val l = Lecture(surEchec, groupee)
         lecture = l
         audible = l
         parle = true
@@ -179,16 +185,17 @@ object VoixNaturelle {
 
     private suspend fun lire(l: Lecture, app: Context, voix: VoixSupertonic, vitesse: Float) = coroutineScope {
         val (m, s) = preparer(app, voix)
-        val ondes = Channel<Pair<String, FloatArray>>(capacity = 2)
+        val ondes = Channel<Pair<List<String>, FloatArray>>(capacity = 2)
         // Le calcul avance pendant que la lecture joue le morceau précédent.
         launch(Dispatchers.Default) {
             try {
                 var premier = true
-                for (morceau in l.phrases) {
+                while (true) {
+                    val souffle = souffle(l, premier) ?: break
                     // La première phrase fixe le temps de réaction : un peu moins de passes de finition.
                     val etapes = if (premier) ETAPES_VITE else ETAPES
                     premier = false
-                    ondes.send(morceau to m.synthetiser(morceau, s, vitesse = 1.05f * vitesse, etapes = etapes))
+                    ondes.send(souffle to Rythme.rogner(m.synthetiser(souffle.joinToString(" "), s, vitesse = 1.05f * vitesse, etapes = etapes), m.frequence))
                 }
             } finally {
                 ondes.close()
@@ -202,14 +209,13 @@ object VoixNaturelle {
         ecrire(p, FloatArray(m.frequence * 15 / 100))
         p.play()
         val debut = System.nanoTime()
-        val pause = FloatArray(m.frequence * 15 / 100)
-        var premier = true
-        for ((morceau, onde) in ondes) {
-            if (premier) Chrono.premierSon() else ecrire(p, pause)
-            premier = false
-            entames.value++
+        var avant: String? = null
+        for ((souffle, onde) in ondes) {
+            avant?.let { ecrire(p, FloatArray(m.frequence * Rythme.pauseApres(it) / 1000)) } ?: Chrono.premierSon()
+            avant = souffle.last()
+            entames.value += souffle.size
             ecrire(p, onde)
-            l.restantes.remove(morceau)
+            souffle.forEach(l.restantes::remove)
         }
         ecrire(p, FloatArray(m.frequence * QUEUE_MS / 1000))
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
@@ -220,6 +226,29 @@ object VoixNaturelle {
         val limite = maxOf(fin, System.nanoTime() + p.bufferSizeInFrames * 1_000_000_000L / m.frequence) + MARGE_FIN_NS
         while (isActive && finEnAttente(System.nanoTime(), joue(p), niveaux.ecrits, fin, limite)) delay(20)
         delay(FIN_MS)
+    }
+
+    /**
+     * Ce qui se calcule d'un coup. Dites une par une, les phrases d'une réponse changeaient de ton et
+     * de débit à chaque point : celles qui attendent déjà se disent ensemble. La première part seule,
+     * pour répondre vite, sauf un « Oui. » qui sonnerait haché tout seul.
+     * @return `null` quand il n'y a plus rien à dire
+     */
+    private suspend fun souffle(l: Lecture, premier: Boolean): List<String>? {
+        val phrases = mutableListOf(l.phrases.receiveCatching().getOrNull() ?: return null)
+        if (!l.groupee) return phrases
+        if (premier) {
+            var tours = if (phrases[0].length < Rythme.TROP_COURT) ATTENTE_TOURS else 0
+            while (tours-- > 0) {
+                val suite = l.phrases.tryReceive()
+                suite.getOrNull()?.let { return phrases + it }
+                if (suite.isClosed) break
+                delay(ATTENTE_PAS_MS)
+            }
+            return phrases
+        }
+        while (phrases.sumOf { it.length + 1 } < Rythme.SOUFFLE) phrases += l.phrases.tryReceive().getOrNull() ?: break
+        return phrases
     }
 
     /** Un son commencé à [debut] (ns) ne peut pas être fini avant d'avoir duré ses [echantillons]. */

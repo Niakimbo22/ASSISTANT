@@ -5,6 +5,9 @@ sealed interface Accord {
     data object Oui : Accord
     data object Non : Accord
 
+    /** « Oui, toujours », « oui, et ne me demande plus » : oui, et pour les prochaines fois aussi. */
+    data object Toujours : Accord
+
     /** « Non, plutôt Luca. » [quoi] : ce qu'il veut à la place, dans chaque transcription possible. */
     data class Corrige(val quoi: List<String>) : Accord
 }
@@ -35,8 +38,21 @@ internal object OuiNon {
         }
     }
 
+    private val TOUJOURS = Regex(
+        "\\b(?:toujours|a chaque fois|(?:ne )?me (?:le )?(?:re)?demandes? plus|(?:ne )?demandes? plus|plus (?:besoin|la peine) de (?:me (?:le )?)?(?:re)?demander|" +
+            "(?:arrete|stop|evite) de (?:me (?:le )?)?(?:re)?demander|sans (?:me (?:le )?)?(?:re)?demander)\\b"
+    )
+    private val PAS_TOUJOURS = Regex("^(?:non|nan)\\b|\\b(?:pas toujours|toujours pas|n (?:appelle|envoie) pas)\\b")
+
+    /** Il ne veut plus de la question. Seule la meilleure transcription compte : ça s'engage pour longtemps. */
+    private fun pourToujours(entendus: List<String>): Boolean {
+        val dit = Phrase.normer(entendus.firstOrNull() ?: return false).replace(HESITE, "")
+        return TOUJOURS.containsMatchIn(dit) && !PAS_TOUJOURS.containsMatchIn(dit)
+    }
+
     /** Une correction se lit d'abord dans la meilleure transcription : sans elle, un simple oui ou non. */
     fun accord(entendus: List<String>): Accord? {
+        if (pourToujours(entendus)) return Accord.Toujours
         if (entendus.isEmpty() || lire(entendus.take(1)) != true) {
             val corriges = entendus.mapNotNull(::correction).distinct()
             if (corriges.isNotEmpty() && correction(entendus.first()) != null) return Accord.Corrige(corriges)

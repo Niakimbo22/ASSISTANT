@@ -31,7 +31,7 @@ object TexteSupertonic {
 
     fun preparer(texte: String, langue: String = "fr"): String {
         // Chiffres, symboles, « -er » : écrits comme ils se disent, sinon la voix les écorche.
-        var t = Normalizer.normalize(if (langue == "fr") TexteOral.dire(texte) else texte, Normalizer.Form.NFKD)
+        var t = Normalizer.normalize(if (langue == "fr") Diction.dire(texte) else texte, Normalizer.Form.NFKD)
         t = EMOJIS.replace(t, "")
         SYMBOLES.forEach { (ancien, nouveau) -> t = t.replace(ancien, nouveau) }
         t = SPECIAUX.replace(t, "")

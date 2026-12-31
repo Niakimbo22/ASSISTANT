@@ -45,6 +45,17 @@ Demande de Nico (26/12/2026) : des expressions qui le font rire, comprises sans 
 - **Doom** : son père. Même question que « appelle papa » avant d'appeler ; un vrai contact de ce nom passe avant.
 - **Sieste** : le minuteur favori de Clock nommé « Sieste » (demande `lancerFavori`), sinon vingt minutes.
 
+### Ordre ou vraie question (`Personnalite.faitReflechir`)
+
+Flash-Lite avec la réflexion au minimum répond en une seconde, mais se trompe sur des questions simples (retour de Nico, 31/12). Depuis, à la voix :
+
+- **un ordre** (« allume la lampe ») garde ce modèle ;
+- **une vraie question** passe par `ModeGemini.QUESTIONS`, réflexion légère (`SessionCerveau.exigeante`). Sans abonnement, Google ne donne qu'une vingtaine de réponses par jour à chaque modèle Flash : on passe au suivant, puis aux Flash-Lite, qui réfléchissent un peu eux aussi. Un quota du jour épuisé n'est redemandé qu'après minuit, heure de Californie ;
+- sans un mot après 3,5 s, un Flash-Lite est interrogé en parallèle ; douze secondes au plus ;
+- un modèle malin qui refuse la demande (400) rend la main au rapide.
+
+Il ne cherche en ligne que ce qui change ou se vérifie. Une recherche ratée ne se raconte plus : il répond avec ce qu'il sait.
+
 ### « Recommence » (`Reprise`)
 
 « Vas-y, rappelle-les », « réessaie », « encore » : la dernière chose faite sur le téléphone se refait tout de suite, sans IA, pendant cinq minutes. Un appel ou un message redemande son « oui ». Si l'IA a répondu entre-temps, la phrase est pour elle.
@@ -72,6 +83,7 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 - Ne sont proposées que les actions dont le moyen d'agir est disponible (Shizuku, accessibilité), ou qui ont un repli.
 - Exclues : SPEAK, SHOW_TOAST, WAIT, SEND_INTENT, RUN_AUTOMATION, ASK, AI_TASK. Les raccourcis passent par `lancer_raccourci`, avec leurs vrais noms.
 - `memoriser` et `oublier` alimentent la mémoire.
+- **Appeler sans redemander** (demande de Nico, 31/12 ; `core/apprentissage/Confiance`) : au troisième appel vers la même personne, Talos propose de répondre « toujours » (bouton « Oui, et ne plus me demander » dès le premier). Ensuite, il annonce l'appel, finit sa phrase (`Speaker.attendre`), puis appelle. Par contact, jamais pour un numéro dicté ni pour la voix de quelqu'un d'autre. « Redemande-moi avant d'appeler papa » ou la corbeille de « Ce que tu lui as appris » l'annule. Un message se relit toujours.
 - **Confirmation** (choix de Nico) : les commandes système (`RUN_SHELL`) demandent un « oui », par bouton ou à la voix. Tout appel ou message aussi (choix de Nico) ; un SMS est relu, puis envoyé sans ouvrir d'appli. Toucher ou écrire à l'écran d'une autre appli demande aussi un « oui ».
 - **Jamais deux fois** : si le cerveau lâche après une action, l'action n'est pas refaite ; Talos dit ce qui est fait.
 - **« C'est fait » se vérifie** : SMS (accusé d'envoi d'Android), Ne pas déranger, musique, Wi-Fi et Bluetooth sont relus avant de l'annoncer. Un écran seulement ouvert est dit comme tel.
@@ -111,6 +123,7 @@ Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `c
 - **Deux modèles en course** (`CerveauGemini.courir`) : si le premier n'a pas dit un mot au bout de 1,8 s (modèle gratuit surchargé), la même question part au suivant. Le premier qui commence à répondre gagne, l'autre est coupé, et le lent est évité 90 s.
 - **Connexion** : gardée ouverte d'une question à l'autre, et ouverte dès que l'écoute commence.
 - **Voix** : première phrase en 5 étapes, les suivantes en 8.
+- **Une seule carte par demande** : `AssistantState.Running.heard` garde la question affichée pendant qu'il cherche ou agit ; seule la légende change (`ListeningIsland.Demande`, vérifié image par image par `CarteStableTest`).
 - **Repli sur Gemma** : après une panne, Gemini est redemandé au bout de 30 s (5 min pour un quota), avec les derniers échanges en rappel. Avant, Gemma restait en place jusqu'à la fin de la conversation.
 
 ## Comprendre la dictée
@@ -151,7 +164,7 @@ Demande de Nico (25/12). Ils se choisissent sur la carte (`ChoixMode`) et dans R
 
 | Mode | Il | Talos | Cerveau |
 |---|---|---|---|
-| Voix | parle | répond à voix haute, avec ou sans le texte (`Prefs.texteVisible`) | Flash-Lite, réflexion minimale : le plus rapide |
+| Voix | parle | répond à voix haute, avec ou sans le texte (`Prefs.texteVisible`) | ordre : Flash-Lite, réflexion minimale ; vraie question : Flash, réflexion légère |
 | Texte | parle | écrit, sans parler | Flash, réflexion moyenne (`CerveauGemini.pose`) |
 | Écrire | écrit | écrit, sans parler | pareil |
 
@@ -222,6 +235,8 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 - **Supertonic 3** (Supertone, licence OpenRAIL-M) tourne sur le téléphone avec ONNX Runtime, déjà présent dans l'app. Environ 400 Mo à télécharger une fois, en Wi-Fi par défaut. Le téléchargement démarre tout seul à l'ouverture de l'accueil. La version des fichiers est figée.
 - **10 voix** (M1 à M5, F1 à F5) ; M5 est la voix par défaut, choisie par Nico. La voix d'Android sert de secours tant que la voix naturelle n'est pas prête, ou en cas d'erreur.
 - **Lecture** : le texte est découpé en phrases. La première se joue pendant que les suivantes se calculent (8 étapes, 44,1 kHz). Le modèle se charge dès que l'écoute commence, et il est libéré après 10 minutes sans parler.
+- **Prononciation**, en deux temps : `TexteOral` écrit tout en toutes lettres (« 20 % », dates, « 10-20 », unités, y compris derrière les espaces insécables de l'IA), puis `Diction` triche sur l'orthographe des mots que Supertonic écorche. Mesuré le 31/12 : « soixante » se disait « soiksante », « vingt » « vang », « fille » « file », « les gens parlent » « parlan ». **Ajouter un mot** : une ligne dans `Diction.FRANCAIS` ou `Diction.ETRANGERS`, choisie avec `outils/voix/diction.py`.
+- **Rythme** (`Rythme`, `VoixNaturelle.souffle`) : les phrases qui attendent se disent d'un même souffle, les silences laissés par le modèle sont coupés et la ponctuation décide de la pause.
 - L'accueil ne parle plus avec la voix robotique : Talos ne se présente que si sa voix naturelle est déjà là.
 
 ## Sans Shizuku

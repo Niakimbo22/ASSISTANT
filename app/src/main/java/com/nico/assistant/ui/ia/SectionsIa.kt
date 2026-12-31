@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.apprentissage.Reperes
+import com.nico.assistant.core.apprentissage.Sorte
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.stt.Reactivite
@@ -829,7 +830,7 @@ fun SectionReperes() {
             row {
                 IosRow(
                     title = r.titre,
-                    subtitle = r.vaut,
+                    subtitle = if (r.sorte == Sorte.APPEL) "Sans te demander avant" else r.vaut,
                     trailing = { IosBarButton(icon = Symbols.Delete, onClick = { reperes.oublier(r) }, color = Ios.colors.red, contentDescription = "Oublier") }
                 )
             }
