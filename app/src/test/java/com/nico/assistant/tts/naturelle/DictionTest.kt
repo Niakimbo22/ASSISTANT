@@ -7,7 +7,7 @@ class DictionTest {
 
     /** Du texte de l'IA à ce que la voix reçoit. */
     private fun verifier(vararg cas: Pair<String, String>) =
-        cas.forEach { (texte, attendu) -> assertEquals(texte, attendu, Diction.ecrire(TexteOral.dire(texte))) }
+        cas.forEach { (texte, attendu) -> assertEquals(texte, attendu, Diction.dire(texte)) }
 
     @Test
     fun `les nombres s ecrivent comme ils sonnent`() = verifier(
@@ -36,5 +36,19 @@ class DictionTest {
     fun `mon fils, pas les fils electriques`() = verifier(
         "Mon fils et ses fils" to "Mon fisse et ses fisse",
         "Les fils électriques" to "Les fils électriques"
+    )
+
+    @Test
+    fun `les mots etrangers se disent comme ici`() = verifier(
+        "Ouvre YouTube et Deezer." to "Ouvre Youtoube et Dizeur.",
+        "Deezer marche en Bluetooth" to "Dizeur marche en Blou-tousse",
+        "Un burger, la Premier League et ChatGPT" to "Un beurgueur, la Prémieur Ligue et Tchatte GPT",
+        "Le premier pixel d'une googlisation" to "Le premié pixel d'une googlisation"
+    )
+
+    @Test
+    fun `les mots francais ecorches`() = verifier(
+        "La fille a 10 secondes au réveil." to "La fiye a dis segondes au réveille.",
+        "Au travail, monsieur !" to "Au travaille, meussieu !"
     )
 }

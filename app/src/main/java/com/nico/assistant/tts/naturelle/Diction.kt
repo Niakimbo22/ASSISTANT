@@ -10,10 +10,8 @@ package com.nico.assistant.tts.naturelle
  */
 internal object Diction {
 
-    fun ecrire(texte: String): String = nombres(pluriels(mots(texte)))
-
-    /** Un mot étranger garde son écriture jusqu'ici : « Deezer » n'est pas un verbe en -er. */
-    fun connait(mot: String): Boolean = mot in ECRITURES
+    /** De la phrase de l'IA à ce que la voix reçoit. */
+    fun dire(texte: String): String = nombres(pluriels(francais(TexteOral.dire(etrangers(texte)))))
 
     // --- Nombres ----------------------------------------------------------------------
 
@@ -107,11 +105,15 @@ internal object Diction {
 
     // --- Mots écorchés ---------------------------------------------------------------------
 
-    private fun mots(texte: String): String =
-        MOTS.replace(FILS.replace(texte, "$1fisse")) { m ->
-            val dit = ECRITURES[m.value.lowercase()] ?: return@replace m.value
-            if (m.value[0].isUpperCase()) dit.replaceFirstChar { it.uppercase() } else dit
-        }
+    private fun francais(texte: String): String = remplacer(FILS.replace(texte, "$1fisse"), FRANCAIS, MOTS_FRANCAIS)
+
+    /** Avant tout le reste : ensuite, « Deezer » passerait pour un verbe et « Premier League » perdrait son r. */
+    private fun etrangers(texte: String): String = remplacer(texte, ETRANGERS, MOTS_ETRANGERS)
+
+    private fun remplacer(texte: String, ecritures: Map<String, String>, motif: Regex): String = motif.replace(texte) { m ->
+        val dit = ecritures[m.value.lowercase()] ?: return@replace m.value
+        if (m.value[0].isUpperCase()) dit.replaceFirstChar { it.uppercase() } else dit
+    }
 
     /** « -eil », « -ail », « -um », « -ille », le ch de « orchestre »… */
     private val FRANCAIS: Map<String, String> = mapOf(
@@ -130,11 +132,26 @@ internal object Diction {
     private val FILS = Regex("(?<!\\p{L})((?:mon|ton|son|notre|votre|leur|un|le|du|au|petit|beau|mes|tes|ses|nos|vos|leurs) )fils(?!\\p{L}| (?:électriques?|de fer))", RegexOption.IGNORE_CASE)
 
     /** Dits à la française, comme on les dit ici. */
-    private val ETRANGERS: Map<String, String> = mapOf()
-
-    private val ECRITURES: Map<String, String> = FRANCAIS + ETRANGERS
-
-    private val MOTS = Regex(
-        "(?<![\\p{L}\\d])(?:" + ECRITURES.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\d])", RegexOption.IGNORE_CASE
+    private val ETRANGERS: Map<String, String> = mapOf(
+        "amazon" to "amazone", "apple" to "apeule", "avengers" to "avenne-djeurse", "batman" to "batte-manne", "bluetooth" to "blou-tousse",
+        "burger" to "beurgueur", "canva" to "canne-va", "champions league" to "tchampionne-ce Ligue", "chatgpt" to "tchatte GPT", "deezer" to "dizeur",
+        "disney" to "disné", "download" to "daone-lode", "elon musk" to "élone Meusk", "email" to "imèle", "epic games" to "épic Guèmes",
+        "ethernet" to "étère-nette", "feedback" to "fide-baque", "fortnite" to "fortnaïtte", "gamepad" to "guéme-pad", "gamer" to "guémeur",
+        "gemini" to "djémini", "gmail" to "dji-mèle", "google" to "gougueule", "gta" to "jé-té-a", "hardware" to "arde-ouère",
+        "harry potter" to "ari Potteur", "ipad" to "aïe-pade", "jason" to "djèzonne", "kotlin" to "kotline", "los angeles" to "losse Andjélesse",
+        "lucia" to "loucia", "manchester united" to "mann-tchesteur Younaïtède", "messenger" to "messèndjeur", "microsoft" to "micro-softe",
+        "newsletter" to "niouze-letteur", "nintendo switch" to "nine-tèndo Souitche", "nothing" to "nossing", "nvidia" to "enne-vidia",
+        "playlist" to "pléliste", "playstation" to "plèstécheune", "podcast" to "pode-caste", "premier league" to "prémieur Ligue",
+        "prime video" to "praïme vidéo", "python" to "pitonne", "raspberry pi" to "raspe-béri paille", "real madrid" to "réal Madride",
+        "reddit" to "rédite", "router" to "routeur", "screenshot" to "scrine-chote", "snapchat" to "snaptchatte", "spacex" to "spèce-ixe",
+        "spider-man" to "spaïdeur-manne", "stranger things" to "strène-djeur Singse", "the weeknd" to "ze Ouikènde", "uber" to "ubeur",
+        "update" to "eupe-dète", "vice city" to "vaïsse Citi", "vinted" to "vinne-tède", "waze" to "ouèze", "weekend" to "ouikènde",
+        "windows" to "windoze", "xbox" to "iksboks", "xiaomi" to "chao-mi", "youtube" to "youtoube"
     )
+
+    private fun motif(ecritures: Map<String, String>) = Regex(
+        "(?<![\\p{L}\\d])(?:" + ecritures.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\d])", RegexOption.IGNORE_CASE
+    )
+    private val MOTS_FRANCAIS = motif(FRANCAIS)
+    private val MOTS_ETRANGERS = motif(ETRANGERS)
 }

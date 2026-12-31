@@ -307,7 +307,7 @@ object TexteOral {
             val mot = m.value
             val bas = mot.lowercase()
             val nomPropre = mot.first().isUpperCase() && bas != "roger" && !debutDePhrase(texte, m.range.first)
-            if (bas in GARDER_ER || Diction.connait(bas) || mot.length < 4 || mot.drop(1).any { it.isUpperCase() } || nomPropre) mot
+            if (bas in GARDER_ER || mot.length < 4 || mot.drop(1).any { it.isUpperCase() } || nomPropre) mot
             else m.groupValues[1] + "é"
         }
 
