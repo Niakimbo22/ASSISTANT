@@ -548,7 +548,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 PAUSE.matches(n) -> MediaControlAction.COMMAND_PAUSE to "Pause."
                 SUIVANT.matches(n) -> MediaControlAction.COMMAND_NEXT to "Morceau suivant."
                 PRECEDENT.matches(n) -> MediaControlAction.COMMAND_PREVIOUS to "Morceau précédent."
-                REPRENDRE.matches(n) -> MediaControlAction.COMMAND_PLAY to "C'est reparti."
+                // « remets ma musique » : la sienne, celle d'avant. « mets de la musique » : n'importe laquelle.
+                REPRENDRE.matches(n) -> (if (COMME_AVANT.containsMatchIn(n)) MediaControlAction.COMMAND_RESUME else MediaControlAction.COMMAND_PLAY) to "C'est reparti."
                 else -> return null
             }
             return Commande("Musique", listOf(ActionSpec(type = ActionType.MEDIA_CONTROL, params = mapOf(MediaControlAction.PARAM_COMMAND to commande), critical = true)), dit, muette = true)
@@ -1255,6 +1256,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val SUIVANT = Regex("(?:(?:$METTRE |pass(?:e|er)(?: a)? |lance )?(?:la |le |au |a la |une? )?(?:musique|chanson|morceau|titre|piste) (?:suivante?|d apres)|pass(?:e|er) (?:la |cette |ce |le )(?:musique|chanson|morceau|titre)|(?:chang(?:e|er)|zapp?e) (?:de |la |cette )?(?:musique|chanson|morceau)|$METTRE (?:une )?autre (?:musique|chanson)|pass(?:e|er) a la suivante|(?:$METTRE |pass(?:e|er) a )?(?:la |celle )(?:suivante|d apres)|chang(?:e|er) de (?:son|titre|morceau)|zapp?e|next)")
         val PRECEDENT = Regex("(?:$METTRE |pass(?:e|er) a |reviens a |revenir a |retourne a )?(?:la |le |au )?(?:musique|chanson|morceau|titre|piste) (?:precedente?|d avant)")
         val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|es|er)|continu(?:e|er)|(?:re)?demarr(?:e|es|er)|(?:re)?lanc(?:e|es|er)|remets?|remettre)(?: moi)? (?:la |ma |mes |le |les )?(?:musiques?|chansons?|lecture|video)(?: en (?:route|marche|lecture))?|$METTRE (?:moi )?(?:(?:de )?la musique|ma musique|un peu de musique|du son)|lanc(?:e|es|er)(?: moi)? (?:(?:de )?la|ma) musique|jou(?:e|es|er) (?:de la|ma) musique|mets? play)")
+
+        private val COMME_AVANT = Regex("^(?:reprend|relanc|redemarr|continu|remet)")
 
         val CAPTURE = Regex("(?:(?:fai(?:s|re)|prend(?:s|re))(?: moi)? (?:une? )?)?(?:capture(?: d ecran| de l ecran| l ecran)?|screen ?shot|screen)")
 

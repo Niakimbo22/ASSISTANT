@@ -86,6 +86,7 @@ object Recit {
             ActionType.PLAY_MUSIC_SEARCH -> p(PlayMusicSearchAction.PARAM_QUERY)?.let { "je mets « $it »" }
             ActionType.MEDIA_CONTROL -> when (a.params[MediaControlAction.PARAM_COMMAND]) {
                 "play" -> "je lance ta musique"
+                "resume" -> "je remets ta musique"
                 "pause" -> "je mets la musique en pause"
                 "next" -> "je passe au titre suivant"
                 "previous" -> "je reviens au titre d'avant"

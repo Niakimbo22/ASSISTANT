@@ -288,6 +288,7 @@ Depuis le 22/12/2026, l'appli s'appelle **Talos** et son `applicationId` est `co
 ## Lancer sa musique (`musique/`)
 
 - La touche « lecture » ne suffit pas : une appli fermée (Deezer) l'ignore. `LanceurMusique` essaie du plus discret au plus insistant : parler à l'appli (`MediaBrowser`), l'ouvrir avec un ordre de lecture, lui adresser la touche, puis toucher le bouton à l'écran si le pilotage est autorisé.
+- **« Remets ma musique » n'est pas « mets de la musique »** (retour de Nico, 31/12). La première (`COMMAND_RESUME`) reprend le morceau d'avant : touche « lecture », quatre secondes pour laisser l'appli se réveiller, touche adressée à elle, puis l'appli ouverte sans ordre et son mini-lecteur. Jamais Flow ni une recherche vide : elles lançaient des titres au hasard dès que Deezer tardait plus de deux secondes. La seconde (`COMMAND_PLAY`) peut finir par Flow.
 - Une seule preuve de réussite : de la musique sort, deux fois de suite (`TelephoneAndroid.joue`, qui ignore la voix de Talos).
 - L'ordre de lecture : un lien propre à l'appli si elle le reconnaît (Deezer : `deezer://www.deezer.com/flow?autoplay=true`), sinon une recherche vide (`MEDIA_PLAY_FROM_SEARCH`), sinon son écran d'accueil.
 - `AppliMusique` : celle choisie dans Réglages, ou la seule installée ; sinon la carte demande « Avec quelle appli ? » et retient.

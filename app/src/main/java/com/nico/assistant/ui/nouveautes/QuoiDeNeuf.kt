@@ -71,7 +71,7 @@ val NOUVEAUTES: List<Nouveaute> = listOf(
     Nouveaute("🧠", "Plus malin pour tes questions", "Un ordre part tout de suite, une vraie question me fait réfléchir. Et je réponds plus court"),
     Nouveaute("📞", "« J'appelle Papa ? » « Oui, toujours »", "Je ne te redemanderai plus pour cette personne, et je finis ma phrase avant que ça sonne"),
     Nouveaute("🔎", "La carte ne bouge plus quand je cherche", "Ta question reste en place, seule la petite ligne change"),
-    Nouveaute("🤫", "« Remets ma musique » : je la remets, c'est tout", "Quand ça se voit ou s'entend, je ne dis plus rien. Et j'entends mieux mon nom dans la musique")
+    Nouveaute("🎵", "« Remets ma musique » : la tienne, celle d'avant", "Je ne lance plus des titres au hasard. Pour une surprise, dis « mets de la musique »")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

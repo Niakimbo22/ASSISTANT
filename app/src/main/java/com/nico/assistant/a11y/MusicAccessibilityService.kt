@@ -100,12 +100,12 @@ class MusicAccessibilityService : AccessibilityService() {
     }
 
     /** Touche le bouton « lecture » de [paquet]. */
-    private fun doToucherLecture(paquet: String): Boolean {
+    private fun doToucherLecture(paquet: String, auHasard: Boolean): Boolean {
         val root = racine { it == paquet } ?: return false
         val boutons = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
         traverse(root) { node ->
             val rang = rangLecture(node.text?.toString(), node.contentDescription?.toString())
-            if (rang != null && node.isVisibleToUser) boutons.add(rang to node)
+            if (rang != null && (rang == 0 || auHasard) && node.isVisibleToUser) boutons.add(rang to node)
         }
         // À rang égal, le plus bas : le mini-lecteur, qui reprend où on en était.
         val choisi = boutons.reversed().minByOrNull { it.first }?.second ?: return false
@@ -434,8 +434,8 @@ class MusicAccessibilityService : AccessibilityService() {
             runCatching { instance?.doTapText(text) }.getOrNull() ?: false
 
         /** Touche le bouton « lecture » de [paquet] ; `false` si introuvable ou service non connecté. */
-        fun toucherLecture(paquet: String): Boolean =
-            runCatching { instance?.doToucherLecture(paquet) }.getOrNull() ?: false
+        fun toucherLecture(paquet: String, auHasard: Boolean = true): Boolean =
+            runCatching { instance?.doToucherLecture(paquet, auHasard) }.getOrNull() ?: false
 
         private val LECTURE = setOf("lecture", "lire", "play", "ecouter", "reprendre", "lancer la lecture", "reprendre la lecture", "resume")
         private val DEBUTS_LECTURE = listOf("lire ", "play ", "ecouter ", "lancer ", "lecture aleatoire", "shuffle")
