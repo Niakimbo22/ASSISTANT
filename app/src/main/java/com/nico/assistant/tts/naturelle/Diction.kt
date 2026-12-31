@@ -140,7 +140,7 @@ internal object Diction {
         "gemini" to "djémini", "gmail" to "dji-mèle", "google" to "gougueule", "gta" to "jé-té-a", "hardware" to "arde-ouère",
         "harry potter" to "ari Potteur", "ipad" to "aïe-pade", "jason" to "djèzonne", "kotlin" to "kotline", "los angeles" to "losse Andjélesse",
         "lucia" to "loucia", "manchester united" to "mann-tchesteur Younaïtède", "messenger" to "messèndjeur", "microsoft" to "micro-softe",
-        "newsletter" to "niouze-letteur", "nintendo switch" to "nine-tèndo Souitche", "nothing" to "nossing", "nvidia" to "enne-vidia",
+        "newsletter" to "niouze-letteur", "nintendo switch" to "nine-tèndo Souitche", "nothing" to "nossing", "nvidia" to "enne-vidia", "pc" to "pécé",
         "playlist" to "pléliste", "playstation" to "plèstécheune", "podcast" to "pode-caste", "premier league" to "prémieur Ligue",
         "prime video" to "praïme vidéo", "python" to "pitonne", "raspberry pi" to "raspe-béri paille", "real madrid" to "réal Madride",
         "reddit" to "rédite", "router" to "routeur", "screenshot" to "scrine-chote", "snapchat" to "snaptchatte", "spacex" to "spèce-ixe",
