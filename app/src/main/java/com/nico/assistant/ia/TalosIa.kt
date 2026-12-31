@@ -322,6 +322,7 @@ class TalosIa(
         // Rien de ce qu'a fait l'utilisateur n'est raconté à quelqu'un d'autre, ni l'inverse.
         val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
         val curiosite = if (avecInvite || Personnalite.estUneFin(phrase)) null else env.curiosite()
+        s.exigeante(Personnalite.faitReflechir(phrase))
         var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite) + note, ::recu)
         phrases.terminer()
         var tours = 0

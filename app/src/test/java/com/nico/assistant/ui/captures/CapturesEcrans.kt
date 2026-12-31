@@ -301,6 +301,28 @@ class CapturesEcrans {
     }
 
     @Test
+    fun recherche() = capture("15b-recherche-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {}
+        Box(Modifier.fillMaxSize()) {
+            ListeningIsland(
+                state = AssistantState.Running("Je cherche sur Internet", surPlace = true, heard = "quel est le meilleur téléphone à moins de trois cents euros en ce moment"),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    @Test
+    fun appelToujours() = capture("11b-appel-toujours-sombre", Appearance.DARK) {
+        com.nico.assistant.ui.theme.IosBackground {}
+        Box(Modifier.fillMaxSize()) {
+            ListeningIsland(
+                state = AssistantState.Confirming("appelle papa en haut-parleur", "J'appelle Papa en haut-parleur ?", "06 11 11 11 11", toujours = true),
+                onStop = {}, onRetry = {}, onChoose = { _, _ -> }, onCreateAutomation = {}
+            )
+        }
+    }
+
+    @Test
     fun ecouteTerminee() {
         val bonneNuit = AutomationTemplates.instantiate(AutomationTemplates.all().first())
         val rapport = ExecutionReport(bonneNuit, bonneNuit.actions.map { ActionOutcome(it, ActionResult.Success()) })

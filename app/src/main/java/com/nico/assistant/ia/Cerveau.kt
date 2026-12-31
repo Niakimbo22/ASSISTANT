@@ -23,6 +23,12 @@ interface Cerveau {
 
 /** Une conversation en cours. Elle garde son historique : c'est ce qui donne le fil. */
 interface SessionCerveau : AutoCloseable {
+    /**
+     * La demande qui suit est une vraie question : elle mérite un modèle plus malin et un peu de
+     * réflexion. Un ordre, lui, doit partir tout de suite.
+     */
+    fun exigeante(oui: Boolean) = Unit
+
     /** Ce que l'utilisateur vient de dire. */
     suspend fun envoyer(texte: String): Reponse
 

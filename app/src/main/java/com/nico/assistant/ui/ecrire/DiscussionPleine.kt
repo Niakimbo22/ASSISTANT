@@ -67,6 +67,7 @@ import com.nico.assistant.core.discussion.Conversation
 import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.discussion.Echange
 import com.nico.assistant.core.matching.MatchResult
+import com.nico.assistant.core.moteur.Accord
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.ia.savoir.Carte
@@ -99,7 +100,7 @@ internal fun DiscussionPleine(
     ecrit: Ecrit,
     brouillon: Brouillon,
     onFermer: () -> Unit,
-    onConfirm: (Boolean) -> Unit,
+    onConfirm: (Accord) -> Unit,
     onChoose: (MatchResult, String) -> Unit,
     onRetry: () -> Unit
 ) {
@@ -187,12 +188,13 @@ private fun enDirect(state: AssistantState): Boolean = when (state) {
 }
 
 @Composable
-private fun EnDirect(state: AssistantState, demande: String, onConfirm: (Boolean) -> Unit, onChoose: (MatchResult, String) -> Unit) {
+private fun EnDirect(state: AssistantState, demande: String, onConfirm: (Accord) -> Unit, onChoose: (MatchResult, String) -> Unit) {
     val colors = Ios.colors
     val cartes by Cartes.flux.collectAsState()
     val toi = when (state) {
         is AssistantState.Listening -> state.partial
         is AssistantState.Thinking -> state.heard
+        is AssistantState.Running -> state.heard ?: demande
         is AssistantState.Answered -> state.heard
         is AssistantState.Confirming -> state.heard
         is AssistantState.Choosing -> state.heard
@@ -210,9 +212,10 @@ private fun EnDirect(state: AssistantState, demande: String, onConfirm: (Boolean
                 Text(state.question, style = IosType.body, color = colors.label)
                 state.detail?.let { Text(it, style = IosType.footnote, color = colors.secondaryLabel) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Pastille("Non", false) { onConfirm(false) }
-                    Pastille("Oui, vas-y", true) { onConfirm(true) }
+                    Pastille("Non", false) { onConfirm(Accord.Non) }
+                    Pastille("Oui, vas-y", true) { onConfirm(Accord.Oui) }
                 }
+                if (state.toujours) Pastille("Oui, et ne plus me demander", false) { onConfirm(Accord.Toujours) }
             }
             is AssistantState.Choosing -> {
                 Text("Tu voulais dire…", style = IosType.body, color = colors.label)
@@ -225,7 +228,7 @@ private fun EnDirect(state: AssistantState, demande: String, onConfirm: (Boolean
                     Text(
                         when (state) {
                             is AssistantState.Listening -> "Je t'écoute…"
-                            is AssistantState.Running -> state.name
+                            is AssistantState.Running -> "${state.name}…"
                             else -> "Je réfléchis…"
                         },
                         style = IosType.subheadline, color = colors.secondaryLabel

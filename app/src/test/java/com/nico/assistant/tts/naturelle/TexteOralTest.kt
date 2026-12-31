@@ -27,9 +27,11 @@ class TexteOralTest {
         "-10 %" to "moins dix pour cent",
         "1 °C, +3 °C et -1°" to "un degré, plus trois degrés et moins un degré",
         "De -2 à 4 °F" to "De moins deux à quatre degrés Fahrenheit",
-        "10-12 ans" to "dix-douze ans",
+        "10-12 ans" to "dix à douze ans",
         "Jean-Pierre" to "Jean-Pierre",
-        "2024-2025" to "deux mille vingt-quatre-deux mille vingt-cinq"
+        "2024-2025" to "deux mille vingt-quatre à deux mille vingt-cinq",
+        "Il a gagné 3-1, puis 2-0" to "Il a gagné trois-un, puis deux-zéro",
+        "Entre 5-10 % et 20" to "Entre cinq et dix pour cent et vingt"
     )
 
     @Test
@@ -102,6 +104,25 @@ class TexteOralTest {
             "D'accord. « Arrêter » ?" to "D'accord. « Arrêté » ?"
         )
     }
+
+    /** Ce qu'écrit vraiment l'IA : des espaces insécables, qui cachaient le signe à la voix. */
+    @Test
+    fun `les espaces insecables ne cachent plus les signes`() = verifier(
+        "De 10 à 20\u202f% de chance" to "De dix à vingt pour cent de chance",
+        "20\u00a0%" to "vingt pour cent",
+        "Il est 14\u202fh\u202f30" to "Il est quatorze heures trente",
+        "Il fait 12\u202f°C" to "Il fait douze degrés",
+        "1\u202f500\u202fkm" to "mille cinq cents kilomètres"
+    )
+
+    @Test
+    fun `dates et signes de comparaison`() = verifier(
+        "Le 25/12/2026 et le 01/01/2027" to "Le vingt-cinq décembre deux mille vingt-six et le premié janvié deux mille vingt-sept",
+        "Le 2026-12-31" to "Le trente et un décembre deux mille vingt-six",
+        "< 5 %, > 10 m, ≥ 18 ans" to "moins de cinq pour cent, plus de dix mètres, au moins dix-huit ans",
+        "6 × 7 = 42, 10 ÷ 2, ~20 €" to "six fois sept égale quarante-deux, dix divisé par deux, environ vingt euros",
+        "60 fps, 100 Mbit/s, 5000 mAh, x2, 2,5x plus" to "soixante images par seconde, cent mégabits par seconde, cinq mille milliampères heure, fois deux, deux virgule cinq fois plus"
+    )
 
     @Test
     fun `adresses web`() = verifier(

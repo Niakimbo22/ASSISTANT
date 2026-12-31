@@ -53,6 +53,15 @@ class PersonnaliteTest {
     }
 
     @Test
+    fun `une vraie question fait reflechir, un ordre part tout de suite`() {
+        for (phrase in listOf("c'est quoi la capitale de l'Australie", "combien font 17 fois 23", "est-ce que les chats voient dans le noir", "pourquoi le ciel est bleu",
+            "qui a peint la Joconde", "il est mort quand Napoléon ?", "traduis bonjour en japonais", "tu me conseilles quoi comme film", "quel est le mieux entre PS5 et Xbox"))
+            assertTrue(phrase, Personnalite.faitReflechir(phrase))
+        for (phrase in listOf("allume la lampe", "mets un minuteur de 5 minutes", "ouvre Spotify", "salut", "lance de la musique", "merci"))
+            assertFalse(phrase, Personnalite.faitReflechir(phrase))
+    }
+
+    @Test
     fun `les fins de conversation sont reconnues`() {
         for (phrase in listOf("merci", "ok merci", "c'est tout", "bonne nuit", "Merci !", "  Merci.  ")) {
             assertTrue("« $phrase » devrait être une fin", Personnalite.estUneFin(phrase))

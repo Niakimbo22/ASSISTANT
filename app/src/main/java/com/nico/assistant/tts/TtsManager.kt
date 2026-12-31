@@ -82,12 +82,14 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Ajoute une phrase à la suite de ce qui se dit déjà ; terminer par [finir]. */
-    fun ajouter(texte: String) {
+    fun ajouter(texte: String) = ajouter(texte, groupee = true)
+
+    private fun ajouter(texte: String, groupee: Boolean) {
         if (texte.isBlank()) return
         val text = prononcer(texte)
         val naturelle = voixNaturelle()
         if (naturelle != null) {
-            VoixNaturelle.ajouter(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, ::addSystem)
+            VoixNaturelle.ajouter(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, groupee, ::addSystem)
         } else {
             synchronized(enVol) { ouvert = true }
             addSystem(text)
@@ -107,7 +109,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         }
         var somme = 0
         val fins = lignes.map { l -> somme += TexteSupertonic.morceaux(prononcer(l)).size; somme }
-        lignes.forEach(::ajouter)
+        lignes.forEach { ajouter(it, groupee = false) }
         finir()
         val suivi = launch { VoixNaturelle.entames.collect { n -> surLigne(fins.indexOfFirst { n <= it }.coerceAtLeast(0)) } }
         awaitSilence(LECTURE_MAX_MS)

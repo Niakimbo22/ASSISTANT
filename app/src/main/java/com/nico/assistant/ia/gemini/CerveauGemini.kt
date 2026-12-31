@@ -160,8 +160,8 @@ class CerveauGemini(
         private set
 
     /** Les modèles utilisables maintenant ; s'ils sont tous en panne, on les retente tous. */
-    private fun candidats(): List<String> {
-        val tous = (listOf(modele) + secours).distinct()
+    private fun candidats(question: Boolean): List<String> {
+        val tous = ((if (question) ModeGemini.QUESTIONS else emptyList()) + modele + secours).distinct()
         return tous.filter { (EN_PANNE[it] ?: 0L) <= horloge() }.ifEmpty { tous }.take(MAX_ESSAIS)
     }
 
@@ -177,7 +177,7 @@ class CerveauGemini(
     }
 
     /** Un modèle peut refuser un niveau de réflexion et accepter l'autre. */
-    private fun cleReflexion(modele: String) = if (reflexion == Reflexion.MINIMALE) modele else "$modele/$reflexion"
+    private fun cleReflexion(modele: String, reflexion: Reflexion) = if (reflexion == Reflexion.MINIMALE) modele else "$modele/$reflexion"
 
     private inner class SessionGemini(
         private val systeme: String,
@@ -189,6 +189,14 @@ class CerveauGemini(
 
         /** Taille de l'historique avant la demande en cours : on y revient si le tour échoue. */
         private var debutTour = 0
+
+        /** Une vraie question, à un cerveau réglé pour répondre du tac au tac. Voir [exigeante]. */
+        private var question = false
+        private val reflexion get() = if (question) Reflexion.LEGERE else this@CerveauGemini.reflexion
+
+        override fun exigeante(oui: Boolean) {
+            question = oui && secours.isNotEmpty() && this@CerveauGemini.reflexion == Reflexion.MINIMALE
+        }
 
         override suspend fun envoyer(texte: String): Reponse = envoyer(texte) {}
 
@@ -236,14 +244,14 @@ class CerveauGemini(
             val dire = { e: Essai, morceau: String -> if (gagnant.compareAndSet(null, e) || gagnant.get() === e) surTexte(morceau) }
             val a = Essai(premier, this, dire).also { enCours = it }
             // À la voix, au-delà, personne n'attend plus. Celui qui réfléchit longtemps, lui, a prévenu.
-            val limite = if (reflexion != Reflexion.MINIMALE) null else async(Dispatchers.Default) { delay(PREMIER_MOT_MS) }
+            val limite = if (reflexion != Reflexion.MINIMALE && !question) null else async(Dispatchers.Default) { delay(if (question) PREMIER_MOT_QUESTION_MS else PREMIER_MOT_MS) }
             fun muet(vararg modeles: String): Nothing {
                 modeles.forEach { EN_PANNE[it] = horloge() + PAUSE_LENT_MS }
                 throw ErreurCerveau("Gemini ne répond pas. Redemande-moi dans un instant.", ErreurCerveau.Type.RESEAU)
             }
             // Une vraie horloge : le réseau, lui, n'avance pas plus vite dans un test.
             val patience = if (second == null) null else async(Dispatchers.Default) {
-                delay(when (reflexion) { Reflexion.POUSSEE -> SECOURS_POUSSE_MS; Reflexion.POSEE -> SECOURS_POSE_MS; else -> SECOURS_MS })
+                delay(if (question) SECOURS_QUESTION_MS else when (reflexion) { Reflexion.POUSSEE -> SECOURS_POUSSE_MS; Reflexion.POSEE -> SECOURS_POSE_MS; else -> SECOURS_MS })
             }
             val aTemps = select {
                 a.debut.onAwait { true }
@@ -291,16 +299,16 @@ class CerveauGemini(
         /** Un modèle en panne passe la main au suivant : l'historique, lui, ne bouge pas. */
         private suspend fun tour(surTexte: (String) -> Unit): Reponse {
             var premiere: ErreurCerveau? = null
-            val restants = candidats().toMutableList()
+            val restants = candidats(question).toMutableList()
             try {
                 while (restants.isNotEmpty()) {
-                    val (essai, recue) = courir(restants.first(), restants.getOrNull(1), surTexte)
+                    val (essai, recue) = courir(restants.first(), secondDe(restants), surTexte)
                     val candidat = essai.modele
                     var flux = essai.flux
                     var reponse = recue
-                    if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && cleReflexion(candidat) !in SANS_REFLEXION) {
+                    if (reponse.code == 400 && "thinking" in reponse.corps.lowercase() && cleReflexion(candidat, reflexion) !in SANS_REFLEXION) {
                         // Ce modèle n'accepte pas notre réglage de réflexion : on s'en passe désormais.
-                        SANS_REFLEXION += cleReflexion(candidat)
+                        SANS_REFLEXION += cleReflexion(candidat, reflexion)
                         courir(candidat, null, surTexte).let { (e, r) ->
                             flux = e.flux
                             reponse = r
@@ -316,11 +324,18 @@ class CerveauGemini(
                     if (premiere == null) premiere = erreur
                     val pause = when (erreur.type) {
                         ErreurCerveau.Type.RESEAU -> PAUSE_SURCHARGE_MS
-                        ErreurCerveau.Type.QUOTA -> PAUSE_QUOTA_MS
+                        ErreurCerveau.Type.QUOTA -> if (FormatGemini.quotaDuJour(reponse.corps)) FormatGemini.jusquAMinuit(horloge()) else PAUSE_QUOTA_MS
                         ErreurCerveau.Type.MODELE -> PAUSE_RETIRE_MS
                         else -> null
                     }
                     if (pause != null) EN_PANNE[candidat] = horloge() + pause
+                    // Le modèle malin refuse la demande elle-même : les rapides, eux, l'acceptaient jusqu'ici.
+                    if (question && erreur.type == ErreurCerveau.Type.AUTRE && flux.texte.isBlank()) {
+                        question = false
+                        restants.clear()
+                        restants += candidats(false) - candidat
+                        continue
+                    }
                     // Clé refusée : pareil partout. Phrase déjà entamée : on ne la redit pas.
                     if (pause == null || flux.texte.isNotBlank()) break
                     restants -= candidat
@@ -341,9 +356,12 @@ class CerveauGemini(
             throw premiere ?: ErreurCerveau("Gemini n'a pas répondu", ErreurCerveau.Type.AUTRE)
         }
 
+        /** Une question qui traîne se pose aussi à un modèle rapide, pas à un second qui prend son temps. */
+        private fun secondDe(restants: List<String>): String? = restants.drop(1).let { r -> r.firstOrNull { question && "lite" in it } ?: r.firstOrNull() }
+
         private suspend fun demander(essai: Essai): ReponseHttp {
             val modele = essai.modele
-            val niveau = if (cleReflexion(modele) in SANS_REFLEXION) null else FormatGemini.reflexion(modele, reflexion)
+            val niveau = if (cleReflexion(modele, reflexion) in SANS_REFLEXION) null else FormatGemini.reflexion(modele, reflexion)
             val requete = FormatGemini.requete(systeme, contenus.toList(), outils, niveau, reflexion)
             return http.postFlux("$BASE/models/$modele:streamGenerateContent?alt=sse", mapOf("x-goog-api-key" to cle), requete.toString(), essai::recu)
         }
@@ -366,13 +384,17 @@ class CerveauGemini(
         @Volatile
         private var derniereChauffe = 0L
 
-        private const val MAX_ESSAIS = 5
+        private const val MAX_ESSAIS = 6
 
         /** Sans un mot au bout de ce délai, on demande aussi à un second modèle. */
         private const val SECOURS_MS = 1_800L
 
         /** Le premier mot, tous modèles confondus. */
         private const val PREMIER_MOT_MS = 8_000L
+
+        /** Une question peut attendre un peu plus : Talos a déjà dit « Une seconde ». */
+        private const val SECOURS_QUESTION_MS = 3_500L
+        private const val PREMIER_MOT_QUESTION_MS = 12_000L
 
         /** Celui qui réfléchit se tait plus longtemps, sans être en panne. */
         private const val SECOURS_POSE_MS = 9_000L
@@ -570,7 +592,7 @@ object FormatGemini {
         putJsonObject("generationConfig") {
             put("temperature", 0.7)
             // La réflexion compte dans ce plafond : trop bas, la réponse s'arrête en pleine phrase.
-            put("maxOutputTokens", when (voulue) { Reflexion.POUSSEE -> 32_768; Reflexion.POSEE -> 16_384; else -> 4096 })
+            put("maxOutputTokens", when (voulue) { Reflexion.POUSSEE -> 32_768; Reflexion.POSEE -> 16_384; Reflexion.LEGERE -> 8192; else -> 4096 })
             reflexion?.let { put("thinkingConfig", it) }
         }
     }
@@ -623,6 +645,19 @@ object FormatGemini {
             code >= 500 -> ErreurCerveau("Les serveurs de Gemini sont surchargés, réessaie dans une minute", ErreurCerveau.Type.RESEAU, cause)
             else -> ErreurCerveau(message.ifBlank { "Erreur Gemini ($code)" }, ErreurCerveau.Type.AUTRE, cause)
         }
+    }
+
+    /** Le quota de la journée est fini : inutile de redemander toutes les cinq minutes. */
+    fun quotaDuJour(corps: String): Boolean = "PerDay" in corps
+
+    /** Google remet ses compteurs à zéro à minuit, heure de Californie. */
+    fun jusquAMinuit(maintenant: Long): Long {
+        val minuit = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("America/Los_Angeles")).apply {
+            timeInMillis = maintenant
+            add(java.util.Calendar.DAY_OF_YEAR, 1)
+            listOf(java.util.Calendar.HOUR_OF_DAY, java.util.Calendar.MINUTE, java.util.Calendar.SECOND, java.util.Calendar.MILLISECOND).forEach { set(it, 0) }
+        }
+        return minuit.timeInMillis - maintenant
     }
 
     /** Noms des modèles qui savent générer du texte. */

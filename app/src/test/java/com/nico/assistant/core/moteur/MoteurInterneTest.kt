@@ -120,7 +120,7 @@ class MoteurInterneTest {
     @Test
     fun `tout appel et tout message se confirment, avec le nom du carnet`() {
         fun question(phrase: String) = comprendre(phrase)!!.commandes.single().confirmation!!
-        assertEquals(Question("J'appelle Papa ?", "06 11 11 11 11"), question("appelle mon père"))
+        assertEquals(Question("J'appelle Papa ?", "06 11 11 11 11", Proche("Papa", "611111111")), question("appelle mon père"))
         assertEquals("J'appelle Papa en haut-parleur ?", question("appelle papa en haut-parleur").texte)
         assertEquals("J'écris à Papa sur WhatsApp : « Coucou » ?", question("envoie un whatsapp à papa coucou").texte)
         // Pas de « Maman » tout court : la question montre que c'est celle de quelqu'un d'autre.
@@ -708,11 +708,11 @@ class MoteurInterneTest {
         fun commande(phrase: String) = comprendre(phrase)!!.commandes.single()
         val dernier = commande("rappelle le dernier numéro")
         assertEquals("CALL_NUMBER 0476111111", resume(comprendre("rappelle le dernier numéro")))
-        assertEquals(Question("Je rappelle Pizzeria ?", "04 76 11 11 11"), dernier.confirmation)
+        assertEquals(Question("Je rappelle Pizzeria ?", "04 76 11 11 11", Proche("Pizzeria", "476111111")), dernier.confirmation)
         assertTrue(dernier.direAvant)
 
         for (phrase in listOf("rappelle la dernière personne qui m'a appelé", "tu peux rappeler le dernier qui m'a appelé", "rappelle le dernier appel reçu")) {
-            assertEquals(phrase, Question("Je rappelle Jean Morel ?", "06 12 34 56 78"), commande(phrase).confirmation)
+            assertEquals(phrase, Question("Je rappelle Jean Morel ?", "06 12 34 56 78", Proche("Jean Morel", "612345678")), commande(phrase).confirmation)
         }
         // Pas de nom retenu par le téléphone : celui du carnet.
         val manque = commande("rappelle le dernier appel manqué")

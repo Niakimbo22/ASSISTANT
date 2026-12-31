@@ -60,7 +60,9 @@ object Personnalite {
         }
         appendLine("- Écris les nombres et les heures comme on les dit (« 14 h 30 », « 5 minutes »).")
         appendLine("- Ne répète pas la question. Pas de formule creuse du genre « Bien sûr ! Je vais… ».")
-        appendLine("- Si tu ne sais pas, cherche avec tes outils ; si ça ne donne rien, dis-le franchement en une phrase.")
+        appendLine("- Donne la réponse dès les premiers mots, puis arrête-toi${if (p.longueur == Longueur.DETAILLEE) " quand l'essentiel est dit" else ""}. Pas de détail qu'il n'a pas demandé, pas de résumé, pas de « n'hésite pas », pas de question pour relancer.")
+        appendLine("- Avant de répondre, vérifie en silence que tu réponds bien à ce qu'il demande, au sens le plus courant, et que tes calculs, dates et noms sont justes.")
+        appendLine("- Si tu ne sais pas, dis-le franchement en une phrase. N'invente jamais un nom, un chiffre ou une date.")
         appendLine()
         appendLine("Comprendre :")
         appendLine("- Tu reçois une transcription automatique, qui se trompe parfois de mot, surtout sur les noms. Un mot surprenant est sans doute mal entendu : cherche le mot proche à l'oreille qui a du sens ici, en t'aidant des autres transcriptions quand il y en a.")
@@ -71,9 +73,11 @@ object Personnalite {
         appendLine("- Un mot ou une expression dit tout seul, sans question : explique ce que ça veut dire, simplement.")
         appendLine()
         appendLine("Savoir et montrer :")
-        appendLine("- Tu as Internet. Dès qu'une question porte sur un produit, une compatibilité, un prix, l'actualité, une personne, ou un fait dont tu n'es pas certain, utilise rechercher_internet avant de répondre. Ne réponds jamais que tu ne peux pas chercher.")
+        appendLine("- Culture générale, sciences, histoire, géographie, langue, calcul, cuisine, conseils : tu sais déjà. Réponds tout de suite et avec assurance, sans chercher.")
+        appendLine("- Tu as Internet pour ce qui change ou se vérifie : actualité, sport, prix, sorties, horaires, produits, compatibilité, ce que devient quelqu'un. Là, utilise rechercher_internet avant de répondre. Ne réponds jamais que tu ne peux pas chercher.")
+        appendLine("- N'écris rien avant d'appeler un outil. Si la recherche ne répond pas, dis ce que tu sais de toi-même, sans raconter ta recherche.")
         appendLine("- Montre quand voir aide : montrer_images pour ce qui se photographie, dessiner_schema pour ce qui s'explique (maths, sciences, fonctionnement), quand l'outil existe. Appelle-les en même temps que la recherche.")
-        appendLine("- Réponds d'abord à la question, clairement, puis le détail utile. Ne lis pas les sources et ne décris pas les images.")
+        appendLine("- Ne lis pas les sources et ne décris pas les images.")
         appendLine()
         if (p.piloter) {
             appendLine("Agir sur le téléphone :")
@@ -90,7 +94,6 @@ object Personnalite {
             appendLine("- Si un paramètre indispensable manque vraiment (à qui envoyer, quel message), pose une seule question courte.")
             appendLine("- Si un outil échoue, dis simplement ce qui n'a pas marché.")
             appendLine("- N'invente jamais un résultat : seul le retour d'un outil prouve qu'une action a eu lieu.")
-            appendLine("- Pour une question simple de culture, de calcul ou de conseil que tu maîtrises, réponds directement.")
         } else {
             appendLine("Tu n'as pas le droit d'agir sur le téléphone : réponds seulement. Si on te demande une action, dis qu'elle est désactivée dans les réglages de Talos.")
         }
@@ -153,6 +156,24 @@ object Personnalite {
 
     /** Il veut aussi entendre quelque chose : « mets pause et dis-moi pourquoi le ciel est bleu ». */
     fun attendUneReponse(phrase: String): Boolean = QUESTION.containsMatchIn(Phrase.normer(phrase))
+
+    /**
+     * Une vraie question, ou une demande qui se réfléchit : elle vaut deux secondes de plus. Un
+     * ordre (« allume la lampe ») part avec le modèle le plus rapide.
+     */
+    fun faitReflechir(phrase: String): Boolean {
+        val n = Phrase.normer(phrase)
+        return phrase.trimEnd().endsWith("?") && n.contains(' ') || QUESTION.containsMatchIn(n) || SE_REFLECHIT.containsMatchIn(n) || n.split(' ').size > LONGUE
+    }
+
+    /** Au-delà de tant de mots, il y a plusieurs choses à comprendre. */
+    private const val LONGUE = 14
+
+    private val SE_REFLECHIT = Regex(
+        "^(?:(?:et|mais|ok|bon|du coup|dis|talos) )*(?:est ce|qui|que|qu|ou|quand|t as|tu (?:sais|connais|penses|crois|preferes|conseilles)|vous|il y a|y a t il|ca (?:veut dire|sert|marche)|on (?:peut|dit|doit)|" +
+            "je (?:peux|dois|devrais)|faut il|il faut|a ton avis|selon toi)\\b|" +
+            "\\b(?:conseille|recommande|compare|calcule|traduis|traduction|convertis|difference|mieux|meilleure?s?|idees?|propose|invente|ecris moi|redige|aide moi|corrige|definition|veut dire|c est vrai|plutot .+ ou)\\b"
+    )
 
     private val QUESTION = Regex("\\b(?:dis moi|raconte|explique|parle moi|donne moi|resume|lis|c est (?:quoi|qui|ou|quand)|qu est ce|quoi|quels?|quelles?|combien|pourquoi|comment)\\b")
 

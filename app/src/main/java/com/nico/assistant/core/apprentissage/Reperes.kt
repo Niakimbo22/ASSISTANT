@@ -21,7 +21,10 @@ enum class Sorte {
     CHOSE,
 
     /** Une phrase à lui, et ce qu'elle veut dire. */
-    PHRASE
+    PHRASE,
+
+    /** Quelqu'un que Talos appelle sans redemander. Voir [Confiance]. */
+    APPEL
 }
 
 /** Une action retenue pour une phrase ([Sorte.PHRASE]). */
@@ -35,7 +38,7 @@ data class Geste(val type: ActionType, val params: Map<String, String> = emptyMa
  *
  * @param dit ce que dit l'utilisateur, normalisé (« copine », « maison », « lumiere tamisee »)
  * @param vaut ce que ça désigne : nom du contact, adresse, titre, ou la phrase équivalente
- * @param cle pour une personne, la fin de son numéro : elle peut être renommée dans le carnet
+ * @param cle pour une personne ou un appel, la fin de son numéro : elle peut être renommée dans le carnet
  */
 @Serializable
 data class Repere(val sorte: Sorte, val dit: String, val vaut: String, val cle: String = "", val gestes: List<Geste> = emptyList()) {
@@ -47,6 +50,7 @@ data class Repere(val sorte: Sorte, val dit: String, val vaut: String, val cle: 
             Sorte.LIEU -> Lieux.titre(dit)
             Sorte.CHOSE -> Choses.titre(dit)
             Sorte.PHRASE -> "« ${dit.replaceFirstChar { it.uppercase() }} »"
+            Sorte.APPEL -> "Appeler $vaut"
         }
 
     /** Le mot que l'IA peut employer à la place du nom ou de l'adresse : « ma copine », « la maison ». */

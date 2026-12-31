@@ -2,6 +2,7 @@ package com.nico.assistant.ui.voice
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.nico.assistant.action.ActionType
 import com.nico.assistant.core.discussion.Discussion
 import com.nico.assistant.core.matching.MatchResult
+import com.nico.assistant.core.moteur.Accord
 import com.nico.assistant.core.pipeline.AssistantState
 import com.nico.assistant.ia.LigneAction
 import com.nico.assistant.ia.savoir.Carte
@@ -101,7 +103,7 @@ fun BoxScope.ListeningIsland(
     onRetry: () -> Unit,
     onChoose: (MatchResult, String) -> Unit,
     onCreateAutomation: (String) -> Unit,
-    onConfirm: (Boolean) -> Unit = {},
+    onConfirm: (Accord) -> Unit = {},
     /** La carte a fini de servir : la refermer sans couper Talos. */
     onFini: () -> Unit = onStop,
     /** Toucher la réponse coupe Talos, qui réécoute. */
@@ -178,10 +180,11 @@ fun BoxScope.ListeningIsland(
         ) {
             AnimatedContent(
                 targetState = shown,
-                contentKey = { it::class },
+                // Sa demande reste en place du début à la fin : seule la petite ligne du dessous change.
+                contentKey = ::cleDeCarte,
                 transitionSpec = {
                     (fadeIn(tween(180, delayMillis = 60)) togetherWith fadeOut(tween(120)))
-                        .using(SizeTransform(clip = false) { _, _ -> IosMotion.bouncy() })
+                        .using(SizeTransform(clip = false) { _, _ -> IosMotion.standard() })
                 },
                 label = "carte d'écoute",
                 modifier = Modifier
@@ -227,19 +230,18 @@ fun BoxScope.ListeningIsland(
                             if (ecrit != null && current.brouillon.isEmpty()) ChoixMode(ecrit, Modifier.padding(top = 14.dp))
                         }
                         is AssistantState.Thinking -> {
-                            Line(
-                                orb = { TalosOrb(size = 44.dp, active = true) },
-                                text = "« ${current.heard} »",
-                                caption = current.brain?.let { "Talos réfléchit · $it" },
+                            Demande(
+                                current.heard, if (current.brain == null) "Talos réfléchit" else "Talos réfléchit · ${current.brain}", null,
                                 // Les étapes comptent plus que la redite.
                                 lignes = if (current.progres != null) 2 else 8,
-                                onTexte = corriger?.takeIf { !ecrit!!.actif }?.let { { it(current.heard) } },
-                                onStop = onStop
+                                onTexte = corriger?.takeIf { !ecrit!!.actif }, onStop = onStop
                             )
                             // Un raccourci à comprendre prend du temps : on le voit avancer.
                             current.progres?.let { EtapesReflexion(it, Modifier.fillMaxWidth().padding(top = 16.dp, start = 11.dp)) }
                         }
-                        is AssistantState.Running -> Line(
+                        is AssistantState.Running -> if (current.heard != null) Demande(
+                            current.heard, "${current.name}…", current.type, onTexte = corriger?.takeIf { !ecrit!!.actif }, onStop = onStop
+                        ) else Line(
                             orb = {
                                 val type = current.type
                                 if (type != null) ActionIconTile(type, size = 44.dp) else TalosOrb(size = 44.dp, active = true)
@@ -253,9 +255,13 @@ fun BoxScope.ListeningIsland(
                             Line(orb = { TalosOrb(size = 44.dp) }, text = current.question, caption = current.detail, lignesLegende = 5, onStop = onStop, autres = { if (ecrit?.actif == false) BoutonClavier { ecrit.ouvrir("") } })
                             Spacer(Modifier.height(12.dp))
                             Row {
-                                Pill("Non", primary = false, onClick = { onConfirm(false) }, modifier = Modifier.weight(1f))
+                                Pill("Non", primary = false, onClick = { onConfirm(Accord.Non) }, modifier = Modifier.weight(1f))
                                 Spacer(Modifier.width(10.dp))
-                                Pill("Oui, vas-y", primary = true, onClick = { onConfirm(true) }, modifier = Modifier.weight(1f))
+                                Pill("Oui, vas-y", primary = true, onClick = { onConfirm(Accord.Oui) }, modifier = Modifier.weight(1f))
+                            }
+                            if (current.toujours) {
+                                Spacer(Modifier.height(10.dp))
+                                Pill("Oui, et ne plus me demander", primary = false, onClick = { onConfirm(Accord.Toujours) }, modifier = Modifier.fillMaxWidth())
                             }
                         }
                         is AssistantState.Choosing -> {
@@ -333,6 +339,26 @@ fun BoxScope.ListeningIsland(
     PleinEcran()
 }
 
+/** Réfléchir, chercher, agir pour la même demande : une seule carte. Tout le reste en change. */
+private fun cleDeCarte(state: AssistantState): Any =
+    if (state is AssistantState.Thinking || (state as? AssistantState.Running)?.heard != null) "demande" else state::class
+
+/**
+ * Ce qu'il a demandé, et où Talos en est. La phrase et la taille de la carte ne bougent pas quand
+ * il passe de « Talos réfléchit » à « Je cherche sur Internet », et inversement.
+ */
+@Composable
+private fun Demande(heard: String, etape: String, type: ActionType?, lignes: Int = 8, onTexte: ((String) -> Unit)?, onStop: () -> Unit) {
+    Line(
+        orb = { Crossfade(type, label = "étape") { if (it != null) ActionIconTile(it, size = 44.dp) else TalosOrb(size = 44.dp, active = true) } },
+        text = "« $heard »",
+        caption = etape,
+        lignes = lignes,
+        onTexte = onTexte?.let { { it(heard) } },
+        onStop = onStop
+    )
+}
+
 @Composable
 private fun Line(
     orb: @Composable () -> Unit,
@@ -360,7 +386,9 @@ private fun Line(
                 modifier = if (onTexte == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Corriger", onClick = onTexte)
             )
             if (caption != null) {
-                Text(caption, style = IosType.footnote, color = colors.secondaryLabel, maxLines = lignesLegende, modifier = Modifier.padding(top = 2.dp))
+                Crossfade(caption, Modifier.padding(top = 2.dp), animationSpec = tween(200), label = "légende") {
+                    Text(it, style = IosType.footnote, color = colors.secondaryLabel, maxLines = lignesLegende, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         autres()

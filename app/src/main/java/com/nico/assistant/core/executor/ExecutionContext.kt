@@ -51,6 +51,9 @@ fun interface Speaker {
 
     fun taire() = Unit
 
+    /** Attend que tout soit dit : avant un appel, dont la sonnerie couperait la phrase en deux. */
+    suspend fun attendre() = Unit
+
     companion object {
         /** Pour les tests et les exécutions silencieuses. */
         val SILENT = Speaker { }

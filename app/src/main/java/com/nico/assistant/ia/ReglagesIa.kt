@@ -18,12 +18,12 @@ enum class ChoixCerveau(val titre: String, val detail: String) {
 enum class ModeGemini(val titre: String, val detail: String, val preferes: List<String>) {
     RAPIDE(
         "Rapide",
-        "Répond en une seconde, parfait à la voix",
+        "Un ordre part tout de suite, une vraie question le fait réfléchir un peu",
         listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
     ),
     MALIN(
         "Malin",
-        "Réfléchit plus, un peu plus lent",
+        "Le modèle le plus malin pour tout, ordres compris : plus lent",
         listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-flash")
     );
 
@@ -33,6 +33,17 @@ enum class ModeGemini(val titre: String, val detail: String, val preferes: List<
             val autres = entries.first { it != this }.preferes
             return (preferes.take(3) + autres.take(2) + preferes.drop(3) + autres.drop(2)).distinct()
         }
+
+    companion object {
+        /**
+         * Pour une vraie question à la voix. Sans abonnement, Google ne donne que quelques dizaines
+         * de réponses par jour à chacun des modèles malins : on passe de l'un à l'autre, puis aux
+         * rapides, qui réfléchissent un peu eux aussi.
+         */
+        val QUESTIONS = listOf(
+            "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"
+        )
+    }
 }
 
 enum class Ton(val titre: String, val exemple: String) {
