@@ -29,12 +29,12 @@ class LanceurMusiqueTest {
         override fun touche() = geste("touche")
         override suspend fun demander(paquet: String): Boolean = ("demander" in joueSur).also { if (it) geste("demander") }
         override fun bouton(paquet: String) = geste("bouton")
-        override fun ouvrir(paquet: String): ActionResult {
+        override fun ouvrir(paquet: String, auHasard: Boolean): ActionResult {
             if (refuse) return ActionResult.Failure("bloqué")
-            geste("ouvrir")
+            geste(if (auHasard) "ouvrir" else "ouvrir sans choisir")
             return ActionResult.Success()
         }
-        override fun toucherLecture(paquet: String): Boolean = ecran.also { if (it) geste("ecran") }
+        override fun toucherLecture(paquet: String, auHasard: Boolean): Boolean = ecran.also { if (it) geste("ecran") }
         override fun finir() { fini = true }
     }
 
@@ -78,6 +78,21 @@ class LanceurMusiqueTest {
         val t = Faux(this, setOf("touche"))
         assertEquals(Lancement.Joue, LanceurMusique(t).lancer("musique", reprendre = true))
         assertEquals(listOf("touche"), t.gestes)
+    }
+
+    @Test
+    fun `remets ma musique attend que l appli se reveille au lieu de l ouvrir`() = runTest {
+        val t = Faux(this, setOf("touche"), apresMs = 3_000)
+        assertEquals(Lancement.Joue, LanceurMusique(t).lancer("musique", reprendre = true, auHasard = false))
+        assertEquals(listOf("touche"), t.gestes)
+    }
+
+    @Test
+    fun `remets ma musique ne lance jamais autre chose`() = runTest {
+        val t = Faux(this, setOf("ouvrir"))
+        assertEquals(Lancement.Ouverte, LanceurMusique(t).lancer("musique", reprendre = true, auHasard = false))
+        assertTrue("ouvrir sans choisir" in t.gestes)
+        assertTrue(currentTime < LanceurMusique.DELAI_MS)
     }
 
     @Test

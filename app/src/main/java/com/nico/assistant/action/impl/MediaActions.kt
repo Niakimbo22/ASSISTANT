@@ -147,7 +147,8 @@ class MediaControlAction : Action {
             default = COMMAND_PLAY_PAUSE,
             options = listOf(
                 COMMAND_PLAY_PAUSE to "Lecture / pause",
-                COMMAND_PLAY to "Lecture",
+                COMMAND_PLAY to "Lancer de la musique",
+                COMMAND_RESUME to "Remettre ce que j'écoutais",
                 COMMAND_PAUSE to "Pause",
                 COMMAND_NEXT to "Piste suivante",
                 COMMAND_PREVIOUS to "Piste précédente",
@@ -167,16 +168,16 @@ class MediaControlAction : Action {
         val audio = ctx.context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             ?: return ActionResult.Failure("Service audio indisponible")
 
-        if (command == COMMAND_PLAY) return relancer(ctx)
+        if (command == COMMAND_PLAY || command == COMMAND_RESUME) return relancer(ctx, auHasard = command == COMMAND_PLAY)
         appuyer(audio, keyCode)
         return ActionResult.Success()
     }
 
-    private suspend fun relancer(ctx: ExecutionContext): ActionResult {
+    private suspend fun relancer(ctx: ExecutionContext, auHasard: Boolean): ActionResult {
         val lanceur = LanceurMusique(TelephoneAndroid(ctx.context) { ctx.launch(it) })
-        return when (val r = lanceur.lancer(AppliMusique.trouver(ctx.context), reprendre = true)) {
+        return when (val r = lanceur.lancer(AppliMusique.trouver(ctx.context), reprendre = true, auHasard = auHasard)) {
             Lancement.Joue -> ActionResult.Success()
-            Lancement.Ouverte -> ActionResult.Failure("J'ai ouvert ton appli de musique, mais rien ne s'est lancé.")
+            Lancement.Ouverte -> ActionResult.Failure(if (!auHasard) RIEN_A_REPRENDRE else "J'ai ouvert ton appli de musique, mais rien ne s'est lancé.")
             Lancement.SansAppli -> ActionResult.Failure("Je ne sais pas quelle appli de musique ouvrir. Choisis-la dans Réglages, Musique.")
             is Lancement.Bloque -> ActionResult.Failure(r.raison)
         }
@@ -191,14 +192,20 @@ class MediaControlAction : Action {
         const val PARAM_COMMAND = "command"
         const val COMMAND_PLAY_PAUSE = "playpause"
         const val COMMAND_PLAY = "play"
+
+        /** Le morceau d'avant, jamais autre chose : « remets ma musique ». */
+        const val COMMAND_RESUME = "resume"
         const val COMMAND_PAUSE = "pause"
         const val COMMAND_NEXT = "next"
         const val COMMAND_PREVIOUS = "previous"
         const val COMMAND_STOP = "stop"
 
+        const val RIEN_A_REPRENDRE = "Ton appli n'a pas repris ta musique. Je l'ai ouverte, lance ce que tu veux."
+
         private val KEY_CODES = mapOf(
             COMMAND_PLAY_PAUSE to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
             COMMAND_PLAY to KeyEvent.KEYCODE_MEDIA_PLAY,
+            COMMAND_RESUME to KeyEvent.KEYCODE_MEDIA_PLAY,
             COMMAND_PAUSE to KeyEvent.KEYCODE_MEDIA_PAUSE,
             COMMAND_NEXT to KeyEvent.KEYCODE_MEDIA_NEXT,
             COMMAND_PREVIOUS to KeyEvent.KEYCODE_MEDIA_PREVIOUS,

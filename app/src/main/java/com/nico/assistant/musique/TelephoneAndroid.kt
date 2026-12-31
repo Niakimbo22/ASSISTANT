@@ -74,17 +74,17 @@ class TelephoneAndroid(private val context: Context, private val lancer: (Intent
         }
     }
 
-    override fun ouvrir(paquet: String): ActionResult {
+    override fun ouvrir(paquet: String, auHasard: Boolean): ActionResult {
         val ecran = AppRepository(context).launchIntentFor(paquet)
         var dernier: ActionResult = ActionResult.Failure("Je ne trouve plus ton appli de musique.")
-        for (intent in intentions(paquet).filter { pm.resolveActivity(it, 0) != null } + listOfNotNull(ecran)) {
+        for (intent in (if (auHasard) intentions(paquet) else emptyList()).filter { pm.resolveActivity(it, 0) != null } + listOfNotNull(ecran)) {
             dernier = lancer(intent)
             if (dernier is ActionResult.Success) return dernier
         }
         return dernier
     }
 
-    override fun toucherLecture(paquet: String): Boolean = MusicAccessibilityService.toucherLecture(paquet)
+    override fun toucherLecture(paquet: String, auHasard: Boolean): Boolean = MusicAccessibilityService.toucherLecture(paquet, auHasard)
 
     override fun finir() {
         runCatching { lecteur?.disconnect() }
@@ -99,7 +99,7 @@ class TelephoneAndroid(private val context: Context, private val lancer: (Intent
 
         /**
          * Les liens qui lancent directement la musique de l'utilisateur. Essayés seulement si son
-         * appli les reconnaît. Deezer : son Flow.
+         * appli les reconnaît. Deezer : son Flow, des titres choisis par Deezer.
          */
         private val LIENS = listOf("deezer://www.deezer.com/flow?autoplay=true")
 
