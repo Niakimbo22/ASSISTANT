@@ -1,5 +1,5 @@
 import subprocess,re,time,os
-def sh(c,**k): return subprocess.run('adb shell '+c,shell=True,capture_output=True,text=True,**k).stdout
+def sh(c,**k): return subprocess.run('adb shell '+c,shell=True,capture_output=True,text=True,timeout=60,**k).stdout
 def photo(n):
     open(f'resultats/{n}.png','wb').write(subprocess.run('adb exec-out screencap -p',shell=True,capture_output=True).stdout)
 def arbre(n):
