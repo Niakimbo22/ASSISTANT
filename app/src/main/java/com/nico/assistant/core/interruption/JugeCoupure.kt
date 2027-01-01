@@ -20,7 +20,9 @@ internal class JugeCoupure(avant: List<ShortArray>, private val connue: Boolean,
     var meilleure = 0f
 
     /** Plus rien à attendre : il s'est tu, ou ça dure trop. */
-    val fini get() = silence >= SILENCE || ecoulees >= MAX_TRAMES
+    val fini get() = ecoulees >= MAX_TRAMES ||
+        // « Attends, tu peux… » : après un mot trop court pour reconnaître la voix, la suite arrive souvent.
+        silence >= if (connue && niveaux.size < COURT) SILENCE_COURT else SILENCE
 
     /** @return vrai s'il faut juger maintenant */
     fun trame(son: ShortArray, voix: Float, niveauDb: Float, depassementDb: Float): Boolean {
@@ -52,6 +54,7 @@ internal class JugeCoupure(avant: List<ShortArray>, private val connue: Boolean,
     private companion object {
         const val TRAINE = 4
         const val SILENCE = 10
+        const val SILENCE_COURT = 20
         const val MAX_TRAMES = 80
 
         /** Le moins qu'il faille pour comparer deux voix : 0,32 s. */

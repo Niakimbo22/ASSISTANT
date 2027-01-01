@@ -89,6 +89,8 @@ class EcouteInterruption(
             val derniers = ArrayDeque<ShortArray>()
             var juge: JugeCoupure? = null
             var refus = 0
+            /** Trames pendant lesquelles quelqu'un d'autre, à peine écarté, finit sans doute sa phrase. */
+            var autre = 0
             var coupe = false
             try {
                 while (actif()) {
@@ -109,6 +111,7 @@ class EcouteInterruption(
                         continue
                     }
                     val parle = echo.trame(trame, joue, p)
+                    if (autre > 0) autre--
                     val j = juge
                     if (j == null) {
                         if (!parle) continue
@@ -118,7 +121,7 @@ class EcouteInterruption(
                     }
                     if (!j.trame(brut.copyOf(), p, echo.niveau, echo.depassement)) continue
                     val confiance = (if (j.reconnaissable) QuiParle.ressemblance(context, j.parole())?.let { ConfianceCoupure.parLaVoix(it, j.secondes) } else null)
-                        ?: j.parLeVolume()
+                        ?: if (autre > 0) 0f else j.parLeVolume()
                     Log.i(TAG, "Coupure : ${(confiance * 100).toInt()} % sur ${"%.1f".format(j.secondes)} s (il faut ${(taux * 100).toInt()} %)")
                     if (confiance >= taux) {
                         JournalCoupures.noter(reglages, confiance, coupe = true)
@@ -129,6 +132,7 @@ class EcouteInterruption(
                     j.meilleure = maxOf(j.meilleure, confiance)
                     if (j.fini) {
                         JournalCoupures.noter(reglages, j.meilleure, coupe = false)
+                        if (j.reconnaissable) autre = AUTRE
                         juge = null
                         // Au milieu d'une foule, il ne bégaie pas.
                         if (++refus % 2 == 0) echo.reapprendre() else echo.oublier()
@@ -197,5 +201,8 @@ class EcouteInterruption(
 
         /** ~300 ms : le temps qu'il a fallu pour s'apercevoir que quelqu'un parlait. */
         const val DEBUT = 9
+
+        /** Trois secondes. */
+        const val AUTRE = 94
     }
 }

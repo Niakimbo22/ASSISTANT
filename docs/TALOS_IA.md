@@ -191,7 +191,16 @@ Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, 
 - **Entendre par-dessus lui** (`DetecteurEcho`, 01/01/2027) : on sait ce que le haut-parleur joue (`SonJoue`), donc on prédit l'écho bande par bande. Une voix s'entend dans les bandes où Talos ne dit rien, même moins fort que lui. Avant, on comparait seulement les volumes.
 - **Se taire d'abord, juger ensuite** (`JugeCoupure`) : au bout de 100 ms de parole, sa voix se met en pause (`VoixNaturelle.pauser`). Le micro n'entend plus que la pièce : il reconnaît la voix de l'utilisateur, ou juge au volume pour un mot aussi court que « stop ». Si ce n'était pas pour lui, il reprend au même mot.
 - **Après la coupure** (`Coupure`, `AssistantPipeline.apresCoupure`) : « stop » ou « merci » ferme, « attends » le fait patienter, « continue » ou « ok » lui fait reprendre ce qui n'avait pas été entendu, sans IA. Trois secondes sans un mot, ou la voix de quelqu'un d'autre : fausse alerte, il reprend aussi, un peu plus dur à couper, et au bout de trois seul un toucher l'arrête. Le reste part à l'IA, avec ce que l'utilisateur n'a pas entendu. Coupé avant d'avoir fini d'écrire, l'IA termine sa réponse et la carte garde le début.
-- **Mesuré** en simulation (six voix de synthèse françaises, écho avec saturation et annulation variable, voix apprise) : voix 10 dB au-dessus de l'écho, « stop » l'arrête 88 % du temps (14 % avant, sur un écho pourtant plus facile), une vraie phrase 100 % (39 à 50 % avant), en 0,1 s au lieu de 0,8 à 1,3. À niveau égal, 46 et 92 %, contre 3 et 0 %. Talos seul : 0 à 1 courte pause par minute, aucune coupure. Quelqu'un d'autre passe une fois sur trois, puis la transcription le rattrape s'il parle assez longtemps. Pas mesuré sur un vrai téléphone.
+- **Mesuré** en simulation (six voix de synthèse françaises, voix apprise, écho saturé et mal annulé, 36 essais par case), avant → après :
+
+  | Ta voix face à l'écho de Talos | « Stop » | Quelques mots | Une phrase |
+  |---|---|---|---|
+  | 20 dB plus forte | 50 → 86 % | 89 → 100 % | 100 → 100 % |
+  | 10 dB plus forte | 19 → 78 % | 39 → 100 % | 31 → 100 % |
+  | 5 dB plus forte | 3 → 61 % | 6 → 94 % | 3 → 97 % |
+  | Aussi forte | 0 → 31 % | 3 → 83 % | 0 → 89 % |
+
+  Il se tait en 0,1 s au lieu de 0,7 à 1,3 (0,2 à 0,3 quand l'écho est aussi fort). Quelqu'un d'autre : aucune coupure, avant comme après. Talos seul : au plus une courte pause toutes les cinq minutes. Repères de ressemblance recalés sur 18 vrais lecteurs (`ConfianceCoupure`). Pas mesuré sur un vrai téléphone.
 - La synthèse d'Android ne dit pas ce qu'elle joue : avec elle, l'ancien `DetecteurInterruption` reste, et il faut parler nettement plus fort.
 - Pas de coupure à la voix quand Talos vient de lancer de la musique ou une appli : leurs voix le couperaient.
 - **Ce qui se voit ne se dit pas** (demande de Nico, 28/12, après « remets ma musique » suivi d'une phrase qui baissait la musique). `ActionType.seVoit` liste ces actions : musique, volume, applis, réglages, appel accepté… Réussies, la réponse s'affiche sur la carte, sans la voix, et le micro ne se rouvre pas. Vaut pour le moteur, l'IA (`ResultatIa.muet`), les habitudes et les réflexes sans phrase choisie. Se disent toujours : un échec, une question, une réponse demandée dans la même phrase (`Personnalite.attendUneReponse`), et ce qui se vérifie mal d'un coup d'œil (minuteur, réveil, message envoyé). Une proposition de Talos se fait aussi en silence quand de la musique joue.
