@@ -34,7 +34,7 @@ data class Point(val lat: Double, val lon: Double, val commune: String = "") {
     }
 }
 
-data class Endroit(val nom: String, val ou: Point, val adresse: String, val metres: Double, val horaires: String, val telephone: String) {
+data class Endroit(val nom: String, val ou: Point, val adresse: String, val metres: Double, val horaires: String, val telephone: String, /** Un magasin, plutôt qu'un restaurant ou un service. */ val magasin: Boolean = false) {
     val distance: String
         get() = if (metres < 950) "${((metres / 50).roundToInt() * 50).coerceAtLeast(50)} m" else "%.1f km".format(Locale.FRANCE, metres / 1000).replace(",0 ", " ")
 }
@@ -229,7 +229,7 @@ class LieuxProches(
             if (t.keys.any { it.startsWith("disused:") || it.startsWith("abandoned:") } && "amenity" !in t && "shop" !in t) return@mapNotNull null
             val titre = t.texte("name").ifBlank { t.texte("brand") }.ifBlank { t.texte("operator") }
             val telephone = t.texte("phone").ifBlank { t.texte("contact:phone") }.substringBefore(';').trim()
-            Trouve(Endroit(titre.ifBlank { "Sans nom" }, ou, adresse(t), ici.metres(ou), t.texte("opening_hours"), telephone), t.texte("amenity"), enseigne(t, nom))
+            Trouve(Endroit(titre.ifBlank { "Sans nom" }, ou, adresse(t), ici.metres(ou), t.texte("opening_hours"), telephone, magasin = "shop" in t), t.texte("amenity"), enseigne(t, nom))
         }.let { tous ->
             // Le parking d'un Leclerc ne passe pas pour le magasin, sauf si c'est un parking qu'on cherche.
             val vrais = tous.filter { it.sorte !in ANNEXES }.ifEmpty { tous }.let { l -> l.filter { it.enseigne }.ifEmpty { l } }.map { it.endroit }.sortedBy { it.metres }
@@ -241,24 +241,37 @@ class LieuxProches(
             return listOf(rue, t.texte("addr:city")).filter { it.isNotBlank() }.joinToString(", ").takeIf { t.texte("addr:city").isNotBlank() }.orEmpty()
         }
 
-        /** Pour le cerveau : tout est déjà calculé, il n'a plus qu'à le dire. */
-        fun enTexte(quoi: String, endroits: List<Endroit>, ici: Point, maintenant: LocalDateTime): String = buildString {
+        /**
+         * Pour le cerveau : tout est déjà calculé, il n'a plus qu'à le dire.
+         *
+         * Un jour férié, des horaires habituels ne disent pas si c'est ouvert : il ne les voit donc pas.
+         * Prévenu que « ce n'est pas garanti », il répondait quand même « oui, c'est ouvert ».
+         * @param maps ce que Google Maps en dit à l'instant
+         */
+        fun enTexte(quoi: String, endroits: List<Endroit>, ici: Point, maintenant: LocalDateTime, maps: String? = null): String = buildString {
+            val ferie = JoursFeries.nom(maintenant.toLocalDate())
+
             appendLine("« $quoi » autour de lui${if (ici.commune.isBlank()) "" else ", à ${ici.commune}"}, du plus proche au plus loin, à vol d'oiseau :")
             val lus = endroits.map { Horaires.lire(it.horaires) }
             endroits.forEachIndexed { i, e ->
                 append("${i + 1}. ${e.nom}")
                 if (e.adresse.isNotBlank()) append(", ${e.adresse}")
                 append(", à environ ${e.distance} : ")
-                append(lus[i]?.enTexte(maintenant) ?: if (e.horaires.isBlank()) "horaires inconnus" else "horaires notés « ${e.horaires.take(120)} »")
+                append(if (ferie != null && lus[i]?.etat(maintenant)?.surs != true) (if (e.magasin && JoursFeries.toutFerme(maintenant.toLocalDate())) "sans doute fermé aujourd'hui" else "horaires d'aujourd'hui inconnus") else lus[i]?.enTexte(maintenant) ?: if (e.horaires.isBlank()) "horaires inconnus" else "horaires notés « ${e.horaires.take(120)} »")
                 if (e.telephone.isNotBlank()) append(" ; téléphone ${e.telephone}")
                 appendLine(".")
             }
-            val ferie = JoursFeries.nom(maintenant.toLocalDate())
-            if (ferie != null && lus.any { it?.etat(maintenant)?.surs != true }) appendLine("Attention : aujourd'hui c'est férié ($ferie) et ces horaires sont ceux d'un jour normal. Dis-lui que ce n'est pas garanti.")
+            if (maps != null) appendLine("Google Maps, lu à l'instant. C'est lui qui a raison s'il dit autre chose que la liste :\n$maps")
+            else if (ferie != null && lus.any { it?.etat(maintenant)?.surs != true }) appendLine(
+                "Aujourd'hui c'est férié ($ferie). Ne dis jamais que c'est ouvert sans preuve ici. Dis franchement ce que tu sais : « Sans doute fermé, c'est $ferie », ou « Je n'ai pas ses horaires d'aujourd'hui, c'est $ferie ». Puis : « Touche sa fiche en dessous pour vérifier. »"
+            )
             append("Réponds d'abord pour le plus proche : sa rue ou sa ville, et sa distance. Les autres, seulement si le premier est fermé ou s'il en veut plusieurs. N'ajoute aucun horaire que tu ne vois pas ici.")
         }
 
-        fun sources(endroits: List<Endroit>): List<Source> = endroits.map {
+        /** @param maps les fiches que Google Maps a citées ; sinon, de quoi ouvrir celle du plus proche, horaires compris */
+        fun sources(endroits: List<Endroit>, maps: List<Source> = emptyList()): List<Source> = maps.ifEmpty {
+            endroits.take(1).map { Source("Fiche de ${it.nom} · Google Maps", "https://www.google.com/maps/search/?api=1&query=${URLEncoder.encode("${it.nom} ${it.adresse}".trim(), "UTF-8")}") }
+        } + endroits.map {
             Source("${it.nom} · ${it.distance}", "https://www.google.com/maps/dir/?api=1&destination=%.6f,%.6f".format(Locale.US, it.ou.lat, it.ou.lon))
         } + Source("© OpenStreetMap", "https://www.openstreetmap.org/copyright")
     }

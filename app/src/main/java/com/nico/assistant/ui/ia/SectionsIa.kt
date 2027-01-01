@@ -315,7 +315,7 @@ fun SectionCapacites(reglages: ReglagesIa) {
         row {
             IosRow(
                 title = "Conversation suivie",
-                subtitle = "Le micro se rouvre après sa réponse",
+                subtitle = "Le micro se rouvre quand la discussion continue",
                 icon = { IosIconTile(Symbols.ForumFilled, colors.teal) },
                 accessory = IosAccessory.Switch(conversation) { conversation = it; reglages.conversation = it }
             )

@@ -124,7 +124,7 @@ fun BoxScope.ListeningIsland(
                 onFini()
             }
             // Tant que la réponse arrive phrase par phrase, on ne vibre pas à chacune.
-            is AssistantState.Answered -> if (!state.enCours) {
+            is AssistantState.Answered -> if (!state.enCours && !state.aSuivre) {
                 if (state.steps.any { !it.ok }) haptics.reject() else haptics.confirm()
             }
             is AssistantState.NotUnderstood, is AssistantState.Failed -> haptics.reject()
@@ -154,7 +154,7 @@ fun BoxScope.ListeningIsland(
     if (state !is AssistantState.Idle) shown = state
 
     // Au clavier, la réponse reste affichée longtemps : la lumière s'éteint une fois qu'elle est là.
-    val lue = ecrit?.actif == true && (state as? AssistantState.Answered)?.enCours == false
+    val lue = (state as? AssistantState.Answered)?.let { it.aSuivre || ecrit?.actif == true && !it.enCours } == true
     // La lumière du tour passe aussi au travers de la carte.
     val lueur = rememberEtatVerre()
     LisereLumineux(if (lue) AssistantState.Idle else state, Modifier.matchParentSize().sourceVerre(lueur))
@@ -460,8 +460,9 @@ private fun Answer(answer: AssistantState.Answered, cartes: List<Carte>, hauteur
     Spacer(Modifier.height(10.dp))
     Text(
         when {
-            answer.enCours -> "${answer.brain} · touche pour me couper"
-            answer.followUp -> "${answer.brain} · je t'écoute ensuite, touche pour me couper"
+            answer.enCours -> "${answer.brain} · coupe-moi quand tu veux"
+            answer.aSuivre -> "${answer.brain} · dis « Talos » pour la suite"
+            answer.followUp -> "${answer.brain} · coupe-moi quand tu veux, je t'écoute ensuite"
             else -> answer.brain
         },
         style = IosType.caption,

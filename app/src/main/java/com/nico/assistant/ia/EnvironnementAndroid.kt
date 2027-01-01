@@ -4,6 +4,7 @@ import com.nico.assistant.ia.savoir.Carte
 import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.ia.savoir.ChercheurImages
 import com.nico.assistant.ia.savoir.Dessinateur
+import com.nico.assistant.ia.savoir.GoogleMaps
 import com.nico.assistant.ia.savoir.LieuxProches
 import com.nico.assistant.ia.savoir.MeteoWeb
 import com.nico.assistant.core.position.Localisateur
@@ -274,9 +275,11 @@ class EnvironnementAndroid(
                     trouves == null -> ResultatOutil(appel, false, "Le service des lieux ne répond pas. Dis en une phrase que tu n'as pas pu vérifier, sans donner d'horaire ni d'adresse.")
                     trouves.isEmpty() -> ResultatOutil(appel, false, "Aucun « $quoi » trouvé autour${if (ou.commune.isBlank()) " de lui" else " de ${ou.commune}"}. Dis-le en une phrase.")
                     else -> {
-                        Cartes.montrer(Carte.Sources(LieuxProches.sources(trouves)))
                         val maintenant = LocalDateTime.ofInstant(Instant.ofEpochMilli(horloge()), ZoneId.systemDefault())
-                        ResultatOutil(appel, true, LieuxProches.enTexte(quoi, trouves, ou, maintenant))
+                        // Le nom et l'adresse des magasins partent chez Google, pas sa position.
+                        val maps = GoogleMaps(reglages.cleGemini.takeIf { reglages.geminiPossible }.orEmpty()).horaires(trouves, maintenant)
+                        Cartes.montrer(Carte.Sources(LieuxProches.sources(trouves, maps?.sources.orEmpty())))
+                        ResultatOutil(appel, true, LieuxProches.enTexte(quoi, trouves, ou, maintenant, maps?.texte))
                     }
                 }
             }

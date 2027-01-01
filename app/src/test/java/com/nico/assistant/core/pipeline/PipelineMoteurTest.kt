@@ -26,6 +26,7 @@ import com.nico.assistant.core.creation.Idee
 import com.nico.assistant.core.recette.Choix
 import com.nico.assistant.core.recette.choix
 import com.nico.assistant.core.recette.question
+import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.data.db.AppDatabase
@@ -305,6 +306,64 @@ class PipelineMoteurTest {
         p.handle("mets un minuteur")
         p.handle("cinq minutes")
         assertTrue(fait.isEmpty())
+    }
+
+    private fun dite(t: String, qui: Locuteur? = null) = SpeechEvent.Final(t, emptyList(), qui?.let { CompletableDeferred(it) })
+    private fun recette(enCours: Boolean = false) = AssistantState.Answered("la recette", "Épluche. Coupe. Enfourne.", emptyList(), "Gemini", followUp = false, enCours = enCours, riche = "1. Épluche.\n2. Coupe.")
+    private fun coupee(aLaVoix: Boolean = true, enCours: Boolean = false) = Coupure(recette(enCours), listOf("Coupe.", "Enfourne."), aLaVoix)
+
+    @Test
+    fun `coupe puis encourage, il reprend ou il en etait`() = runTest {
+        val p = pipeline()
+        assertTrue(p.apresCoupure(coupee(), dite("continue")))
+        assertEquals(listOf("Coupe.", "Enfourne."), dit)
+        assertEquals(Suite.POURSUIT, p.suite)
+        assertEquals(recette(), reponse(p))
+        assertTrue("rien ne part à l'IA", demandeIa.isEmpty())
+    }
+
+    @Test
+    fun `quelqu un d autre parlait, ce n etait pas pour lui`() = runTest {
+        val p = pipeline()
+        assertTrue(p.apresCoupure(coupee(), dite("passe-moi le sel", Locuteur.AUTRE)))
+        assertEquals(Suite.FAUSSE_ALERTE, p.suite)
+        assertEquals(2, dit.size)
+        // Coupé d'un toucher, c'est bien à Talos qu'on parle.
+        assertFalse(p.apresCoupure(coupee(aLaVoix = false), dite("et sans lardons", Locuteur.AUTRE)))
+    }
+
+    @Test
+    fun `oui repond a sa question, continue le fait reprendre`() = runTest {
+        val p = pipeline()
+        val question = Coupure(recette().copy(reply = "Voilà la liste. Tu veux que je l'envoie ?"), listOf("Tu veux que je l'envoie ?"), aLaVoix = true)
+        assertFalse(p.apresCoupure(question, dite("oui")))
+        assertTrue(p.apresCoupure(question, dite("vas-y, continue")))
+    }
+
+    @Test
+    fun `coupe par stop, il se tait sans rien dire`() = runTest {
+        val p = pipeline()
+        assertTrue(p.apresCoupure(coupee(), dite("stop")))
+        assertEquals(AssistantState.Idle, p.state.value)
+        assertTrue(dit.isEmpty() && p.arrete)
+    }
+
+    @Test
+    fun `une vraie question apres la coupure suit son chemin`() = runTest {
+        val p = pipeline()
+        assertFalse(p.apresCoupure(coupee(), dite("et sans les lardons ?")))
+        assertTrue(dit.isEmpty())
+    }
+
+    @Test
+    fun `coupe pour rien pendant qu il ecrivait, il finit sa reponse`() = runTest {
+        val p = pipeline()
+        assertTrue(p.apresCoupure(coupee(enCours = true), dite("ok")))
+        assertEquals(listOf("Coupe.", "Enfourne."), dit.take(2))
+        assertTrue(demandeIa.single(), "Termine ta réponse" in demandeIa.single() && "Enfourne." in demandeIa.single())
+        assertEquals("le début reste à l'écran", "Épluche. Coupe. Enfourne. Réponse de l'IA.", reponse(p).reply)
+        assertTrue(reponse(p).riche.startsWith("1. Épluche.\n2. Coupe."))
+        assertEquals("la recette", reponse(p).heard)
     }
 
     @Test

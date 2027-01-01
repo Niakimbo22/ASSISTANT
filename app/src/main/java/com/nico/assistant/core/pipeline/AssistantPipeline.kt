@@ -142,7 +142,9 @@ sealed interface AssistantState {
         /** Ce que l'IA a le droit d'en savoir ; `null` : rien. */
         val pourIa: String? = null,
         /** Faux pour quelqu'un d'autre que l'utilisateur : sa demande n'entre pas dans la discussion. */
-        val aGarder: Boolean = true
+        val aGarder: Boolean = true,
+        /** Tout est dit, le micro est fermé : elle reste là pour être suivie (une recette). */
+        val aSuivre: Boolean = false
     ) : AssistantState
 
     /** L'IA veut lancer une action sensible : elle attend un oui (bouton ou voix). */
@@ -157,6 +159,16 @@ sealed interface AssistantState {
 
     data class Failed(val message: String, val heard: String = "") : AssistantState
 }
+
+/**
+ * Talos vient d'être coupé en pleine réponse.
+ * @param reste ce qu'il n'avait pas encore dit
+ * @param aLaVoix d'une voix, pas d'un toucher : si rien ne suit, c'était sans doute une fausse alerte
+ */
+class Coupure(val reponse: AssistantState.Answered, val reste: List<String>, val aLaVoix: Boolean)
+
+/** Ce qui s'est passé après une [Coupure]. */
+enum class Suite { RIEN, FAUSSE_ALERTE, POURSUIT }
 
 /**
  * Pipeline complet : micro → raccourcis → moteur interne → IA → retour vocal.
@@ -275,20 +287,41 @@ class AssistantPipeline(
      * @param discret réveillé par le mot d'activation : si personne ne parle, c'était sans doute
      * un faux réveil, et Talos se rendort sans rien dire.
      */
-    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false, avant: ShortArray = ShortArray(0)) {
+    suspend fun listenAndRun(followUp: Boolean = false, lastReply: String? = null, discret: Boolean = false, avant: ShortArray = ShortArray(0), coupure: Coupure? = null) {
+        suite = Suite.RIEN
         // « Talos ? » tout seul : il vérifie qu'on l'écoute. On réécoute aussitôt, sans rien demander à l'IA.
         var rappels = 0
-        while (ecouterUneFois(followUp, lastReply, discret, if (rappels == 0) avant else ShortArray(0), dernier = rappels == RAPPELS_MAX)) rappels++
+        while (ecouterUneFois(followUp, lastReply, discret, if (rappels == 0) avant else ShortArray(0), dernier = rappels == RAPPELS_MAX, coupure = coupure, rappele = rappels > 0)) rappels++
+    }
+
+    /** Coupé, a-t-il repris sa réponse ? */
+    @Volatile
+    var suite = Suite.RIEN
+        private set
+
+    /** Reprend la réponse là où il l'avait laissée, comme si personne n'avait rien dit. */
+    private suspend fun reprendre(c: Coupure, pourquoi: Suite) {
+        suite = pourquoi
+        Log.i(TAG, "Il reprend sa réponse ($pourquoi, ${c.reste.size} phrases)")
+        speaker.redire(c.reste)
+        val brain = ia?.takeIf { it.estPrete }
+        if (c.reponse.enCours && brain != null) {
+            // La fin n'était pas encore écrite : l'IA la reprend, et la carte garde le début.
+            _state.value = c.reponse
+            return askAi(brain, c.reponse.heard, null, suite = true, consigne = "$TERMINE « … ${c.reponse.reply.takeLast(120)} »]", debut = c.reponse)
+        }
+        speaker.finir()
+        _state.value = c.reponse.copy(enCours = false)
     }
 
     /** @return vrai s'il n'a dit que son nom */
-    private suspend fun ecouterUneFois(followUp: Boolean, lastReply: String?, discret: Boolean, avant: ShortArray, dernier: Boolean): Boolean {
+    private suspend fun ecouterUneFois(followUp: Boolean, lastReply: String?, discret: Boolean, avant: ShortArray, dernier: Boolean, coupure: Coupure?, rappele: Boolean): Boolean {
         var appele = false
         _state.value = AssistantState.Listening(lastReply = lastReply)
         val redite = aRedire.takeIf { followUp }
         aRedire = null
         val ecoute = if (redite != null) speech.enregistrer(avant)
-        else speech.listen(avant = avant, explication = followUp && chantier?.question != null, dictee = followUp && attente?.precision?.dictee == true)
+        else speech.listen(avant = avant, explication = followUp && chantier?.question != null, dictee = followUp && attente?.precision?.dictee == true, patienceMs = COUPE_MS.takeIf { coupure?.aLaVoix == true && !rappele })
         ecoute.collect { event ->
             when (event) {
                 is SpeechEvent.Ready -> _state.value = AssistantState.Listening(lastReply = lastReply)
@@ -296,9 +329,15 @@ class AssistantPipeline(
                 is SpeechEvent.Partial -> updatePartial(event.text)
                 is SpeechEvent.Final -> if (seulementSonNom(event.best, wakeWords())) {
                     if (dernier) _state.value = AssistantState.Idle else appele = true
-                } else handle(event.best, event.alternatives, followUp, event.qui, event.son, event.confiance)
+                } else if (coupure == null || !apresCoupure(coupure, event)) handle(
+                    event.best, event.alternatives, followUp, event.qui, event.son, event.confiance, note = coupure?.let(::pasEntendu).orEmpty()
+                ) else if (Personnalite.cherche(stripWakeWord(event.best, wakeWords()))) {
+                    if (dernier) _state.value = AssistantState.Idle else appele = true
+                }
                 is SpeechEvent.Enregistre -> entendreRedite(event.son, redite.orEmpty(), event.qui)
-                is SpeechEvent.Failed -> if (event.pasCompris) {
+                is SpeechEvent.Failed -> if (coupure?.aLaVoix == true && !rappele && event.rienEntendu) {
+                    reprendre(coupure, Suite.FAUSSE_ALERTE)
+                } else if (event.pasCompris) {
                     speaker.speak(event.message)
                     fail(event.message)
                 } else if (followUp || (discret && event.rienEntendu)) _state.value = AssistantState.Idle else fail(event.message)
@@ -306,6 +345,34 @@ class AssistantPipeline(
         }
         return appele
     }
+
+    /**
+     * Coupé, on ne lui demande pas toujours autre chose : « continue », « ok », ou la télé d'à côté.
+     * @return vrai si la phrase est réglée ici
+     */
+    internal suspend fun apresCoupure(c: Coupure, dite: SpeechEvent.Final): Boolean {
+        val phrase = stripWakeWord(dite.best, wakeWords())
+        when {
+            Personnalite.estUnStop(phrase) || Personnalite.estUneFin(phrase) -> {
+                arrete = true
+                _state.value = AssistantState.Idle
+            }
+            Personnalite.cherche(phrase) -> Unit
+            // « Tu veux que je l'ajoute ? — Oui » : là, il répond.
+            Personnalite.laisseFinir(phrase) && (Personnalite.ditDeContinuer(phrase) || !questionPosee(c)) -> reprendre(c, Suite.POURSUIT)
+            // Quelqu'un d'autre parlait à côté : ce n'était pas pour lui.
+            c.aLaVoix && quiParle(dite.qui) == Locuteur.AUTRE -> reprendre(c, Suite.FAUSSE_ALERTE)
+            else -> return false
+        }
+        return true
+    }
+
+    private fun questionPosee(c: Coupure) = attente != null || chantier != null || c.reponse.reply.trimEnd(' ', '»', '*').endsWith('?')
+
+    /** Ce que l'IA croit avoir dit, l'utilisateur ne l'a pas forcément entendu. */
+    private fun pasEntendu(c: Coupure): String = c.reste.firstOrNull()?.let {
+        "\n[Il vient de te couper la parole : il n'a pas entendu la fin de ta réponse, à partir de « ${it.take(80)} ». Réponds à ce qu'il dit maintenant, sans la répéter.]"
+    }.orEmpty()
 
     /** Point d'entrée testable : ce que ferait le pipeline pour une phrase déjà transcrite. */
     suspend fun handle(
@@ -807,13 +874,15 @@ class AssistantPipeline(
 
     private suspend fun askAi(
         brain: TalosIa, entendu: String, qui: Deferred<Locuteur?>?, variantes: List<String> = emptyList(), suite: Boolean = false, consigne: String? = null,
-        son: (() -> ShortArray)? = null, sure: Boolean = false, note: String = "", pose: Boolean = false, passe: List<Pair<String, String>> = emptyList()
+        son: (() -> ShortArray)? = null, sure: Boolean = false, note: String = "", pose: Boolean = false, passe: List<Pair<String, String>> = emptyList(),
+        /** Le début de la réponse, déjà à l'écran : la suite s'y ajoute. */
+        debut: AssistantState.Answered? = null
     ) {
         // Ce qui suit se passe avec l'IA : « recommence » s'adressera à elle.
         aReprendre = null
         // Devient la vraie phrase si l'IA la fait réécouter.
         var heard = entendu
-        _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
+        if (debut == null) _state.value = AssistantState.Thinking(heard, brain.cerveauProbable)
         var cerveau = brain.cerveauProbable.orEmpty()
         val ferme = verrou.ferme
         val locuteur = quiParle(qui, if (ferme) VERROU_MS else QUI_MS)
@@ -821,6 +890,8 @@ class AssistantPipeline(
         var ecranQuitte = false
         val dit = StringBuilder()
         val riche = StringBuilder()
+        fun ecrite() = listOfNotNull(debut?.reply, dit.toString()).filter { it.isNotBlank() }.joinToString(" ")
+        fun enrichie(suite: String) = if (debut == null) suite else debut.riche.ifBlank { debut.reply }.trimEnd() + "\n" + suite.trimStart()
         val echange = currentCoroutineContext().job
         // À la voix, un blanc fait croire qu'il n'a pas entendu.
         val prevenir = if (auClavier()) null else CoroutineScope(currentCoroutineContext()).launch {
@@ -839,7 +910,7 @@ class AssistantPipeline(
                 if (dit.isNotEmpty()) dit.append(' ')
                 dit.append(texte)
                 speaker.ajouter(texte)
-                _state.value = AssistantState.Answered(heard, dit.toString(), emptyList(), cerveau, followUp = false, enCours = true, coupableALaVoix = !ecranQuitte, riche = riche.toString())
+                _state.value = AssistantState.Answered(heard, ecrite(), emptyList(), cerveau, followUp = false, enCours = true, coupableALaVoix = !ecranQuitte, riche = enrichie(riche.toString()))
             }
 
             override fun annuler() {
@@ -864,7 +935,7 @@ class AssistantPipeline(
                                 speaker.ajouter(RELAIS)
                             }
                             cerveau = step.cerveau
-                            AssistantState.Thinking(heard, step.cerveau)
+                            debut ?: AssistantState.Thinking(heard, step.cerveau)
                         }
                         is EtapeIa.Agit -> {
                             if (step.type in TalosIa.QUITTENT_L_ECRAN) ecranQuitte = true
@@ -887,7 +958,8 @@ class AssistantPipeline(
                 },
                 note = note,
                 pose = pose,
-                passe = passe
+                passe = passe,
+                enchaine = suite && consigne == null
             )
             if (!result.dejaDit && !result.muet) speaker.ajouter(result.texte)
             val aLui = !restreint && locuteur != Locuteur.AUTRE
@@ -899,7 +971,7 @@ class AssistantPipeline(
             // Il va répéter : autant ne pas confier la même phrase au moteur vocal qui vient de la rater.
             if ((result.aRedire || (ratee != null && result.relancer)) && !sure && accordReecoute.possible && accordReecoute.choix == ChoixReecoute.OUI && !restreint && aLui) aRedire = entendu
             _state.value = AssistantState.Answered(
-                heard, if (appris) "${result.texte} $JE_RETIENS" else result.texte, result.actions, if (restreint) "${result.cerveau} · verrouillé" else if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte, riche = if (appris && result.riche.isNotEmpty()) "${result.riche}\n\n$JE_RETIENS" else result.riche,
+                heard, listOfNotNull(debut?.reply, result.texte, JE_RETIENS.takeIf { appris }).joinToString(" "), debut?.steps.orEmpty() + result.actions, if (restreint) "${result.cerveau} · verrouillé" else if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte, riche = enrichie(if (appris && result.riche.isNotEmpty()) "${result.riche}\n\n$JE_RETIENS" else result.riche.ifEmpty { if (debut == null) "" else result.texte }),
                 pourIa = result.connu, aGarder = aLui
             )
         } catch (e: CancellationException) {
@@ -976,6 +1048,10 @@ class AssistantPipeline(
     fun ranger(vu: AssistantState) {
         _state.compareAndSet(vu, AssistantState.Idle)
     }
+
+    /** La réponse est dite en entier, elle reste affichée. @return ce que montre la carte, ou `null` si elle a changé entre-temps */
+    fun laisser(reponse: AssistantState.Answered): AssistantState.Answered? =
+        reponse.copy(aSuivre = true, followUp = false).takeIf { _state.compareAndSet(reponse, it) }
 
     /** L'utilisateur a dit « stop » : rien à remontrer. */
     @Volatile
@@ -1218,6 +1294,9 @@ class AssistantPipeline(
 
         private const val RAPPELS_MAX = 2
 
+        /** Coupé d'une voix, puis plus rien : au-delà de ce blanc, il reprend sa phrase. */
+        private const val COUPE_MS = 3_000L
+
         internal fun seulementSonNom(texte: String, noms: List<String>): Boolean {
             val n = Phrase.normer(texte).removePrefix("dis ").removePrefix("hey ").removePrefix("ok ")
             return n.isNotEmpty() && (noms.any { Phrase.normer(it).removePrefix("hey ") == n } || (' ' !in n && Oreille.estTalos(n)))
@@ -1241,6 +1320,7 @@ class AssistantPipeline(
         private const val QUELLE_PHRASE = "D'accord. Et qu'est-ce que tu me diras pour le lancer ?"
         private const val SANS_CERVEAU = "Pour la suite, il me faut Gemini. Ajoute-le dans Réglages, Intelligence."
         private const val CONSIGNE = "[Je lance un réflexe que j'ai créé. Fais maintenant ce qu'il demande, avec tes outils, sans m'expliquer la consigne. Pose-moi une question seulement si elle est nécessaire.] "
+        private const val TERMINE = "[On t'a interrompu par erreur. Termine ta réponse, sans rien répéter ni rien annoncer ; si elle était finie, réponds seulement « Voilà. ». Il a entendu jusqu'à :"
         private const val AU_CLAVIER = "\n[Il t'écrit au clavier : ses mots sont les bons, à part une faute de frappe.]"
         private const val A_LIRE = "\n[Ta réponse sera lue à l'écran, pas dite à voix haute : prends le temps d'être juste, et développe un peu plus si la question le mérite.]"
         private const val SE_CORRIGE = "\n[Tu avais mal entendu sa phrase d'avant, il la corrige : réponds à celle-ci, sans en reparler.]"

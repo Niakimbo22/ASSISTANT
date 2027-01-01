@@ -62,6 +62,24 @@ class PersonnaliteTest {
     }
 
     @Test
+    fun `la longueur suit la demande`() {
+        for (p in listOf("donne-moi la recette des crêpes", "explique-moi comment marche un moteur", "comment faire cuire un oeuf", "raconte-moi une histoire", "compare la PS5 et la Xbox", "fais-moi une liste de films", "écris-moi un mail pour mon prof"))
+            assertTrue(p, Personnalite.veutTout(p))
+        for (p in listOf("quelle heure est-il", "allume la lampe", "explique en deux mots les trous noirs", "écris un message à papa", "ajoute du lait à ma liste de courses", "salut ça va", "c'est qui Napoléon"))
+            assertFalse(p, Personnalite.veutTout(p))
+        assertTrue("étapes numérotées" in Personnalite.systeme(profil()))
+        assertTrue(Personnalite.faitReflechir("recette de la tartiflette"))
+    }
+
+    @Test
+    fun `coupe, il sait si on lui parle ou si on l encourage`() {
+        for (p in listOf("continue", "vas-y", "vas-y continue", "ok", "d'accord", "oui oui", "Mmh.", "ah ok", "non non continue", "reprends")) assertTrue(p, Personnalite.laisseFinir(p))
+        for (p in listOf("non", "et sans les lardons ?", "continue la musique", "ok mets un minuteur", "mais")) assertFalse(p, Personnalite.laisseFinir(p))
+        for (p in listOf("attends", "Attends, attends.", "euh", "non attends", "deux secondes")) assertTrue(p, Personnalite.cherche(p))
+        for (p in listOf("non", "attends-moi devant le lycée", "mais non")) assertFalse(p, Personnalite.cherche(p))
+    }
+
+    @Test
     fun `les fins de conversation sont reconnues`() {
         for (phrase in listOf("merci", "ok merci", "c'est tout", "bonne nuit", "Merci !", "  Merci.  ")) {
             assertTrue("« $phrase » devrait être une fin", Personnalite.estUneFin(phrase))
