@@ -66,6 +66,8 @@ class DecoupeurPhrases(private val surBrut: (String) -> Unit = {}, private val s
     private fun abreviation(point: Int): Boolean {
         if (tampon[point] != '.') return false
         val mot = tampon.substring(0, point).takeLastWhile { !it.isWhitespace() }
+        // « 1. Épluche les pommes de terre » : le numéro d'une étape, en début de ligne.
+        if (mot.length in 1..2 && mot.all(Char::isDigit) && tampon.substring(0, point - mot.length).isBlank()) return true
         return mot in ABREVIATIONS || (mot.length == 1 && mot[0].isUpperCase())
     }
 

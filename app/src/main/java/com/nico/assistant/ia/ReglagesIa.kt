@@ -54,8 +54,8 @@ enum class Ton(val titre: String, val exemple: String) {
 
 enum class Longueur(val titre: String, val consigne: String) {
     COURTE("Courtes", "Une phrase, deux au maximum."),
-    NORMALE("Normales", "Deux ou trois phrases, sauf si on te demande d'expliquer."),
-    DETAILLEE("Détaillées", "Développe quand c'est utile, mais reste agréable à écouter (6 phrases au plus).")
+    NORMALE("Normales", "Deux ou trois phrases."),
+    DETAILLEE("Détaillées", "Développe, mais reste agréable à écouter : six phrases au plus.")
 }
 
 /** Sa voix ne part chez Google qu'avec son accord : Talos le demande au premier doute. */
@@ -63,7 +63,7 @@ enum class ChoixReecoute { A_DEMANDER, OUI, NON }
 
 /** Ce qui fait taire Talos pendant qu'il répond. Toucher la carte marche toujours. */
 enum class ModeInterruption(val titre: String, val detail: String) {
-    VOIX("Ma voix", "Parle par-dessus lui : il baisse le son, vérifie que c'est toi, puis se tait."),
+    VOIX("Ma voix", "Parle par-dessus lui : il se tait tout de suite et t'écoute. Si ce n'était pas toi, il reprend où il en était."),
     MOT("Son nom", "Dis son mot d'activation pour le couper. Mieux avec la télé ou du monde autour."),
     TOUCHER("Toucher", "Touche la carte pour le couper.")
 }

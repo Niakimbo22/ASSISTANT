@@ -34,7 +34,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     private val pending = mutableListOf<String>()
 
     /** Phrases confiées à Android et pas encore finies : le focus audio les attend. */
-    private val enVol = mutableSetOf<String>()
+    private val enVol = linkedMapOf<String, String>()
 
     /** Vrai entre la première phrase ajoutée et [finir] : la suivante peut encore arriver. */
     private var ouvert = false
@@ -82,11 +82,14 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Ajoute une phrase à la suite de ce qui se dit déjà ; terminer par [finir]. */
-    fun ajouter(texte: String) = ajouter(texte, groupee = true)
+    fun ajouter(texte: String) = ajouter(ligne(texte), groupee = true)
 
     private fun ajouter(texte: String, groupee: Boolean) {
         if (texte.isBlank()) return
-        val text = prononcer(texte)
+        dire(prononcer(texte), groupee)
+    }
+
+    private fun dire(text: String, groupee: Boolean) {
         val naturelle = voixNaturelle()
         if (naturelle != null) {
             VoixNaturelle.ajouter(appContext, text, naturelle, ReglagesIa(appContext).vitesseVoix, groupee, ::addSystem)
@@ -179,7 +182,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     private fun terminee(id: String?) {
-        synchronized(enVol) { if (enVol.remove(id)) rendreSiFini() }
+        synchronized(enVol) { if (enVol.remove(id) != null) rendreSiFini() }
     }
 
     private val suivi = object : UtteranceProgressListener() {
@@ -192,8 +195,21 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         override fun onStop(utteranceId: String?, interrupted: Boolean) = terminee(utteranceId)
     }
 
-    /** Baisse la voix le temps de savoir qui parle. La synthèse d'Android ne sait pas le faire en cours de phrase. */
-    fun baisser(oui: Boolean) = VoixNaturelle.baisser(oui)
+    /** La voix naturelle se met en pause et reprend au même mot. Celle d'Android ne sait que s'arrêter. */
+    fun pauser(oui: Boolean) = VoixNaturelle.pauser(oui)
+
+    /** Ce que joue le haut-parleur en ce moment, à 16 kHz ; faux si on ne peut pas le savoir. */
+    fun sonJoue(trame: FloatArray): Boolean = VoixNaturelle.sonJoue(trame)
+
+    /** Se tait, et rend ce qu'il n'a pas eu le temps de dire, pour [redire]. */
+    fun couper(): List<String> {
+        val reste = VoixNaturelle.reste().ifEmpty { synchronized(enVol) { enVol.values.toList() } }
+        stop()
+        return reste
+    }
+
+    /** Reprend des phrases rendues par [couper], déjà prêtes à être dites. */
+    fun redire(phrases: List<String>) = phrases.forEach { dire(it, groupee = true) }
 
     /** Vitesse et hauteur réglées pour Talos (Réglages › Intelligence › Voix). */
     fun applyVoice() {
@@ -211,7 +227,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
                 enVol.clear()
                 ouvert = false
             }
-            enVol += id
+            enVol[id] = text
         }
         FocusVoix.prendre(appContext, this)
         if (tts.speak(text, mode, null, id) == TextToSpeech.ERROR) terminee(id)
@@ -251,6 +267,17 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         private const val TAG = "NICO_TTS"
         private const val LECTURE_MAX_MS = 3 * 3_600_000L
         private val numero = AtomicLong()
+
+        private val ETAPE = Regex("^(\\d{1,2})[.)]\\s+(?=\\p{L})")
+
+        /**
+         * Une ligne de liste, comme elle se dit. Sans point, les ingrédients d'une recette s'enchaînaient
+         * d'un seul souffle ; « 1. Épluche » se coupait après le chiffre.
+         */
+        internal fun ligne(texte: String): String {
+            val t = texte.trim().replace(ETAPE, "$1 : ")
+            return if (t.lastOrNull()?.let { it.isLetterOrDigit() || it in ")%€°" } == true) "$t." else t
+        }
 
         @Volatile
         private var instance: TtsManager? = null

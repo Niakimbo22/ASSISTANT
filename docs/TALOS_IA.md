@@ -10,7 +10,7 @@ Talos comprend n'importe quelle phrase, choisit seul les actions du téléphone,
    - le cerveau répond avec du texte et/ou des appels d'outils ;
    - Talos exécute les outils et renvoie les résultats, puis recommence (6 tours au plus) ;
    - la réponse finale est dite à voix haute et s'affiche sur la carte d'écoute, avec la liste des actions faites.
-4. **Conversation suivie** : le micro se rouvre après la réponse. Un silence ou un « merci » termine l'échange. Le micro ne se rouvre pas après une action qui ouvre une appli ou lance de la musique.
+4. **Conversation suivie** (`Personnalite.attendLaSuite`) : le micro se rouvre seulement si l'échange continue (Talos a posé une question, ils discutent, ou l'utilisateur enchaîne sans l'avoir rappelé). Après une recette, une explication ou un fait demandé une fois, il reste fermé : rouvrir lui redemandait la parole pour rien (retour de Nico, 01/01/2027). Une longue réponse reste affichée 90 s, lumières éteintes (`Answered.aSuivre`). Un silence ou un « merci » termine l'échange. Le micro ne se rouvre pas non plus après une action qui ouvre une appli ou lance de la musique.
 5. Pendant 5 minutes, l'IA garde le contexte. Elle apprend aussi ce que le téléphone a fait sans elle (`TalosIa.noter`).
 
 ## Moteur interne (`core/moteur/`)
@@ -55,6 +55,10 @@ Flash-Lite avec la réflexion au minimum répond en une seconde, mais se trompe 
 - un modèle malin qui refuse la demande (400) rend la main au rapide.
 
 Il ne cherche en ligne que ce qui change ou se vérifie. Une recherche ratée ne se raconte plus : il répond avec ce qu'il sait.
+
+### Courte ou complète (`Personnalite.veutTout`)
+
+« Donne-moi une recette » ne donnait que les ingrédients : la consigne « une phrase, deux au maximum » valait pour tout. Le réglage de longueur ne vaut plus que pour les questions simples et les discussions. Ce qui se suit ou se garde (recette, étapes, liste, comparaison, explication, histoire, texte) se donne en entier, et un rappel accompagne la phrase (`rappelDeContenu`), car les petits modèles oublient vite une consigne générale. « Juste les ingrédients » ou « en deux mots » l'emporte.
 
 ### « Recommence » (`Reprise`)
 
@@ -184,8 +188,11 @@ Demande de Nico (25/12). Ils se choisissent sur la carte (`ChoixMode`) et dans R
 Réglages › Intelligence › Rythme : **Ma voix** (par défaut), **Son nom**, ou **Toucher** (toucher la carte marche toujours).
 
 - `core/interruption/EcouteInterruption` ouvre le micro pendant que Talos parle (`VOICE_COMMUNICATION` + annulation d'écho). Rien n'est enregistré.
-- `DetecteurInterruption` compare le volume du micro à ce que le haut-parleur joue vraiment (`VoixNaturelle.volumeJoue`) : il apprend l'écho de Talos et ne réagit qu'à une voix (Silero VAD) qui le dépasse nettement.
-- Coupé, Talos se tait aussitôt et réécoute. Gemini garde dans le fil ce qui avait été dit. « Stop » ou « tais-toi » referme l'échange.
+- **Entendre par-dessus lui** (`DetecteurEcho`, 01/01/2027) : on sait ce que le haut-parleur joue (`SonJoue`), donc on prédit l'écho bande par bande. Une voix s'entend dans les bandes où Talos ne dit rien, même moins fort que lui. Avant, on comparait seulement les volumes.
+- **Se taire d'abord, juger ensuite** (`JugeCoupure`) : au bout de 100 ms de parole, sa voix se met en pause (`VoixNaturelle.pauser`). Le micro n'entend plus que la pièce : il reconnaît la voix de l'utilisateur, ou juge au volume pour un mot aussi court que « stop ». Si ce n'était pas pour lui, il reprend au même mot.
+- **Après la coupure** (`Coupure`, `AssistantPipeline.apresCoupure`) : « stop » ou « merci » ferme, « attends » le fait patienter, « continue » ou « ok » lui fait reprendre ce qui n'avait pas été entendu, sans IA. Trois secondes sans un mot, ou la voix de quelqu'un d'autre : fausse alerte, il reprend aussi, un peu plus dur à couper, et au bout de trois seul un toucher l'arrête. Le reste part à l'IA, avec ce que l'utilisateur n'a pas entendu. Coupé avant d'avoir fini d'écrire, l'IA termine sa réponse et la carte garde le début.
+- **Mesuré** en simulation (six voix de synthèse françaises, écho avec saturation et annulation variable, voix apprise) : voix 10 dB au-dessus de l'écho, « stop » l'arrête 88 % du temps (14 % avant, sur un écho pourtant plus facile), une vraie phrase 100 % (39 à 50 % avant), en 0,1 s au lieu de 0,8 à 1,3. À niveau égal, 46 et 92 %, contre 3 et 0 %. Talos seul : 0 à 1 courte pause par minute, aucune coupure. Quelqu'un d'autre passe une fois sur trois, puis la transcription le rattrape s'il parle assez longtemps. Pas mesuré sur un vrai téléphone.
+- La synthèse d'Android ne dit pas ce qu'elle joue : avec elle, l'ancien `DetecteurInterruption` reste, et il faut parler nettement plus fort.
 - Pas de coupure à la voix quand Talos vient de lancer de la musique ou une appli : leurs voix le couperaient.
 - **Ce qui se voit ne se dit pas** (demande de Nico, 28/12, après « remets ma musique » suivi d'une phrase qui baissait la musique). `ActionType.seVoit` liste ces actions : musique, volume, applis, réglages, appel accepté… Réussies, la réponse s'affiche sur la carte, sans la voix, et le micro ne se rouvre pas. Vaut pour le moteur, l'IA (`ResultatIa.muet`), les habitudes et les réflexes sans phrase choisie. Se disent toujours : un échec, une question, une réponse demandée dans la même phrase (`Personnalite.attendUneReponse`), et ce qui se vérifie mal d'un coup d'œil (minuteur, réveil, message envoyé). Une proposition de Talos se fait aussi en silence quand de la musique joue.
 
@@ -267,8 +274,9 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 But de Nico : remplacer Gemini, pas seulement lancer des applis.
 
 - **Recherche** (`Recherche`) : une demande à part à Gemini avec `google_search`. Sur une clé gratuite, il ne reste que 2.5 Flash-Lite, et pour ceux qui s'en servaient déjà : Google a coupé 2.5 Flash le 1er décembre 2026, et les suivants demandent une clé payante. Une réponse sans source est refusée. Sinon, Wikipédia, avec les mots du sujet et non la phrase entière ; une page dont le titre n'en parle pas est écartée (elle rendait « Mask Singer » pour un Burger King), et on ne lui demande ni horaires, ni prix, ni nouvelles du jour.
-- **Autour de toi** (`LieuxProches`, outil `lieux_proches`) : enseignes et services les plus proches, avec distance, adresse, téléphone et horaires. Données d'OpenStreetMap par l'API Overpass, sans clé, deux serveurs. `Horaires` ne lit que les formes sûres, et prévient un jour férié quand la fiche n'en dit rien. Les pastilles ouvrent l'itinéraire.
-- **Position** (`core/position`) : demandée par la fenêtre d'Android à la première recherche, lue seulement à ce moment-là, jamais gardée. OpenStreetMap la reçoit arrondie à 100 m, Open-Meteo à 1 km ; Gemini ne reçoit pas les coordonnées, mais la commune et les adresses trouvées. Le service d'écoute a le type « position » quand elle est autorisée, sinon Android la cache appli fermée.
+- **Autour de toi** (`LieuxProches`, outil `lieux_proches`) : enseignes et services les plus proches, avec distance, adresse, téléphone et horaires. Données d'OpenStreetMap par l'API Overpass, sans clé, deux serveurs. `Horaires` ne lit que les formes sûres. Les pastilles ouvrent l'itinéraire.
+- **Ouvert, vraiment ?** (`GoogleMaps`, 01/01/2027, après un Intermarché donné ouvert un jour férié) : les trois premiers magasins trouvés sont vérifiés sur Google Maps, par l'outil `googleMaps` de Gemini 2.5 Flash-Lite, le seul gratuit (500 par jour). Ne compte que s'il a vraiment lu une fiche. Sans lui, un jour férié dont la fiche ne dit rien, l'IA ne voit plus les horaires habituels (prévenue, elle répondait « oui » quand même) : « sans doute fermé » pour un magasin le 1er janvier, le 1er mai et à Noël, « je ne sais pas » sinon, avec la fiche Google Maps à toucher. Pas vérifié avec une vraie clé.
+- **Position** (`core/position`) : demandée par la fenêtre d'Android à la première recherche, lue seulement à ce moment-là, jamais gardée. OpenStreetMap la reçoit arrondie à 100 m, Open-Meteo à 1 km ; Gemini ne reçoit pas sa position, mais la commune, et le nom, l'adresse et la place des magasins trouvés. Le service d'écoute a le type « position » quand elle est autorisée, sinon Android la cache appli fermée.
 - **Photos** (`ChercheurImages`) : l'article Wikipédia, puis Wikimedia Commons, avec auteur et licence. Sans clé.
 - **Schémas** (`Dessinateur`) : le modèle « Malin » écrit un SVG pendant que Talos parle. Nettoyé, puis affiché dans une page sans code ni réseau.
 - **Météo** : la carte vient de Brume (`carte` dans sa réponse) ; sans Brume, d'Open-Meteo, en donnant la ville.

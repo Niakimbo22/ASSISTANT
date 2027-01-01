@@ -105,7 +105,9 @@ class SpeechManager(context: Context) {
         /** Il explique quelque chose : une pause n'est pas la fin. */
         explication: Boolean = false,
         /** Un texte à garder tel quel (message, note) : la ponctuation passe avant la vitesse. */
-        dictee: Boolean = false
+        dictee: Boolean = false,
+        /** Au bout de ce blanc, personne ne parlera ; `null` : la patience habituelle. */
+        patienceMs: Long? = null
     ): Flow<SpeechEvent> = flow {
         val silence = if (explication) silenceMs?.coerceAtLeast(EXPLICATION_MS) else silenceMs
         var essai = 0
@@ -113,7 +115,7 @@ class SpeechManager(context: Context) {
             var encore = false
             var entendu = false
             val debut = Chrono.maintenant()
-            ecouter(preferOffline, silence, avant, soigne = explication || dictee).collect { e ->
+            ecouter(preferOffline, silence, avant, soigne = explication || dictee, patienceMs = patienceMs).collect { e ->
                 if (e is SpeechEvent.Partial) entendu = true
                 // Le moteur vocal d'Android se remet parfois mal de l'écoute précédente. Sans ça,
                 // Talos réveillé affichait une erreur au lieu d'écouter.
@@ -173,7 +175,7 @@ class SpeechManager(context: Context) {
         }
     }.flowOn(Dispatchers.Main.immediate)
 
-    private fun ecouter(preferOffline: Boolean, silenceMs: Long?, avant: ShortArray, soigne: Boolean): Flow<SpeechEvent> = callbackFlow {
+    private fun ecouter(preferOffline: Boolean, silenceMs: Long?, avant: ShortArray, soigne: Boolean, patienceMs: Long?): Flow<SpeechEvent> = callbackFlow {
         if (!isAvailable) {
             trySend(SpeechEvent.Failed(-1, "Reconnaissance vocale indisponible"))
             close()
@@ -315,6 +317,15 @@ class SpeechManager(context: Context) {
         if (son != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) MoteurPartage.brancher(demande, son)
         if (son != null) prefs.partageEnCours = true
         recognizer.startListening(demande)
+        // Il a coupé Talos sans rien ajouter : inutile de laisser un long blanc.
+        if (patienceMs != null) launch {
+            val debut = Chrono.maintenant()
+            while (Chrono.maintenant() - maxOf(debut, fin.finEstimee) < patienceMs) delay(100)
+            if (fin.dernierTexte.isBlank() && !enSecours) {
+                trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, errorMessage(SpeechRecognizer.ERROR_SPEECH_TIMEOUT)))
+                close()
+            }
+        }
         // Un moteur vocal qui ne répond plus du tout garderait le micro, et Talos n'entendrait plus son nom.
         if (son == null) launch {
             delay(BLOQUE_MS)

@@ -400,9 +400,27 @@ class TalosIaTest {
     }
 
     @Test
-    fun `relancer est vrai pour une demande avec conversation suivie`() = runTest {
-        val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Voilà.")))), conversationSuivie = true)
-        assertTrue(TalosIa(env).traiter("mets de la musique").relancer)
+    fun `le micro se rouvre si l echange continue, pas apres une recette`() = runTest {
+        suspend fun relance(phrase: String, reponse: String, enchaine: Boolean = false) =
+            TalosIa(FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt(reponse)))), conversationSuivie = true)).traiter(phrase, enchaine = enchaine).relancer
+        assertFalse(relance("donne-moi la recette de la tartiflette", "Pour quatre. Des pommes de terre…"))
+        assertFalse("même en pleine discussion", relance("donne-moi la recette de la tartiflette", "Pour quatre…", enchaine = true))
+        assertFalse(relance("c'est quoi la capitale de l'Italie", "Rome."))
+        assertTrue("il pose une question", relance("réserve un resto", "Pour combien de personnes ?"))
+        assertTrue("ils discutent", relance("je suis crevé", "Repose-toi un peu."))
+        assertTrue("il enchaîne sans le rappeler", relance("et celle de l'Espagne", "Madrid.", enchaine = true))
+    }
+
+    @Test
+    fun `une recette est demandee en entier au cerveau`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(txt("Voilà."), txt("Voilà."), txt("Voilà.")))
+        val ia = TalosIa(FauxEnv(listOf(gemini)))
+        ia.traiter("donne-moi une recette de tartiflette")
+        ia.traiter("juste les ingrédients de la recette")
+        ia.traiter("allume la lampe")
+        assertTrue(gemini.phrases[0], "toutes les étapes" in gemini.phrases[0])
+        assertEquals("juste les ingrédients de la recette", gemini.phrases[1])
+        assertEquals("allume la lampe", gemini.phrases[2])
     }
 
     @Test

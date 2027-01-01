@@ -67,12 +67,10 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("📍", "« Burger King est ouvert ? » Je trouve celui d'à côté", "Distance, adresse et horaires autour de toi. Je te demande ta position la première fois"),
-    Nouveaute("🤫", "Je ne me réveille plus pour rien", "J'ai appris à ignorer les gens qui discutent autour de toi. Il faut vraiment dire « Talos »"),
-    Nouveaute("🗣️", "Je parle enfin français", "« Soixante-dix-huit », « 20 % », « la fille », YouTube ou Bluetooth : je ne les écorche plus, quelle que soit ma voix"),
-    Nouveaute("🧠", "Plus malin pour tes questions", "Un ordre part tout de suite, une vraie question me fait réfléchir. Et je réponds plus court"),
-    Nouveaute("📞", "« J'appelle Papa ? » « Oui, toujours »", "Je ne te redemanderai plus pour cette personne, et je finis ma phrase avant que ça sonne"),
-    Nouveaute("🎵", "« Remets ma musique » : la tienne, celle d'avant", "Je ne lance plus des titres au hasard. Pour une surprise, dis « mets de la musique »")
+    Nouveaute("✋", "Coupe-moi la parole", "Parle par-dessus moi : je me tais tout de suite et je t'écoute. « Stop » suffit, et « continue » me fait reprendre où j'en étais"),
+    Nouveaute("🍳", "Une recette, en entier", "Ingrédients, puis toutes les étapes. Une question simple reste courte"),
+    Nouveaute("🎙️", "Je ne te redemande plus la parole pour rien", "Je rouvre le micro si on discute ou si j'ai une question. Sinon, dis « Talos »"),
+    Nouveaute("🏪", "Ouvert ou fermé, même un jour férié", "Je vérifie sur Google Maps, et je ne dis plus « ouvert » sans en être sûr")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

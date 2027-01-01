@@ -26,6 +26,9 @@ object JoursFeries {
         }
     }
 
+    /** Le 1er janvier, le 1er mai et Noël : ces jours-là, presque tous les magasins ferment. */
+    fun toutFerme(date: LocalDate): Boolean = (date.monthValue to date.dayOfMonth) in setOf(1 to 1, 5 to 1, 12 to 25)
+
     /** Calcul de Meeus, valable pour tout le calendrier grégorien. */
     internal fun paques(annee: Int): LocalDate {
         val a = annee % 19

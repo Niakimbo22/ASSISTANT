@@ -2,6 +2,7 @@ package com.nico.assistant.ia
 
 import com.nico.assistant.ia.gemini.ReponseHttp
 import com.nico.assistant.ia.gemini.TransportHttp
+import com.nico.assistant.ia.savoir.GoogleMaps
 import com.nico.assistant.ia.savoir.Horaires
 import com.nico.assistant.ia.savoir.JoursFeries
 import com.nico.assistant.ia.savoir.LieuxProches
@@ -110,10 +111,12 @@ class LieuxProchesTest {
         assertEquals(listOf("150 m", "5,1 km"), trouves.map { it.distance })
         assertEquals(listOf("Rue Félix Poulat, Grenoble", "Rue de Comboire, Échirolles"), trouves.map { it.adresse })
         val texte = LieuxProches.enTexte("Burger King", trouves, grenoble, a("2027-01-01T13:45"))
-        assertTrue(texte, "à environ 150 m : horaires inconnus" in texte && "ouvert, ferme à 23 h" in texte && "férié (le jour de l'an)" in texte)
+        // Un jour férié, l'IA ne voit pas les horaires d'un jour normal : elle en ferait un « oui, c'est ouvert ».
+        assertTrue(texte, "à environ 150 m : horaires d'aujourd'hui inconnus" in texte && "férié (le jour de l'an)" in texte)
+        assertFalse(texte, "ouvert, ferme" in texte)
         assertFalse("férié" in LieuxProches.enTexte("Burger King", trouves, grenoble, a("2027-01-04T13:45")))
         val sources = LieuxProches.sources(trouves)
-        assertEquals("Burger King · 150 m", sources.first().titre)
+        assertEquals(listOf("Fiche de Burger King · Google Maps", "Burger King · 150 m"), sources.take(2).map { it.titre })
         assertEquals("© OpenStreetMap", sources.last().titre)
     }
 
@@ -145,6 +148,38 @@ class LieuxProchesTest {
         val r = Reseau { ReponseHttp(200, """{"elements":[]}""") }
         assertEquals(emptyList<Any>(), LieuxProches(r).chercher("Burger King", grenoble))
         assertEquals(listOf("10000", "40000"), r.urls.map { Regex("around:(\\d+)").find(it)!!.groupValues[1] })
+    }
+
+    private val intermarche = """{"elements":[{"type":"node","id":1,"lat":45.2100,"lon":5.7700,"tags":{"name":"Intermarché","brand":"Intermarché","shop":"supermarket","opening_hours":"Mo-Sa 08:30-20:00; Su 09:00-12:30","addr:city":"Meylan","addr:street":"Avenue de Verdun"}}]}"""
+
+    /** Talos répondait « oui, mais ça peut varier » pour un magasin fermé (01/01/2027). */
+    @Test
+    fun `un supermarche le jour de l an est sans doute ferme, sauf si Google Maps en sait plus`() {
+        val trouves = LieuxProches.lire(intermarche, grenoble, "intermarche")
+        val seul = LieuxProches.enTexte("Intermarché", trouves, grenoble, a("2027-01-01T15:40"))
+        assertTrue(seul, "sans doute fermé aujourd'hui" in seul && "20 h" !in seul)
+        val avec = LieuxProches.enTexte("Intermarché", trouves, grenoble, a("2027-01-01T15:40"), maps = "Intermarché Meylan : fermé aujourd'hui.")
+        assertTrue(avec, "C'est lui qui a raison" in avec && "Ne dis jamais" !in avec)
+        // Un jour normal, rien ne change.
+        assertTrue("ouvert, ferme à 20 h" in LieuxProches.enTexte("Intermarché", trouves, grenoble, a("2027-01-04T15:40")))
+        // Le 14 juillet, beaucoup ouvrent : il ne sait pas.
+        assertTrue("horaires d'aujourd'hui inconnus" in LieuxProches.enTexte("Intermarché", trouves, grenoble, a("2027-07-14T15:40")))
+    }
+
+    @Test
+    fun `Google Maps recoit l adresse du magasin, et ne compte que s il l a vraiment lue`() {
+        val trouves = LieuxProches.lire(intermarche, grenoble, "intermarche")
+        val demande = GoogleMaps.requete(trouves, a("2027-01-01T15:40")).toString()
+        assertTrue(demande, "\"googleMaps\":{}" in demande && "Avenue de Verdun, Meylan" in demande && "jour férié" in demande && "45.21" in demande)
+        assertFalse("pas sa position", "45.1885" in demande)
+
+        fun reponse(texte: String, fiches: String) = """{"candidates":[{"content":{"parts":[{"text":"$texte"}]},"groundingMetadata":{"groundingChunks":[$fiches]}}]}"""
+        val fiche = """{"maps":{"uri":"https://maps.google.com/?cid=1","title":"Intermarché SUPER Meylan","placeId":"x"}}"""
+        val lu = GoogleMaps.lire(reponse("Intermarché Meylan : fermé aujourd'hui.", fiche))!!
+        assertEquals("Intermarché Meylan : fermé aujourd'hui.", lu.texte)
+        assertEquals("Intermarché SUPER Meylan · Google Maps", lu.sources.single().titre)
+        assertNull("de tête, sans rien lire", GoogleMaps.lire(reponse("Ouvert jusqu'à 20 h.", "")))
+        assertNull("seulement les horaires habituels", GoogleMaps.lire(reponse("Intermarché Meylan : INCONNU", fiche)))
     }
 
     @Test

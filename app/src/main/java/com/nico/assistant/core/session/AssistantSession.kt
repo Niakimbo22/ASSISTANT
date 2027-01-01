@@ -9,6 +9,8 @@ import com.nico.assistant.core.matching.MatchResult
 import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.core.pipeline.AssistantPipeline
 import com.nico.assistant.core.pipeline.AssistantState
+import com.nico.assistant.core.pipeline.Coupure
+import com.nico.assistant.core.pipeline.Suite
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.core.stt.SpeechEvent
 import com.nico.assistant.core.stt.SpeechManager
@@ -16,6 +18,7 @@ import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.core.wake.JournalReveils
+import com.nico.assistant.ia.ModeInterruption
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.ia.savoir.Cartes
@@ -73,6 +76,17 @@ object AssistantSession {
     private const val APRES_ACTION_MS = 4_000L
     private const val FIN_DE_PHRASE_MS = 6_000L
 
+    /** Une recette complète se dit en deux ou trois minutes. */
+    private const val REPONSE_MAX_MS = 15 * 60_000L
+
+    /** Une réponse à suivre (recette, étapes) reste affichée le temps de s'en servir un peu. */
+    private const val LONGUE_REPONSE = 280
+    private const val LECTURE_LONGUE_MS = 90_000L
+
+    /** Après trop de fausses alertes, seul un toucher coupe encore cette réponse. */
+    private const val ALERTES_MAX = 3
+    private const val EXIGENCE = 0.08f
+
     /** « J'appelle Angelina en haut-parleur. » : au-delà, la voix est en panne et l'appel n'attend plus. */
     private const val PHRASE_MAX_MS = 7_000L
 
@@ -126,6 +140,9 @@ object AssistantSession {
 
         override fun finir() = tts.finir()
         override fun taire() = tts.stop()
+        override fun redire(phrases: List<String>) {
+            if (aVoixHaute) tts.redire(phrases)
+        }
         override suspend fun attendre() {
             if (aVoixHaute) tts.awaitSilence(PHRASE_MAX_MS)
         }
@@ -178,6 +195,8 @@ object AssistantSession {
         // Talos parlait encore : il se tait, sinon le micro l'entendrait.
         tts.stop()
         debutDePhrase = ShortArray(0)
+        coupee = null
+        alertes = 0
         // Pendant qu'on parle, la voix naturelle se charge et la connexion à l'IA s'ouvre : la
         // réponse partira sans attente.
         tts.warmUp()
@@ -261,7 +280,7 @@ object AssistantSession {
                 discussion.commencer()
                 faire()
                 consigner(ecrit = tape.value)
-                if ((pipeline.state.value as? AssistantState.Answered)?.followUp == true) tts.awaitSilence(timeoutMs = 120_000)
+                if ((pipeline.state.value as? AssistantState.Answered)?.followUp == true) tts.awaitSilence(timeoutMs = REPONSE_MAX_MS)
                 poursuivre()
             } catch (e: CancellationException) {
                 throw e
@@ -281,6 +300,12 @@ object AssistantSession {
     /** Complété quand l'utilisateur touche la carte pour couper Talos. */
     private var toucher: CompletableDeferred<Unit>? = null
 
+    /** La réponse qu'on vient de lui couper, qu'il pourra reprendre. */
+    private var coupee: Coupure? = null
+
+    /** Combien de fois cette réponse a été coupée pour rien. */
+    private var alertes = 0
+
     /**
      * Un échange complet : écouter, répondre, laisser parler Talos jusqu'au bout.
      * @return vrai s'il a été coupé (à la voix ou d'un toucher) : il faut réécouter tout de suite
@@ -292,13 +317,16 @@ object AssistantSession {
             val travail = async {
                 val avant = debutDePhrase
                 debutDePhrase = ShortArray(0)
+                val avortee = coupee
+                coupee = null
                 if (parEcouteurs && MicroEcouteurs.prendre(appContext)) {
                     if (bip) MicroEcouteurs.bip()
                 }
                 discussion.commencer()
-                pipeline.listenAndRun(followUp, lastReply, discret, avant)
-                consigner(ecrit = tape.value, suite = followUp)
-                if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = 120_000)
+                pipeline.listenAndRun(followUp, lastReply, discret, avant, avortee)
+                // Reprise telle quelle, la réponse est déjà dans la discussion.
+                if (pipeline.suite == Suite.RIEN || avortee?.reponse?.enCours == true) consigner(ecrit = tape.value, suite = followUp)
+                if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = REPONSE_MAX_MS)
             }
             // Demande entendue : les écouteurs repassent en bonne qualité pour la réponse.
             val retour = if (!parEcouteurs) null else launch {
@@ -306,13 +334,17 @@ object AssistantSession {
                 pipeline.state.first { it !is AssistantState.Listening }
                 MicroEcouteurs.rendre(appContext)
             }
+            var aLaVoix = false
             val guet = launch {
                 // Le micro sert d'abord à écouter la demande : on ne guette que pendant la réponse.
                 val dite = pipeline.state.first { it is AssistantState.Answered && it.coupableALaVoix && !tropCourte(it) && tts.isSpeaking }
                 Log.d(TAG, "Coupure à la voix possible (${(dite as AssistantState.Answered).reply.length} caractères)")
-                val ecoute = EcouteInterruption(appContext)
-                ecoute.attendre(ReglagesIa(appContext).interruption, tts)
+                // Reprise après une fausse alerte : elle compte pour la suite de la même réponse.
+                alertes = if (pipeline.suite == Suite.FAUSSE_ALERTE) alertes + 1 else 0
+                val ecoute = EcouteInterruption(appContext, exigence = alertes * EXIGENCE)
+                ecoute.attendre(if (alertes >= ALERTES_MAX) ModeInterruption.TOUCHER else ReglagesIa(appContext).interruption, tts)
                 debutDePhrase = ecoute.debut
+                aLaVoix = true
                 coupure.complete(Unit)
             }
             // Il préfère finir au clavier : plus question d'ouvrir le micro pour guetter sa voix.
@@ -326,8 +358,12 @@ object AssistantSession {
             }
             toucher = null
             if (coupe) {
-                tts.stop()
-                travail.cancelAndJoin()
+                val etat = pipeline.state.value as? AssistantState.Answered
+                // D'abord la réponse en route, sinon une phrase de plus se glisserait après la coupure.
+                travail.cancel()
+                val reste = tts.couper()
+                coupee = etat?.let { Coupure(it, reste, aLaVoix) }
+                travail.join()
             }
             // Le micro doit être rendu avant que la reconnaissance vocale ne l'ouvre.
             guet.cancelAndJoin()
@@ -390,13 +426,15 @@ object AssistantSession {
         val reponse = pipeline.state.value as? AssistantState.Answered ?: return
         // À l'écrit, c'est lui qui referme. Sauf « Lampe allumée », demandé à la voix : vu, et rangé.
         if (tape.value || _ecrit.value && reponse.brain != AssistantPipeline.SUR_LE_TELEPHONE) return
-        val lecture = if (Cartes.flux.value.isNotEmpty()) 25_000L else if (!enTexte) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
+        val longue = !enTexte && reponse.reply.length > LONGUE_REPONSE && Prefs(appContext).texteVisible
+        val lecture = if (longue) LECTURE_LONGUE_MS else if (Cartes.flux.value.isNotEmpty()) 25_000L else if (!enTexte) 1_800L else (2_500L + reponse.reply.length * 55L).coerceAtMost(16_000L)
         // La carte ne disparaît jamais pendant qu'il parle encore.
-        TtsManager.shared(appContext).awaitSilence(timeoutMs = 120_000)
+        TtsManager.shared(appContext).awaitSilence(timeoutMs = REPONSE_MAX_MS)
+        val montree = if (longue) pipeline.laisser(reponse) ?: return else reponse
         delay(lecture)
         // Une image ou la météo en plein écran se regarde le temps qu'on veut.
         Cartes.agrandie.first { it == null }
-        if (!tape.value) pipeline.ranger(reponse)
+        if (!tape.value) pipeline.ranger(montree)
     }
 
     /** Referme la carte une fois la phrase en cours terminée (résultat d'un raccourci). */

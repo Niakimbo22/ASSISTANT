@@ -51,6 +51,9 @@ fun interface Speaker {
 
     fun taire() = Unit
 
+    /** Reprend des phrases qu'on lui avait coupées. */
+    fun redire(phrases: List<String>) = phrases.forEach(::ajouter)
+
     /** Attend que tout soit dit : avant un appel, dont la sonnerie couperait la phrase en deux. */
     suspend fun attendre() = Unit
 

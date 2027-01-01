@@ -102,9 +102,47 @@ class VoixTest {
         Log.i("ESSAI", "parle : volume=${tts.volumeJoue()} erreur=${VoixNaturelle.erreur.value}")
         tts.awaitSilence()
         assertEquals(null, VoixNaturelle.erreur.value)
+        coupure(tts)
         TalosService.start(ctx)
         delay(8_000)
         Log.i("ESSAI", "écoute : ${TalosService.status.value}")
         assertTrue("Écoute : ${TalosService.status.value}", TalosService.status.value is TalosStatus.Listening)
+    }
+
+    /** Coupé, il se tait tout de suite, attend sans se croire en panne, et reprend où il en était. */
+    private suspend fun coupure(tts: TtsManager) {
+        val phrases = listOf("Épluche les pommes de terre, puis coupe-les en rondelles.", "Fais revenir les oignons et les lardons dix minutes.", "Enfourne trente minutes à deux cents degrés.")
+        val trame = FloatArray(512)
+        fun fort() = tts.sonJoue(trame) && trame.maxOf { kotlin.math.abs(it) } > 0.003f
+        suspend fun parler() {
+            phrases.forEach(tts::ajouter)
+            tts.finir()
+            val t = System.currentTimeMillis()
+            while (!fort() && System.currentTimeMillis() - t < 30_000) delay(20)
+            assertTrue("on sait ce qu'il joue", fort())
+        }
+        parler()
+        delay(1_000)
+        tts.pauser(true)
+        // Plus long que le délai au bout duquel une sortie muette passe pour une panne.
+        repeat(65) { delay(100); assertTrue("en pause, il ne joue rien", !fort() && tts.isSpeaking) }
+        val reprise = System.currentTimeMillis()
+        tts.pauser(false)
+        tts.awaitSilence(120_000)
+        Log.i("ESSAI", "pause puis reprise : encore ${System.currentTimeMillis() - reprise} ms, erreur=${VoixNaturelle.erreur.value}")
+        assertEquals(null, VoixNaturelle.erreur.value)
+        assertTrue("il a fini sa réponse", System.currentTimeMillis() - reprise in 3_000..60_000)
+
+        parler()
+        delay(1_500)
+        val reste = tts.couper()
+        Log.i("ESSAI", "coupé, il reste : $reste")
+        assertTrue("$reste", reste.size in 1..3 && reste.last().startsWith("Enfourne") && !tts.isSpeaking)
+        tts.redire(reste)
+        tts.finir()
+        delay(300)
+        assertTrue(tts.isSpeaking)
+        tts.awaitSilence(120_000)
+        assertTrue(!tts.isSpeaking && VoixNaturelle.erreur.value == null)
     }
 }

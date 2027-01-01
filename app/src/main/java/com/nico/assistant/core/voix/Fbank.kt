@@ -79,7 +79,8 @@ object Fbank {
     private val cosinus = FloatArray(FFT / 2) { cos(2 * PI * it / FFT).toFloat() }
     private val sinus = FloatArray(FFT / 2) { sin(2 * PI * it / FFT).toFloat() }
 
-    private fun fft(re: FloatArray, im: FloatArray) {
+    /** Transformée de Fourier sur place, de 512 points. */
+    internal fun fft(re: FloatArray, im: FloatArray) {
         var j = 0
         for (i in 1 until FFT) {
             var bit = FFT shr 1

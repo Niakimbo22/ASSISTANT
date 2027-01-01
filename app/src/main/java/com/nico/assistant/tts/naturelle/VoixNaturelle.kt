@@ -31,7 +31,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
  */
 object VoixNaturelle {
 
-    private const val VOLUME_BAISSE = 0.25f
     private const val TAG = "NICO_VOIX"
     private const val GARDE_MS = 10 * 60_000L
     private const val ETAPES = 8
@@ -74,6 +73,15 @@ object VoixNaturelle {
     @Volatile
     private var audible: Lecture? = null
     private val niveaux = NiveauxJoues()
+    private val son = SonJoue()
+
+    /** Il se tait le temps de savoir si on lui parle ; sa phrase l'attend. */
+    @Volatile
+    private var enPause = false
+
+    /** Le temps passé en pause depuis le début de la prise de parole : il ne compte pas comme du son. */
+    private var pauses = 0L
+    private var debutPause = 0L
 
     private val _erreur = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
 
@@ -106,6 +114,10 @@ object VoixNaturelle {
 
         @Volatile
         var enPanne = false
+
+        /** Ce qui se joue : ces phrases, à partir de cet échantillon, sur cette durée. */
+        @Volatile
+        var souffle: Triple<List<String>, Long, Int>? = null
     }
 
     /** Coupe ce qui est en cours et dit [texte]. */
@@ -150,6 +162,8 @@ object VoixNaturelle {
         lecture = l
         audible = l
         parle = true
+        enPause = false
+        pauses = 0L
         entames.value = 0
         FocusVoix.prendre(app, this)
         l.job = scope.launch {
@@ -203,28 +217,31 @@ object VoixNaturelle {
         }
         val p = piste(m.frequence).also { l.piste = it }
         niveaux.vider(m.frequence)
-        attenuation = 1f
+        son.vider(m.frequence)
         // Un peu de silence avant de lancer la piste : le temps que la sortie audio (Bluetooth
         // surtout) s'ouvre, sinon le premier mot passe à la trappe.
         ecrire(p, FloatArray(m.frequence * 15 / 100))
-        p.play()
+        if (!enPause) p.play()
         val debut = System.nanoTime()
         var avant: String? = null
         for ((souffle, onde) in ondes) {
             avant?.let { ecrire(p, FloatArray(m.frequence * Rythme.pauseApres(it) / 1000)) } ?: Chrono.premierSon()
             avant = souffle.last()
             entames.value += souffle.size
+            l.souffle = Triple(souffle, niveaux.ecrits, onde.size)
             ecrire(p, onde)
             souffle.forEach(l.restantes::remove)
         }
         ecrire(p, FloatArray(m.frequence * QUEUE_MS / 1000))
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
         // donnée par Android peut être en avance : le son dure au moins sa propre durée.
-        val fin = finAuPlusTot(debut, niveaux.ecrits, m.frequence)
+        while (enPause) delay(20)
+        val fin = finAuPlusTot(debut, niveaux.ecrits, m.frequence) + pauses
         // Sans horodatage d'Android, [joue] reste 150 ms en retard et n'atteint jamais la fin :
         // sans limite, Talos se croirait toujours en train de parler et ignorerait son nom.
         val limite = maxOf(fin, System.nanoTime() + p.bufferSizeInFrames * 1_000_000_000L / m.frequence) + MARGE_FIN_NS
-        while (isActive && finEnAttente(System.nanoTime(), joue(p), niveaux.ecrits, fin, limite)) delay(20)
+        val deja = pauses
+        while (isActive && (enPause || finEnAttente(System.nanoTime() - (pauses - deja), joue(p), niveaux.ecrits, fin, limite))) delay(20)
         delay(FIN_MS)
     }
 
@@ -270,23 +287,55 @@ object VoixNaturelle {
             if (n < 0) throw IllegalStateException("AudioTrack : erreur $n")
             // Tampon plein : on attend qu'un bout soit joué. Piste en pause : l'annulation arrive juste après.
             if (n == 0) {
+                if (enPause) avance = System.nanoTime()
                 check(System.nanoTime() - avance < BLOCAGE_NS) { "La sortie audio ne joue plus" }
                 delay(10)
                 continue
             }
             avance = System.nanoTime()
             niveaux.ajouter(onde, i, n)
+            son.ajouter(onde, i, n)
             i += n
         }
     }
 
-    @Volatile
-    private var attenuation = 1f
+    /** Se tait aussitôt, ou reprend exactement où il en était. */
+    @Synchronized
+    fun pauser(oui: Boolean) {
+        if (oui == enPause || oui && audible == null) return
+        enPause = oui
+        if (oui) debutPause = System.nanoTime() else pauses += System.nanoTime() - debutPause
+        audible?.piste?.let { runCatching { if (oui) it.pause() else it.play() } }
+    }
 
-    /** Baisse ou remonte le son de la phrase en cours. */
-    fun baisser(oui: Boolean) {
-        attenuation = if (oui) VOLUME_BAISSE else 1f
-        audible?.piste?.let { runCatching { it.setVolume(attenuation) } }
+    /** Ce qui n'a pas encore été dit, phrase coupée comprise. */
+    @Synchronized
+    fun reste(): List<String> {
+        val l = audible ?: return emptyList()
+        val (phrases, debut, taille) = l.souffle ?: return l.restantes.toList()
+        val joue = l.piste?.let { runCatching { joue(it) }.getOrNull() } ?: debut
+        return aRedire(l.restantes.toList(), phrases, (joue - debut).toFloat() / taille)
+    }
+
+    /**
+     * Plusieurs phrases se calculent d'un coup : celles déjà entendues ne se redisent pas.
+     * @param part ce qui a été joué de [souffle], de 0 à 1
+     */
+    internal fun aRedire(restantes: List<String>, souffle: List<String>, part: Float): List<String> {
+        if (restantes.take(souffle.size) != souffle) return restantes
+        val total = souffle.sumOf { it.length }
+        var fin = 0
+        return restantes.drop(souffle.count { p -> fin += p.length; fin <= part * total + 3 })
+    }
+
+    /**
+     * Remplit [trame] avec ce que joue le haut-parleur en ce moment, à 16 kHz.
+     * @return faux si Talos ne parle pas avec cette voix
+     */
+    fun sonJoue(trame: FloatArray): Boolean {
+        val p = audible?.piste ?: return false
+        if (enPause) trame.fill(0f) else son.extraire(runCatching { joue(p) }.getOrDefault(0L), trame)
+        return true
     }
 
     /** Tait Talos immédiatement. */
@@ -298,6 +347,7 @@ object VoixNaturelle {
 
     private fun taire() {
         lecture = null
+        enPause = false
         audible?.let(::couper)
         audible = null
         parle = false
@@ -315,7 +365,7 @@ object VoixNaturelle {
      */
     fun volumeJoue(fenetreMs: Int = 300): Float {
         val p = audible?.piste ?: return 0f
-        return niveaux.maximum(runCatching { joue(p) }.getOrDefault(0L), fenetreMs) * attenuation
+        return niveaux.maximum(runCatching { joue(p) }.getOrDefault(0L), fenetreMs)
     }
 
     /**

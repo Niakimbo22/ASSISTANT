@@ -37,6 +37,13 @@ class DecoupeurPhrasesTest {
     }
 
     @Test
+    fun `le numero d une etape reste avec elle`() {
+        recevoir("Les étapes :\n1. Épluche les pommes de terre.\n2. Fais-les cuire 20 minutes.\n")
+        d.terminer()
+        assertEquals(listOf("Les étapes :", "1. Épluche les pommes de terre.", "2. Fais-les cuire 20 minutes."), dites)
+    }
+
+    @Test
     fun `rien d imprononcable ne part a la voix`() {
         d.ajouter("😀\n\n**")
         d.terminer()

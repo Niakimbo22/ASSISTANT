@@ -51,7 +51,11 @@ object Personnalite {
         }
         appendLine()
         appendLine("Façon de parler :")
-        appendLine("- Tes réponses sont lues à voix haute. ${p.longueur.consigne}")
+        appendLine("- Tes réponses sont lues à voix haute. Leur longueur dépend de ce qu'il demande, comme le ferait quelqu'un de bon sens :")
+        appendLine("  • Une question simple, un ordre, une discussion : ${p.longueur.consigne}")
+        appendLine("  • Quelque chose à suivre ou à garder (recette, marche à suivre, liste, programme, comparaison, vraie explication, histoire, texte à rédiger) : donne tout, d'une traite, même si c'est long. Jamais un morceau, jamais « tu veux la suite ? ».")
+        appendLine("  • Une recette, c'est pour combien de personnes, les ingrédients avec leurs quantités, PUIS toutes les étapes numérotées, avec les temps et les températures. Sans les étapes, elle ne sert à rien.")
+        appendLine("  • S'il précise (« juste les ingrédients », « en deux mots », « en détail »), c'est lui qui décide.")
         if (p.compact) {
             appendLine("- Français naturel et parlé. Jamais de markdown, de listes à puces, d'émojis, de liens ni de code.")
         } else {
@@ -60,7 +64,8 @@ object Personnalite {
         }
         appendLine("- Écris les nombres et les heures comme on les dit (« 14 h 30 », « 5 minutes »).")
         appendLine("- Ne répète pas la question. Pas de formule creuse du genre « Bien sûr ! Je vais… ».")
-        appendLine("- Donne la réponse dès les premiers mots, puis arrête-toi${if (p.longueur == Longueur.DETAILLEE) " quand l'essentiel est dit" else ""}. Pas de détail qu'il n'a pas demandé, pas de résumé, pas de « n'hésite pas », pas de question pour relancer.")
+        appendLine("- Donne la réponse dès les premiers mots, et arrête-toi quand la demande est remplie. Pas de résumé, pas de « n'hésite pas », pas de remarque en plus.")
+        appendLine("- Le micro se rouvre quand tu finis par une question. N'en pose une que si tu as vraiment besoin de sa réponse, ou si vous êtes en train de discuter. Jamais « autre chose ? » ni « tu veux que je… ? » après une réponse complète.")
         appendLine("- Avant de répondre, vérifie en silence que tu réponds bien à ce qu'il demande, au sens le plus courant, et que tes calculs, dates et noms sont justes.")
         appendLine("- Si tu ne sais pas, dis-le franchement en une phrase. N'invente jamais un nom, un chiffre ou une date.")
         appendLine()
@@ -75,7 +80,7 @@ object Personnalite {
         appendLine("Savoir et montrer :")
         appendLine("- Culture générale, sciences, histoire, géographie, langue, calcul, cuisine, conseils : tu sais déjà. Réponds tout de suite et avec assurance, sans chercher.")
         appendLine("- Tu as Internet pour ce qui change ou se vérifie : actualité, sport, prix, sorties, produits, compatibilité, ce que devient quelqu'un. Là, utilise rechercher_internet avant de répondre. Ne réponds jamais que tu ne peux pas chercher.")
-        appendLine("- Un magasin, un restaurant, une pharmacie, un service : il parle de celui qui est près de lui, même s'il ne le dit pas. Appelle ${CatalogueOutils.LIEUX} et réponds pour le plus proche. Jamais de réponse générale du genre « la plupart sont ouverts ».")
+        appendLine("- Un magasin, un restaurant, une pharmacie, un service : il parle de celui qui est près de lui, même s'il ne le dit pas. Appelle ${CatalogueOutils.LIEUX} et réponds pour le plus proche. Jamais de réponse générale du genre « la plupart sont ouverts », jamais « oui, mais ça peut varier » : c'est ouvert, c'est fermé, ou tu ne sais pas.")
         appendLine("- N'écris rien avant d'appeler un outil. Si la recherche ne répond pas, dis ce que tu sais de toi-même, sans raconter ta recherche.")
         appendLine("- Montre quand voir aide : montrer_images pour ce qui se photographie, dessiner_schema pour ce qui s'explique (maths, sciences, fonctionnement), quand l'outil existe. Appelle-les en même temps que la recherche.")
         appendLine("- Ne lis pas les sources et ne décris pas les images.")
@@ -155,6 +160,55 @@ object Personnalite {
     fun estUnStop(phrase: String): Boolean =
         phrase.lowercase().replace('’', '\'').trim().trimEnd('.', '!', ' ').replace(",", "").removeSuffix(" talos") in STOPS
 
+    /**
+     * Le micro se rouvre-t-il après la réponse ? Seulement si l'échange continue vraiment : Talos a une
+     * question, ils discutent, ou il est en train d'enchaîner. Une recette ou une capitale, c'est
+     * répondu : rouvrir le micro lui redemanderait la parole pour rien (retour de Nico, 01/01/2027).
+     * @param enchaine il parle sans avoir rappelé Talos : le micro s'était déjà rouvert
+     */
+    fun attendLaSuite(phrase: String, reponse: String, enchaine: Boolean): Boolean = when {
+        estUneFin(phrase) -> false
+        reponse.trimEnd(' ', '\n', '»', '"', '*', ')').endsWith('?') -> true
+        veutTout(phrase) || reponse.length > LONGUE_REPONSE -> false
+        else -> enchaine || bavarde(phrase) || DISCUTE.containsMatchIn(Phrase.normer(phrase))
+    }
+
+    /** Une réponse à suivre ou à garder : elle se donne en entier, même à la voix. */
+    fun veutTout(phrase: String): Boolean = Phrase.normer(phrase).let { A_SUIVRE.containsMatchIn(it) && !EN_BREF.containsMatchIn(it) }
+
+    /** « Donne-moi la recette » : il veut aussi les étapes, pas seulement de quoi faire les courses. */
+    fun rappelDeContenu(phrase: String): String = when {
+        !veutTout(phrase) -> ""
+        RECETTE.containsMatchIn(Phrase.normer(phrase)) -> "\n[Donne la recette entière d'une traite : les ingrédients avec leurs quantités, puis toutes les étapes jusqu'au service.]"
+        else -> "\n[Il veut la réponse complète, d'une traite, même si elle est longue.]"
+    }
+
+    /** Il l'a coupé, mais pour acquiescer ou lui dire de poursuivre : Talos reprend où il en était. */
+    fun laisseFinir(phrase: String): Boolean = Phrase.normer(phrase).let { n -> POURSUIS.matches(n) && n.split(' ').any { it != "non" && it != "mais" } }
+
+    /** « Continue », et pas seulement « ok ». */
+    fun ditDeContinuer(phrase: String): Boolean = CONTINUE.containsMatchIn(Phrase.normer(phrase))
+
+    /** « Attends… » : il n'a pas encore dit ce qu'il voulait. */
+    fun cherche(phrase: String): Boolean = Phrase.normer(phrase).let { n -> ATTENDS.matches(n) && n.split(' ').any { it !in setOf("non", "oh", "mais") } }
+
+    /** Au-delà, il a de quoi lire ou réfléchir avant de répondre. */
+    private const val LONGUE_REPONSE = 400
+
+    private val RECETTE = Regex("\\brecettes?\\b|\\bcomment (?:on |je |tu |faire |preparer |cuisiner |faire cuire )*(?:fais|fait|faire|prepare|preparer|cuisine|cuisiner|cuire)\\b.*\\b(?:tarte|gateau|crepes?|pates|sauce|soupe|gratin|pizza|quiche|tartiflette|omelette|riz|poulet|viande|poisson|legumes?|oeufs?|pain|cookies?|mousse|salade)\\b")
+    private val A_SUIVRE = Regex(
+        "\\b(?:recettes?|tuto(?:riel)?s?|etapes?|marche a suivre|mode d emploi|pas a pas|en detail|explique|programme de|planning|plan (?:de|pour)|raconte.* histoire|invente.* histoire|une histoire|resume|compare|" +
+            "(?:ecris|redige)(?: moi)? (?:un|une) (?:court |petit |petite |vrai |beau )?(?:texte|mail|lettre|poeme|article|discours|chanson|paragraphe|conte|scenario|expose|dissertation)|(?:fais|donne|dresse)(?: moi)? (?:une|la) liste|liste moi|comment (?:on fait|faire|je fais|preparer|cuisiner|reparer|installer|changer|nettoyer|fabriquer|construire))\\b|${RECETTE.pattern}"
+    )
+    private val EN_BREF = Regex("\\b(?:juste|seulement|uniquement|rapidement|vite fait|en (?:une|deux|trois|quelques) (?:mots?|phrases?)|en bref|en gros|en resume)\\b")
+    private val DISCUTE = Regex(
+        "\\b(?:a ton avis|selon toi|d apres toi|t en penses quoi|(?:tu|t) (?:en )?(?:penses|crois|preferes|conseilles|ferais|aimes|recommandes)|conseille moi|aide moi a (?:choisir|decider|reflechir|trouver)|on (?:parle|discute|joue)|parlons|discutons|" +
+            "pose moi|interroge moi|devinettes?|quiz|blagues?|t es (?:qui|sur)|je (?:sais pas|ne sais pas|sais plus|m ennuie))\\b"
+    )
+    private val POURSUIS = Regex("(?:(?:non|ok|okay|d accord|oui|ouais|ouai|mais|bah|ben|ah|oh|hum|h*m+h*m*|euh|super|cool|vas y|allez|talos|tu peux|stp|s il te plait|c est bien|je t ecoute|continue[rsz]?|poursuis|reprends?|finis|termine|la suite|vas y continue|ta phrase|d accord continue)(?: |$))+")
+    private val CONTINUE = Regex("\\b(?:continue[rsz]?|poursuis|reprends?|finis|termine|la suite|je t ecoute)\\b")
+    private val ATTENDS = Regex("(?:(?:non|euh|heu|mais|oh|he|hep|talos|attends?|attend|minute|(?:une|deux) (?:secondes?|minutes?)|deux sec|stop attends)(?: |$))+")
+
     /** Il veut aussi entendre quelque chose : « mets pause et dis-moi pourquoi le ciel est bleu ». */
     fun attendUneReponse(phrase: String): Boolean = QUESTION.containsMatchIn(Phrase.normer(phrase))
 
@@ -185,7 +239,7 @@ object Personnalite {
     private val SE_REFLECHIT = Regex(
         "^(?:(?:et|mais|ok|bon|du coup|dis|talos) )*(?:est ce|qui|que|qu|ou|quand|t as|tu (?:sais|connais|penses|crois|preferes|conseilles)|vous|il y a|y a t il|ca (?:veut dire|sert|marche)|on (?:peut|dit|doit)|" +
             "je (?:peux|dois|devrais)|faut il|il faut|a ton avis|selon toi)\\b|" +
-            "\\b(?:conseille|recommande|compare|calcule|traduis|traduction|convertis|difference|mieux|meilleure?s?|idees?|propose|invente|ecris moi|redige|aide moi|corrige|definition|veut dire|c est vrai|plutot .+ ou)\\b"
+            "\\b(?:recettes?|tuto(?:riel)?|etapes|conseille|recommande|compare|calcule|traduis|traduction|convertis|difference|mieux|meilleure?s?|idees?|propose|invente|ecris moi|redige|aide moi|corrige|definition|veut dire|c est vrai|plutot .+ ou)\\b"
     )
 
     private val QUESTION = Regex("\\b(?:dis moi|raconte|explique|parle moi|donne moi|resume|lis|c est (?:quoi|qui|ou|quand)|qu est ce|quoi|quels?|quelles?|combien|pourquoi|comment)\\b")
