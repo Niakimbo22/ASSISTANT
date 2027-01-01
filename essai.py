@@ -17,7 +17,7 @@ for m in re.findall(r'text="Non, merci"[^>]*?bounds="([^"]*)"',arbre('accueil'))
 for app,cible in(('lecteur','com.android.htmlviewer'),('chrome','com.android.chrome')):
     for p in pages:
         sh('am force-stop com.android.htmlviewer');sh('am force-stop com.android.chrome');sh('logcat -c')
-        r=sh(f'am start -W -n essai.page/.Prepare --es page {p} --es app {cible}')
+        r=sh(f'am start -S -W -n essai.page/.Prepare --es page {p} --es app {cible}')
         time.sleep(9);n=f'{app}-{p[:-5]}';photo(n+'-1');x=arbre(n)
         dire('==',n,re.findall(r'Status.*|Activity:.*',r))
         b=[(t,d,eval(k.replace('][','],['))) for t,d,k in re.findall(r'text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="([^"]*)"',x)]
