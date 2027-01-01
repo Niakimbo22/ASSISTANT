@@ -7,6 +7,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
@@ -47,7 +48,9 @@ class LieuxProches(
     /** L'adresse d'un point, quand la fiche ne la donne pas. */
     private val adresseDe: suspend (Point) -> String? = { null },
     /** Un serveur muet : on demande aussi au suivant. */
-    private val relaisMs: Long = 3_500
+    private val relaisMs: Long = 3_500,
+    private val reessaiMs: Long = 1_500,
+    private val journal: (String) -> Unit = { Log.w(TAG, it) }
 ) {
 
     /** @return `null` si aucun serveur n'a répondu, vide s'il n'y a rien autour */
@@ -57,15 +60,16 @@ class LieuxProches(
         val cible = Cible.lire(quoi) ?: return emptyList()
         var trouves: List<Endroit>? = null
         for (rayon in cible.rayons) {
-            val corps = demander(requete(cible, ici, rayon)) ?: break
-            trouves = lire(corps, ici)
+            val requete = requete(cible, ici, rayon)
+            // Ces serveurs publics refusent parfois une demande, puis acceptent la même juste après.
+            val corps = demander(requete) ?: run {
+                delay(reessaiMs)
+                demander(requete)
+            } ?: break
+            trouves = lire(corps, ici, cible.nom)
             if (trouves.size >= cible.assez) break
         }
         return trouves?.take(MAX)?.map { e -> if (e.adresse.isNotBlank()) e else e.copy(adresse = adresseDe(e.ou).orEmpty()) }
-    }
-
-    private fun noter(quoi: String) {
-        Log.i(TAG, quoi)
     }
 
     /** Le premier serveur qui répond gagne. */
@@ -78,18 +82,16 @@ class LieuxProches(
                 // En panne, on passe au suivant tout de suite ; muet, au bout d'un moment.
                 if (precedent != null) withTimeoutOrNull(relaisMs) { precedent.join() }
                 if (gagnant.isCompleted) return@launch
-                val debut = System.nanoTime()
                 val corps = abandonnable(APPEL_MS) {
                     try {
                         val r = http.get("$serveur?data=${URLEncoder.encode(requete, "UTF-8")}", Recherche.ENTETES)
-                        if (r.code !in 200..299) noter("$serveur : ${r.code} ${r.corps.replace(Regex("<[^>]*>|\\s+"), " ").trim().take(200)}")
+                        if (r.code !in 200..299) journal("$serveur : refus ${r.code}")
                         r.corps.takeIf { r.code in 200..299 }
                     } catch (e: Exception) {
-                        noter("$serveur : $e")
+                        journal("$serveur : $e")
                         null
                     }
                 }
-                noter("$serveur : ${corps?.length ?: -1} caractères en ${(System.nanoTime() - debut) / 1_000_000} ms")
                 // Surchargé, Overpass répond parfois « 200 » avec une remarque et une liste vide.
                 if (corps != null && lireObjet(corps)?.let { it["elements"] != null && "error" !in it.texte("remark") } == true) gagnant.complete(corps)
             }
@@ -105,7 +107,7 @@ class LieuxProches(
     }
 
     /** Ce qu'il cherche : une enseigne (par son nom) ou une sorte de commerce (par ses étiquettes). */
-    internal class Cible(val filtres: List<String>, val rayons: List<Int>, val assez: Int) {
+    internal class Cible(val filtres: List<String>, val rayons: List<Int>, val assez: Int, /** L'enseigne cherchée ; vide pour une sorte de commerce. */ val nom: String = "") {
         companion object {
             fun lire(quoi: String): Cible? {
                 val n = Phrase.normer(quoi).replace(Regex("^(?:(?:le|la|les|l|un|une|des|du|de|d) )+"), "")
@@ -113,7 +115,7 @@ class LieuxProches(
                 if (n.isEmpty()) return null
                 SORTES.firstOrNull { it.first.matches(n) }?.let { return Cible(it.second, listOf(1_500, 6_000, 25_000), 3) }
                 val nom = SURNOMS.entries.firstOrNull { it.key.matches(n) }?.value ?: n
-                return Cible(listOf("[~\"^(name|brand)$\"~\"${motif(nom)}\",i][~\"^(amenity|shop|leisure|tourism|office|craft|healthcare|railway)$\"~\".\"]"), listOf(10_000, 40_000), 1)
+                return Cible(listOf("[~\"^(name|brand)$\"~\"${motif(nom)}\",i][~\"^(amenity|shop|leisure|tourism|office|craft|healthcare|railway)$\"~\".\"]"), listOf(10_000, 40_000), 1, nom)
             }
 
             /**
@@ -209,16 +211,28 @@ class LieuxProches(
 
         internal fun requete(quoi: String, ici: Point): String? = Cible.lire(quoi)?.let { requete(it, ici, it.rayons.first()) }
 
-        internal fun lire(corps: String, ici: Point): List<Endroit> = lireObjet(corps)?.liste("elements").orEmpty().mapNotNull { e ->
+        /** Un élément de la carte, le temps du tri. */
+        private class Trouve(val endroit: Endroit, val sorte: String, val enseigne: Boolean)
+
+        /** « E.Leclerc » est bien un Leclerc ; « Pharmacie Leclerc Le Goffic », non. */
+        private fun enseigne(t: JsonObject, nom: String): Boolean {
+            if (nom.isEmpty()) return false
+            fun colle(x: String) = Phrase.normer(x).replace(" ", "")
+            return colle(nom).let { n -> n in colle(t.texte("brand")) || n == colle(t.texte("name")) }
+        }
+
+        /** @param nom l'enseigne cherchée, pour écarter ses homonymes */
+        internal fun lire(corps: String, ici: Point, nom: String = ""): List<Endroit> = lireObjet(corps)?.liste("elements").orEmpty().mapNotNull { e ->
             val t = e.objet("tags") ?: return@mapNotNull null
             val centre = e.objet("center") ?: e
             val ou = Point(centre.texte("lat").toDoubleOrNull() ?: return@mapNotNull null, centre.texte("lon").toDoubleOrNull() ?: return@mapNotNull null)
             if (t.keys.any { it.startsWith("disused:") || it.startsWith("abandoned:") } && "amenity" !in t && "shop" !in t) return@mapNotNull null
-            val nom = t.texte("name").ifBlank { t.texte("brand") }.ifBlank { t.texte("operator") }
-            Endroit(nom.ifBlank { "Sans nom" }, ou, adresse(t), ici.metres(ou), t.texte("opening_hours"), t.texte("phone").ifBlank { t.texte("contact:phone") }) to t.texte("amenity")
+            val titre = t.texte("name").ifBlank { t.texte("brand") }.ifBlank { t.texte("operator") }
+            val telephone = t.texte("phone").ifBlank { t.texte("contact:phone") }.substringBefore(';').trim()
+            Trouve(Endroit(titre.ifBlank { "Sans nom" }, ou, adresse(t), ici.metres(ou), t.texte("opening_hours"), telephone), t.texte("amenity"), enseigne(t, nom))
         }.let { tous ->
             // Le parking d'un Leclerc ne passe pas pour le magasin, sauf si c'est un parking qu'on cherche.
-            val vrais = tous.filter { it.second !in ANNEXES }.ifEmpty { tous }.map { it.first }.sortedBy { it.metres }
+            val vrais = tous.filter { it.sorte !in ANNEXES }.ifEmpty { tous }.let { l -> l.filter { it.enseigne }.ifEmpty { l } }.map { it.endroit }.sortedBy { it.metres }
             vrais.filterIndexed { i, e -> vrais.take(i).none { it.nom.equals(e.nom, ignoreCase = true) && it.ou.metres(e.ou) < 120 } }
         }
 

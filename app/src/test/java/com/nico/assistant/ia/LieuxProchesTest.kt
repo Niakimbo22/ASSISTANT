@@ -118,11 +118,26 @@ class LieuxProchesTest {
     }
 
     @Test
+    fun `l enseigne passe avant ses homonymes`() {
+        val corps = """{"elements":[
+            {"type":"node","id":1,"lat":45.1886,"lon":5.7245,"tags":{"name":"Pharmacie Leclerc Le Goffic","amenity":"pharmacy"}},
+            {"type":"node","id":2,"lat":45.1890,"lon":5.7300,"tags":{"name":"Drive","brand":"E.Leclerc","shop":"supermarket"}},
+            {"type":"node","id":3,"lat":45.2000,"lon":5.7300,"tags":{"name":"E. Leclerc Comboire","brand":"E.Leclerc","shop":"supermarket","phone":"04 00 00 00 00;06 00 00 00 00"}}]}"""
+        assertEquals(listOf("Drive", "E. Leclerc Comboire"), LieuxProches.lire(corps, grenoble, "leclerc").map { it.nom })
+        assertEquals("04 00 00 00 00", LieuxProches.lire(corps, grenoble, "leclerc").last().telephone)
+        // Pas d'enseigne connue de ce nom : tout ce qui y ressemble reste.
+        assertEquals(1, LieuxProches.lire(corps, grenoble, "goffic").count { "Goffic" in it.nom })
+    }
+
+    @Test
     fun `un serveur en panne, l autre prend le relais`() = runTest {
         val r = Reseau { if ("overpass-api.de" in it) ReponseHttp(504, "") else ReponseHttp(200, reponse) }
-        assertEquals(2, LieuxProches(r, relaisMs = 50).chercher("Burger King", grenoble)!!.size)
-        assertNull("aucun ne répond : on ne sait pas", LieuxProches(Reseau { ReponseHttp(429, "") }, relaisMs = 50).chercher("Burger King", grenoble))
-        assertNull(LieuxProches(Reseau { ReponseHttp(200, """{"elements":[],"remark":"runtime error: Query timed out"}""") }, relaisMs = 50).chercher("Burger King", grenoble))
+        assertEquals(2, LieuxProches(r, relaisMs = 50, journal = {}).chercher("Burger King", grenoble)!!.size)
+        assertNull("aucun ne répond : on ne sait pas", LieuxProches(Reseau { ReponseHttp(429, "") }, relaisMs = 50, journal = {}, reessaiMs = 1).chercher("Burger King", grenoble))
+        assertNull(LieuxProches(Reseau { ReponseHttp(200, """{"elements":[],"remark":"runtime error: Query timed out"}""") }, relaisMs = 50, journal = {}, reessaiMs = 1).chercher("Burger King", grenoble))
+        // Refusé une fois partout, accepté au second essai.
+        var n = 0
+        assertEquals(2, LieuxProches(Reseau { if (n++ < 2) ReponseHttp(429, "") else ReponseHttp(200, reponse) }, relaisMs = 50, journal = {}, reessaiMs = 1).chercher("Burger King", grenoble)!!.size)
     }
 
     @Test
