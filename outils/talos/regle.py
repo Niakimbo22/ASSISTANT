@@ -14,15 +14,18 @@ from mesurer import CONDITIONS, Modele, fenetres
 
 def reveils(scores, seuil, repetition=True):
     """Les trames où l'app se réveille. Doit suivre DecisionReveil.kt."""
-    sortie, suite, tenu, precedent, garde, premier, prochain, avant = [], 0, 0.0, 0.0, 0, -1, 0, 0.0
+    sortie, suite, tenu, precedent, garde, premier, silence, avant = [], 0, 0.0, 0.0, 0, -1, True, 0.0
     for t, s in enumerate(scores, 1):
         a, avant = avant, s
         reveil = False
-        if repetition and t >= garde and t >= prochain and max(a, s) >= seuil * 0.5 and min(a, s) >= seuil * 0.25:
+        if s < seuil * 0.25:
+            silence = True
+        if repetition and t >= garde and silence and max(a, s) >= seuil * 0.5 and min(a, s) >= seuil * 0.25:
+            silence = False
             if premier >= 0 and 10 <= t - premier <= 62:
                 reveil = True
             else:
-                premier, prochain = t, t + 10
+                premier = t
         if not reveil:
             if s < seuil * 0.9:
                 suite, tenu = 0, 0.0
@@ -35,7 +38,7 @@ def reveils(scores, seuil, repetition=True):
         else:
             suite = 2
         if reveil:
-            garde, premier, prochain = t + 25, -1, t + 25
+            garde, premier, silence = t + 25, -1, False
             sortie.append(t)
     return sortie
 

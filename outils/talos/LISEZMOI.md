@@ -1,6 +1,6 @@
 # Entraînement du mot « Talos » (openWakeWord)
 
-Scripts qui produisent `app/src/main/assets/wake/talos.onnx`. À lancer depuis un dossier de travail
+Scripts qui produisent `app/src/main/assets/wake/talos.onnx` et `talos_second.onnx`. À lancer depuis un dossier de travail
 contenant `models/` (melspectrogram.onnx, embedding_model.onnx), `voices/` (voix Piper), `st/`
 (Supertonic 3), `mls/` (Multilingual LibriSpeech français, parquet) et `dl/` (openwakeword_features :
 `acav.npy`, `validation_set_features.npy`), avec `PYTHONPATH` sur ce dossier-ci.
@@ -23,6 +23,47 @@ de positifs inutilisables : les voix Piper fr_FR-mls et fr_FR-gilles inventent d
 quand on leur donne un mot isolé.
 
 `verifier_flux.py` rejoue le calcul exact de l'app, bloc par bloc.
+
+## Réentraînement du 01/01/2027 : les gens qui discutent
+
+Nico : « il s'active pour rien ». Jusque-là, les faux réveils se mesuraient sur du français **lu**, au micro, sans pièce.
+Sur de vraies **réunions** (SUMM-RE, parole spontanée) passées dans de vraies pièces, c'était huit fois pire. Deux causes :
+
+1. **Le modèle n'avait jamais entendu de conversation.** Il a été repris avec 48 h de réunions, dans des pièces, de loin,
+   avec musique ou télé derrière ; les « Talos » passent par les mêmes pièces, pour que l'écho ne trahisse pas la réponse.
+2. **« Deux appels faibles » sautait la vérification de la voix apprise**, et un son de plus de 0,8 s comptait pour deux.
+   C'étaient deux tiers des faux réveils avec voix apprise.
+
+L'app a maintenant deux modèles entraînés séparément et fait la **moyenne** de leurs avis (`WakePipeline.accord`), au lieu de
+croire le plus sûr des deux : `talos.onnx` (`n1`, repris de celui du 29/12) et `talos_second.onnx` (`n2`, parti de zéro, un peu
+plus gros). `talos_musique.onnx` a disparu. Scripts dans `conversations/`, dans l'ordre : `sons`, `plus`, `generer`, `embs`,
+`flux`, `exemples`, `reentrainer` (une fois par modèle), `appels`, `voix`, puis `ev3` pour comparer. Ce sont des scripts de
+travail : ils lisent et écrivent dans le dossier courant, sous les noms utilisés ce jour-là.
+
+Réunions, pièces, voix et morceaux jamais entraînés, confiance 0,85. Faux réveils **par heure de parole continue** :
+
+| | Avant, sans voix apprise | Après | Avant, avec voix apprise | Après |
+|---|---|---|---|---|
+| Réunions, vraies pièces, fond sonore (3,2 h) | 13,1 | 0,9 | 5,2 | 0,03 |
+| Réunions, pièce simulée (3,2 h) | 9,1 | 0 | 4,7 | 0 |
+| Réunions, micro proche (3,2 h) | 2,5 | 0 | 0,3 | 0 |
+| Français lu (10 h) | 1,6 | 0,7 | 0,7 | 0,3 |
+| Français lu et musique (5 h) | 2,6 | 1,0 | 0,7 | 0,1 |
+| Musique (1 h) | 0,9 | 0 | 0 | 0 |
+
+« Talos » entendus, premier appel / en deux :
+
+| | Avant, sans voix apprise | Après | Avant, avec voix apprise | Après |
+|---|---|---|---|---|
+| Calme | 99 / 99 % | 98 / 100 % | 100 / 100 % | 100 / 100 % |
+| Dans une pièce | 100 / 100 % | 97 / 98 % | 96 / 98 % | 98 / 98 % |
+| Loin, dans une pièce | 97 / 98 % | 94 / 96 % | 92 / 95 % | 94 / 94 % |
+| Musique 10 dB sous la voix | 82 / 92 % | 82 / 89 % | 94 / 94 % | 92 / 95 % |
+| Aussi forte que la voix | 45 / 51 % | 47 / 57 % | 60 / 61 % | 64 / 65 % |
+| Télé 10 dB sous la voix | 85 / 91 % | 85 / 91 % | 82 / 88 % | 81 / 81 % |
+
+Avec voix apprise : 10 personnes simulées, mélanges de voix d'entraînement ; à lire en écart, pas en absolu. Peu de faux
+réveils restent, donc les derniers chiffres sont à une ou deux unités près. Rien n'est mesuré sur un vrai téléphone.
 
 ## Affinage du 29/12/2026 : la musique du haut-parleur
 

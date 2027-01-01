@@ -5,8 +5,12 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nico.assistant.MainActivity
+import com.nico.assistant.core.wake.DecisionReveil
 import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
+import com.nico.assistant.core.wake.WakeEngine
+import com.nico.assistant.core.wake.WakePipeline
+import com.nico.assistant.core.wake.WakeWord
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.tts.TtsManager
 import com.nico.assistant.tts.naturelle.ModeleVoix
@@ -40,6 +44,29 @@ class VoixTest {
         onde.forEach { b.putShort((it.coerceIn(-1f, 1f) * 32767).toInt().toShort()) }
         repeat(silence) { b.putShort(0) }
         fichier.writeBytes(b.array())
+    }
+
+    /** Les vrais modèles, sur le téléphone : six « Talos » de synthèse, puis des phrases pièges. */
+    @Test
+    fun reveil() {
+        fun reveils(nom: String): Int {
+            val son = InstrumentationRegistry.getInstrumentation().context.assets.open("reveil/$nom.pcm").use { it.readBytes() }
+            val lecture = ByteBuffer.wrap(son).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val decision = DecisionReveil(WakeEngine.seuil(0.85f, WakeWord.TALOS), repetition = true)
+            val bloc = ShortArray(WakePipeline.CHUNK)
+            val debut = System.currentTimeMillis()
+            var n = 0
+            WakePipeline.load(ctx, WakeWord.TALOS).use { modele ->
+                while (lecture.remaining() >= bloc.size) {
+                    lecture.get(bloc)
+                    if (decision.trame(modele.push(bloc), modele::fenetre)) n++
+                }
+            }
+            Log.i("ESSAI", "réveil, $nom : $n fois, ${son.size / 32} ms de son en ${System.currentTimeMillis() - debut} ms")
+            return n
+        }
+        assertEquals(6, reveils("appels"))
+        assertEquals(0, reveils("bavardage"))
     }
 
     @Test

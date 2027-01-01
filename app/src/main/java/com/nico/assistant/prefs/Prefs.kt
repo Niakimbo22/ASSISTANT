@@ -58,13 +58,13 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putFloat(KEY_WAKE_CONFIANCE, value.coerceIn(0.5f, 0.97f)).apply()
 
     /**
-     * La confiance ne se calcule plus pareil (la voix apprise n'y entre plus) : une exigence montée avec
-     * l'ancien calcul rendrait Talos sourd. Une seule fois, elle revient au réglage de départ.
+     * Les modèles du mot ont changé (1er janvier 2027) : une confiance montée ou baissée pour compenser les
+     * défauts des anciens rendrait Talos sourd ou trop facile à réveiller. Une seule fois, elle revient au
+     * réglage de départ.
      */
     fun recalerConfiance() {
-        if (sp.getInt(KEY_REGLE_REVEIL, 1) >= 2) return
-        if (wakeConfiance > 0.85f) wakeConfiance = 0.85f
-        sp.edit().putInt(KEY_REGLE_REVEIL, 2).apply()
+        if (sp.getInt(KEY_REGLE_REVEIL, 1) >= REGLE_REVEIL) return
+        sp.edit().remove(KEY_WAKE_CONFIANCE).putInt(KEY_REGLE_REVEIL, REGLE_REVEIL).apply()
     }
 
     /** Retirer du micro la musique que joue le haut-parleur, pour entendre son nom par-dessus. */
@@ -179,6 +179,9 @@ class Prefs(context: Context) {
         private const val KEY_WAKE_ECOUTEURS = "wake_ecouteurs"
         private const val KEY_WAKE_CONFIANCE = "wake_confiance"
         private const val KEY_REGLE_REVEIL = "wake_regle"
+
+        /** À augmenter quand le modèle du mot change d'échelle. */
+        private const val REGLE_REVEIL = 3
         private const val KEY_JOURNAL_REVEILS = "journal_reveils"
         private const val KEY_WAKE_MY_VOICE = "wake_my_voice"
         private const val KEY_KNOW_ME = "know_me"

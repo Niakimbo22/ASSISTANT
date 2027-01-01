@@ -5,9 +5,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.util.Random
 
+@RunWith(RobolectricTestRunner::class)
 class DecisionReveilTest {
 
     private val hasard = Random(3)
@@ -105,11 +108,39 @@ class DecisionReveilTest {
     }
 
     @Test
-    fun `au calme, le modele de la musique doit etre bien plus sur de lui`() {
-        assertEquals(0.9f, WakePipeline.retenue(0.9f, musique = true), 0f)
-        assertTrue(WakePipeline.retenue(0.95f, musique = false) < 0.85f)
-        assertTrue(WakePipeline.retenue(0.97f, musique = false) > 0.85f)
-        assertTrue(WakePipeline.retenue(0f, musique = false) in 0f..0.01f && WakePipeline.retenue(1f, musique = false) in 0.99f..1f)
+    fun `deux appels faibles passent aussi par la voix apprise`() {
+        fun d(voix: Float) = DecisionReveil(0.85f, SignatureVoix(FloatArray(1), FloatArray(1), FloatArray(1), kotlin.math.ln(voix / (1 - voix))), repetition = true)
+        val faible = listOf(0f, 0.3f, 0.5f, 0.45f, 0f)
+        val deux = faible + List(15) { 0f } + faible
+        assertEquals("des gens qui discutent", 0, reveils(d(0.02f), deux) { FloatArray(1) })
+        assertEquals("lui, mal entendu", 1, reveils(d(0.15f), deux) { FloatArray(1) })
+        // Un son fort et long, mais pas sa voix : avant, il comptait pour deux appels et passait quand même.
+        assertEquals(0, reveils(d(0.15f), listOf(0f) + List(30) { 0.9f } + 0f) { FloatArray(1) })
+    }
+
+    @Test
+    fun `un mot qui faiblit puis remonte reste un seul appel`() {
+        val d = DecisionReveil(0.85f, repetition = true)
+        assertEquals(0, reveils(d, listOf(0f, 0.5f, 0.5f) + List(10) { 0.3f } + listOf(0.5f, 0.5f, 0f)))
+    }
+
+    @Test
+    fun `les deux modeles doivent etre d accord`() {
+        assertEquals(0.9f, WakePipeline.accord(0.9f, 0.9f), 0.001f)
+        assertTrue("l'un des deux doute : pas de réveil", WakePipeline.accord(0.97f, 0.3f) < 0.85f)
+        assertTrue("un léger doute ne rend pas sourd", WakePipeline.accord(0.99f, 0.7f) > 0.85f)
+        assertTrue(WakePipeline.accord(0f, 1f) in 0.49f..0.51f && WakePipeline.accord(1f, 1f) in 0.99f..1f)
+    }
+
+    @Test
+    fun `avec les nouveaux modeles, la confiance repart une fois du reglage de depart`() {
+        val prefs = com.nico.assistant.prefs.Prefs(androidx.test.core.app.ApplicationProvider.getApplicationContext())
+        prefs.wakeConfiance = 0.95f
+        prefs.recalerConfiance()
+        assertEquals(0.85f, prefs.wakeConfiance, 0f)
+        prefs.wakeConfiance = 0.7f
+        prefs.recalerConfiance()
+        assertEquals("ensuite, son choix reste", 0.7f, prefs.wakeConfiance, 0f)
     }
 
     @Test
