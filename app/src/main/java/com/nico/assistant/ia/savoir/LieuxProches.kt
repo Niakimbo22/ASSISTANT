@@ -1,5 +1,6 @@
 package com.nico.assistant.ia.savoir
 
+import android.util.Log
 import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.ia.gemini.TransportHttp
 import kotlinx.coroutines.CompletableDeferred
@@ -63,6 +64,10 @@ class LieuxProches(
         return trouves?.take(MAX)?.map { e -> if (e.adresse.isNotBlank()) e else e.copy(adresse = adresseDe(e.ou).orEmpty()) }
     }
 
+    private fun noter(quoi: String) {
+        Log.i(TAG, quoi)
+    }
+
     /** Le premier serveur qui répond gagne. */
     private suspend fun demander(requete: String): String? = coroutineScope {
         val gagnant = CompletableDeferred<String?>()
@@ -73,7 +78,18 @@ class LieuxProches(
                 // En panne, on passe au suivant tout de suite ; muet, au bout d'un moment.
                 if (precedent != null) withTimeoutOrNull(relaisMs) { precedent.join() }
                 if (gagnant.isCompleted) return@launch
-                val corps = abandonnable(APPEL_MS) { http.get("$serveur?data=${URLEncoder.encode(requete, "UTF-8")}", Recherche.ENTETES).takeIf { it.code in 200..299 }?.corps }
+                val debut = System.nanoTime()
+                val corps = abandonnable(APPEL_MS) {
+                    try {
+                        val r = http.get("$serveur?data=${URLEncoder.encode(requete, "UTF-8")}", Recherche.ENTETES)
+                        if (r.code !in 200..299) noter("$serveur : ${r.code} ${r.corps.replace(Regex("<[^>]*>|\\s+"), " ").trim().take(200)}")
+                        r.corps.takeIf { r.code in 200..299 }
+                    } catch (e: Exception) {
+                        noter("$serveur : $e")
+                        null
+                    }
+                }
+                noter("$serveur : ${corps?.length ?: -1} caractères en ${(System.nanoTime() - debut) / 1_000_000} ms")
                 // Surchargé, Overpass répond parfois « 200 » avec une remarque et une liste vide.
                 if (corps != null && lireObjet(corps)?.let { it["elements"] != null && "error" !in it.texte("remark") } == true) gagnant.complete(corps)
             }
@@ -177,6 +193,7 @@ class LieuxProches(
 
     companion object {
         private val SERVEURS = listOf("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
+        private const val TAG = "NICO_LIEUX"
         private const val DELAI_MS = 16_000L
         private const val APPEL_MS = 9_000L
         private const val MAX = 4
