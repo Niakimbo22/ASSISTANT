@@ -1,0 +1,18 @@
+name: diag
+on: { push: { branches: ["claude/diag-carte"] } }
+permissions: { contents: read }
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA='Talos/1.0 (https://github.com/Niakimbo22/ASSISTANT)'
+          A='[out:json][timeout:8];(nwr(around:10000,45.760,4.857)[~"^(name|brand)$"~"burger.?.?king",i][~"^(amenity|shop|leisure|tourism|office|craft|healthcare|railway)$"~"."];);out tags center 250;'
+          B='[out:json][timeout:8];(nwr(around:1500,45.760,4.857)[amenity=pharmacy];);out tags center 250;'
+          C='[out:json][timeout:8];(nwr(around:10000,45.760,4.857)[name~"burger.?.?king",i];nwr(around:10000,45.760,4.857)[brand~"burger.?.?king",i];);out tags center 250;'
+          D='[out:json][timeout:8];(nwr(around:10000,45.760,4.857)[amenity][name~"burger.?.?king",i];nwr(around:10000,45.760,4.857)[shop][name~"burger.?.?king",i];);out tags center 250;'
+          for s in https://overpass-api.de/api/interpreter https://overpass.private.coffee/api/interpreter https://maps.mail.ru/osm/tools/overpass/api/interpreter https://overpass.osm.ch/api/interpreter https://overpass.kumi.systems/api/interpreter; do
+            for n in A B C D A B; do
+              curl -s -m 20 -G -A "$UA" --data-urlencode "data=${!n}" -o o.txt -w "$s $n %{http_code} %{time_total}s %{size_download}o " $s; grep -o '"remark": "[^"]*"' o.txt | head -1; grep -c '"type"' o.txt; head -c 220 o.txt | tr '\n' ' ' | sed 's/<[^>]*>//g'; echo; sleep 1
+            done; done
+          echo 'PHOTON'; curl -s -m 15 -A "$UA" 'https://photon.komoot.io/api/?q=burger%20king&lat=45.76&lon=4.857&limit=3&lang=fr' | head -c 700
