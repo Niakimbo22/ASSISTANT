@@ -321,7 +321,7 @@ class TalosIa(
         }
         // Rien de ce qu'a fait l'utilisateur n'est raconté à quelqu'un d'autre, ni l'inverse.
         val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
-        val curiosite = if (avecInvite || Personnalite.estUneFin(phrase)) null else env.curiosite()
+        val curiosite = if (avecInvite || !Personnalite.bavarde(phrase)) null else env.curiosite()
         s.exigeante(Personnalite.faitReflechir(phrase))
         var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite) + note, ::recu)
         phrases.terminer()
@@ -439,7 +439,7 @@ class TalosIa(
 
     private fun demanderSur(theme: String?): String = if (theme == null) "" else
         "\n[Juste cette fois : si tu réponds sans lancer d'action et que le moment s'y prête, termine par UNE petite question naturelle sur $theme, " +
-            "seulement si tu n'as pas déjà la réponse. Sinon, ignore cette note. N'en parle jamais.]"
+            "seulement si tu n'as pas déjà la réponse, et sur rien d'autre. Sinon, ignore cette note. N'en parle jamais.]"
 
     private fun autres(phrase: String, variantes: List<String>): String =
         variantes.map { it.trim() }.filter { it.isNotEmpty() && !it.equals(phrase, ignoreCase = true) }.distinct().take(3)

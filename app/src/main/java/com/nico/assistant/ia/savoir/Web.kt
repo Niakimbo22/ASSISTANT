@@ -1,5 +1,6 @@
 package com.nico.assistant.ia.savoir
 
+import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.ia.gemini.TransportHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,8 +78,13 @@ class Recherche(
     }
 
     private suspend fun parWikipedia(question: String, resteMs: Long): Trouvaille? {
-        val r = abandonnable(resteMs) { http.get(wikipedia(question, 3), ENTETES) }?.takeIf { it.code in 200..299 } ?: return null
-        val pages = pages(r.corps).filter { it.texte("extract").isNotBlank() }.take(2)
+        // Une encyclopédie ne connaît ni les horaires, ni les prix, ni les nouvelles du jour.
+        if (DU_JOUR.containsMatchIn(Phrase.normer(question))) return null
+        val sujet = motsCles(question)
+        if (sujet.isEmpty()) return null
+        val r = abandonnable(resteMs) { http.get(wikipedia(sujet.joinToString(" "), 3), ENTETES) }?.takeIf { it.code in 200..299 } ?: return null
+        // Wikipédia rend toujours quelque chose : « Mask Singer » pour un Burger King. Le titre doit parler du sujet.
+        val pages = pages(r.corps).filter { p -> p.texte("extract").isNotBlank() && motsCles(p.texte("title")).any { t -> sujet.any { memeMot(it, t) } } }.take(2)
         if (pages.isEmpty()) return null
         return Trouvaille(
             "Trouvé sur Wikipédia. Si ça ne répond pas à la question, ignore-le et réponds avec ce que tu sais, sans parler de la recherche :\n" +
@@ -90,9 +96,12 @@ class Recherche(
     companion object {
         private const val BASE = "https://generativelanguage.googleapis.com/v1beta"
 
-        /** La recherche Google n'est gratuite que sur les 2.5 (500 par jour) ; les suivants, pour une clé payante. */
-        private val MODELES = listOf("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.8-flash")
-        private val MODELES_FINS = listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash-lite")
+        /**
+         * Avec une clé gratuite, la recherche Google ne marche plus que sur 2.5 Flash-Lite, et pour ceux qui
+         * s'en servaient déjà : Google a coupé 2.5 Flash le 1er décembre 2026. Les suivants, pour une clé payante.
+         */
+        private val MODELES = listOf("gemini-2.5-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash")
+        private val MODELES_FINS = listOf("gemini-2.5-flash-lite", "gemini-3.8-flash", "gemini-3.5-flash-lite")
         private val EN_PANNE = ConcurrentHashMap<String, Long>()
 
         /** Wikimedia demande à chaque appli de dire qui elle est. */
@@ -138,6 +147,23 @@ class Recherche(
 
         internal fun wikipedia(sujet: String, n: Int) = "https://fr.wikipedia.org/w/api.php?action=query&format=json&generator=search" +
             "&gsrsearch=${encoder(sujet)}&gsrlimit=$n&prop=pageimages%7Cextracts%7Cinfo&inprop=url&piprop=thumbnail&pithumbsize=960&exintro=1&explaintext=1&exlimit=$n"
+
+        private val DU_JOUR = Regex(
+            "\\b(?:ouverte?s?|fermee?s?|ouvrent?|ferment?|horaires?|aujourd hui|demain|ce soir|ce matin|cette semaine|en ce moment|actuel(?:le)?(?:ment)?s?|actualites?|actu|news|dernieres? (?:nouvelles?|infos?)|" +
+                "prix(?! (?:nobel|goncourt|medicis|femina|renaudot))|coutent?|promo(?:tion)?s?|score|resultats? (?:du|de la|des)|meteo|trafic|bouchons?|stock|disponible)\\b"
+        )
+
+        private val VIDES = (
+            "est ce que quoi quel quelle quels quelles qui quand comment pourquoi combien dans avec sans pour plus moins tres entre chez vers sont etait etre fait faire avoir peut dont cette cela leur leurs " +
+                "elle elles ils nous vous mais donc comme tout tous toute toutes aussi encore depuis pendant signifie definition explique explication information informations exactement difference " +
+                "premier premiere grand grande nombre annee annees date lieu the les des une sur par aux son ses mon mes ton tes pas qu il on y a en du de la le l d s c n et ou un au"
+            ).split(' ').toSet()
+
+        /** Les mots qui portent le sujet : « Qui est le maire de Grenoble ? » → maire, grenoble. */
+        internal fun motsCles(t: String): List<String> = Phrase.normer(t).split(' ').filter { (it.length > 2 || it.any(Char::isDigit)) && it !in VIDES }.distinct().take(8)
+
+        /** « trou » et « trous », mais pas « king » et « kinshasa ». */
+        private fun memeMot(a: String, b: String) = a == b || a.trimEnd('s', 'x') == b.trimEnd('s', 'x')
 
         internal fun encoder(t: String): String = URLEncoder.encode(t.trim().take(200), "UTF-8")
 

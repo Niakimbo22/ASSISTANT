@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import com.nico.assistant.MainActivity
 import com.nico.assistant.R
 import com.nico.assistant.core.pipeline.AssistantState
+import com.nico.assistant.core.position.Localisateur
 import com.nico.assistant.core.session.AssistantSession
 import com.nico.assistant.core.session.MicArbiter
 import com.nico.assistant.core.voix.MicroEcouteurs
@@ -216,16 +217,19 @@ class TalosService : Service(), MicArbiter.Holder {
         return START_STICKY
     }
 
-    /** Passe au premier plan avec le type « micro ». Faux si Android le refuse. */
+    /**
+     * Passe au premier plan avec le type « micro », et « position » s'il l'a autorisée : sans ça,
+     * Android la cache à Talos quand aucune de ses fenêtres n'est ouverte. Faux s'il refuse le micro.
+     */
     private fun goForeground(): Boolean {
         val notification = buildNotification(problemText())
+        fun passer(type: Int) = ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        val micro = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         return try {
-            ServiceCompat.startForeground(
-                this,
-                NOTIFICATION_ID,
-                notification,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
-            )
+            val avecPosition = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Localisateur.permise(this) &&
+                // Refusée en arrière-plan : tant pis pour elle, l'écoute passe avant.
+                runCatching { passer(micro or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) }.isSuccess
+            if (!avecPosition) passer(micro)
             true
         } catch (error: Exception) {
             // Démarré depuis l'arrière-plan (redémarrage du système, mise à jour) : Android
@@ -523,6 +527,12 @@ class TalosService : Service(), MicArbiter.Holder {
         fun ouvrirSansGeste(context: Context): Boolean = Settings.canDrawOverlays(context) && runCatching {
             context.startActivity(Intent(context, TalosStartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
         }.isSuccess
+
+        /** Il vient d'autoriser sa position : le service déjà lancé peut s'en servir. À appeler depuis une fenêtre visible. */
+        fun avecPosition(context: Context) {
+            if (!Prefs(context).wakeEnabled || status.value is TalosStatus.Off) return
+            runCatching { ContextCompat.startForegroundService(context, Intent(context, TalosService::class.java)) }
+        }
 
         /** Relance la détection avec les réglages courants (mot, clé, sensibilité changés). */
         fun restart(context: Context) {

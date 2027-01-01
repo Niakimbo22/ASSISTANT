@@ -15,6 +15,11 @@
     <!-- Talos : écoute permanente du mot d'activation, en service au premier plan. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- « Le Burger King est ouvert ? » : celui d'à côté. Demandée à la première recherche, lue seulement à ce moment-là. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Vérification de la clé Picovoice, et mise à jour intégrée (GitHub Releases). -->
@@ -188,13 +193,21 @@
         <service
             android:name=".core.wake.TalosService"
             android:exported="false"
-            android:foregroundServiceType="microphone" />
+            android:foregroundServiceType="microphone|location" />
 
         <activity
             android:name=".core.wake.TalosStartActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Demande la position, la première fois qu'il cherche un endroit. -->
+        <activity
+            android:name=".core.position.DemandePositionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 

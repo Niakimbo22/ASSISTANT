@@ -177,7 +177,7 @@ Demande de Nico (25/12). Ils se choisissent sur la carte (`ChoixMode`) et dans R
 ## Faire connaissance
 
 - **« Parle-moi de toi »** (`ia/Entretien`, `ui/connaissance`) : six questions au plus, à la voix, dans l'accueil ou depuis Réglages › Intelligence. Rien n'est retenu avant que l'utilisateur ait relu la liste. Corriger un prénom dans la liste l'apprend aussi.
-- **Petit à petit** (`ia/Curiosite`) : au plus une petite question par jour, en fin de discussion avec l'IA. Se coupe dans les réglages.
+- **Petit à petit** (`ia/Curiosite`) : au plus une petite question par jour, et seulement quand il discute (« salut ça va », « je suis crevé ») : `Personnalite.bavarde`. Jamais après une question pratique. Se coupe dans les réglages.
 
 ## Couper la parole
 
@@ -266,7 +266,9 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 
 But de Nico : remplacer Gemini, pas seulement lancer des applis.
 
-- **Recherche** (`Recherche`) : une demande à part à Gemini avec `google_search`. Sur une clé gratuite, seuls les modèles 2.5 y ont droit (500 par jour) ; les suivants ne servent qu'à une clé payante. Une réponse sans source est refusée. Google indisponible : Wikipédia.
+- **Recherche** (`Recherche`) : une demande à part à Gemini avec `google_search`. Sur une clé gratuite, il ne reste que 2.5 Flash-Lite, et pour ceux qui s'en servaient déjà : Google a coupé 2.5 Flash le 1er décembre 2026, et les suivants demandent une clé payante. Une réponse sans source est refusée. Sinon, Wikipédia, avec les mots du sujet et non la phrase entière ; une page dont le titre n'en parle pas est écartée (elle rendait « Mask Singer » pour un Burger King), et on ne lui demande ni horaires, ni prix, ni nouvelles du jour.
+- **Autour de toi** (`LieuxProches`, outil `lieux_proches`) : enseignes et services les plus proches, avec distance, adresse, téléphone et horaires. Données d'OpenStreetMap par l'API Overpass, sans clé, deux serveurs. `Horaires` ne lit que les formes sûres, et prévient un jour férié quand la fiche n'en dit rien. Les pastilles ouvrent l'itinéraire.
+- **Position** (`core/position`) : demandée par la fenêtre d'Android à la première recherche, lue seulement à ce moment-là, jamais gardée. OpenStreetMap la reçoit arrondie à 100 m, Open-Meteo à 1 km ; Gemini ne reçoit pas les coordonnées, mais la commune et les adresses trouvées. Le service d'écoute a le type « position » quand elle est autorisée, sinon Android la cache appli fermée.
 - **Photos** (`ChercheurImages`) : l'article Wikipédia, puis Wikimedia Commons, avec auteur et licence. Sans clé.
 - **Schémas** (`Dessinateur`) : le modèle « Malin » écrit un SVG pendant que Talos parle. Nettoyé, puis affiché dans une page sans code ni réseau.
 - **Météo** : la carte vient de Brume (`carte` dans sa réponse) ; sans Brume, d'Open-Meteo, en donnant la ville.

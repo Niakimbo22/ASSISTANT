@@ -94,13 +94,28 @@ class MeteoWeb(private val http: TransportHttp = TransportHttp.DEFAUT) {
     suspend fun pour(ville: String): DonneesMeteo? = abandonnable(DELAI_MS) {
         val lieu = lireObjet(http.get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=${Recherche.encoder(ville)}", emptyMap()).corps)
             ?.liste("results")?.firstOrNull() ?: return@abandonnable null
+        previsions(lieu.texte("latitude"), lieu.texte("longitude"), lieu.texte("name"))
+    }
+
+    /** Là où il est, sans demander la ville. */
+    suspend fun ici(p: Point): DonneesMeteo? = abandonnable(DELAI_MS) {
+        previsions("%.2f".format(Locale.US, p.lat), "%.2f".format(Locale.US, p.lon), p.commune.ifBlank { "Ta position" })
+    }
+
+    private fun previsions(lat: String, lon: String, nom: String): DonneesMeteo? {
         val r = http.get(
-            "https://api.open-meteo.com/v1/forecast?latitude=${lieu.texte("latitude")}&longitude=${lieu.texte("longitude")}&timezone=auto" +
+            "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&timezone=auto" +
                 "&current=temperature_2m,apparent_temperature,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&forecast_hours=12" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7",
             emptyMap()
         )
-        DonneesMeteo.dOpenMeteo(r.corps, lieu.texte("name"))
+        return DonneesMeteo.dOpenMeteo(r.corps, nom)
+    }
+
+    /** Les coordonnées d'une ville citée. */
+    suspend fun ville(nom: String): Point? = abandonnable(DELAI_MS) {
+        lireObjet(http.get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&name=${Recherche.encoder(nom)}", emptyMap()).corps)
+            ?.liste("results")?.firstOrNull()?.let { Point(it.texte("latitude").toDouble(), it.texte("longitude").toDouble(), it.texte("name")) }
     }
 
     private companion object {

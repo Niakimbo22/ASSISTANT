@@ -586,15 +586,18 @@ class TalosIaTest {
             override fun curiosite() = theme
             override fun curiositeSatisfaite() { theme = null }
         }
-        val cerveau = FauxCerveau("Gemini", listOf(txt("C'est noté."), txt("Un trou noir. Et toi, tu aimes l'espace ?"), txt("Cool.")))
+        val cerveau = FauxCerveau("Gemini", listOf(txt("C'est noté."), txt("Un trou noir."), txt("Repose-toi. Et toi, tu aimes quoi ?"), txt("Cool.")))
         val ia = TalosIa(Curieux(cerveau))
         ia.traiter("un")
         assertEquals("ses passions", theme)
-        ia.traiter("c'est quoi un trou noir")
+        ia.traiter("est-ce que Burger King est ouvert ?")
+        assertEquals("rien de perso après une question pratique", "est-ce que Burger King est ouvert ?", cerveau.phrases[1])
+        assertEquals("ses passions", theme)
+        ia.traiter("je suis crevé aujourd'hui")
         assertEquals("posée, donc plus aujourd'hui", null, theme)
         ia.traiter("oui")
-        assertTrue("ses passions" in cerveau.phrases[1])
-        assertEquals("oui", cerveau.phrases[2])
+        assertTrue("ses passions" in cerveau.phrases[2])
+        assertEquals("oui", cerveau.phrases[3])
         theme = "ses passions"
         ia.traiter("et toi", qui = Locuteur.AUTRE)
         assertFalse("ses passions" in cerveau.phrases.last())
