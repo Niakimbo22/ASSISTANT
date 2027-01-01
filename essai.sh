@@ -12,7 +12,7 @@ timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" !
 sleep 15; adb root; sleep 4; adb wait-for-device
 adb install -g essai.apk
 adb shell input keyevent 82
-adb shell am start -W -n essai.page/.Prepare; sleep 12
+adb shell am start -W -n essai.page/.Prepare; sleep 20
 adb logcat -d | grep ESSAI | tee resultats/prepare.txt
 adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'
 adb shell am set-debug-app --persistent com.android.chrome

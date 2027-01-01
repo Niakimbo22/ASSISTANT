@@ -22,8 +22,8 @@ for app,cible in(('lecteur','com.android.htmlviewer'),('chrome','com.android.chr
         dire('==',n,re.findall(r'Status.*|Activity:.*',r))
         b=[(t,d,eval(k.replace('][','],['))) for t,d,k in re.findall(r'text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="([^"]*)"',x)]
         dire('noeuds',[(t or d) for t,d,_ in b if t or d][:40])
-        cibles=[k for t,d,k in b if re.search(r'^(play|lire|écouter|ecouter)',(t or d).strip().lower())]
-        dire('boutons',cibles)
+        H=753 if p=='a.html' else 640
+        cibles=[((165,y),(169,y)) for y in ([753] if p=='a.html' else [753,1073])]
         for i,k in enumerate(cibles[:2]):
             sh(f'input tap {(k[0][0]+k[1][0])//2} {(k[0][1]+k[1][1])//2}');time.sleep(1.8)
             dire('toucher',i,'son:',joue('x'));photo(f'{n}-t{i}')
