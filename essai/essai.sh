@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, snap, recents, voix, maj, film ou cle.
+# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, snap, recents, lieux, voix, maj, film ou cle.
 # Le micro simulé n'est pas fiable, et la dictée française n'y est pas installée : les phrases sont données par écrit.
 PARTIE=$1; R=$PWD/resultats; mkdir -p "$R"
 SDK=$ANDROID_HOME; IMG="system-images;android-${API:-35};google_apis;x86_64"
@@ -95,6 +95,13 @@ ecrans)
   adb shell settings put system font_scale 1.0
   adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3; photo paysage; adb shell settings put system user_rotation 0
   adb shell monkey -p $P --throttle 60 --pct-syskeys 0 --pct-anyevent 0 -s 42 -v 6000 > "$R/singe.txt" 2>&1; tail -5 "$R/singe.txt"; photo apres-singe ;;
+lieux)
+  # Ce qu'il y a autour de la Part-Dieu, à Lyon, avec la vraie carte d'OpenStreetMap et la vraie question d'Android.
+  installer talos.apk; adb install -g apk/essai.apk
+  adb shell pm revoke $P android.permission.ACCESS_FINE_LOCATION; adb shell pm revoke $P android.permission.ACCESS_COARSE_LOCATION
+  adb shell cmd location set-location-enabled true
+  ( while true; do adb emu geo fix 4.8570 45.7600 >/dev/null 2>&1; sleep 2; done ) & GEO=$!
+  essai LieuxTest; kill $GEO; photo fin ;;
 voix)
   installer talos.apk; adb install -g apk/essai.apk
   essai VoixTest

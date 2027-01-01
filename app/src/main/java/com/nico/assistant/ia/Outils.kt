@@ -61,6 +61,7 @@ object CatalogueOutils {
     const val IMAGES = "montrer_images"
     const val SCHEMA = "dessiner_schema"
     const val METEO = "meteo"
+    const val LIEUX = "lieux_proches"
 
     /** Le texte d'un bouton qui engage : on ne le touche pas sans un « oui ». */
     private val ENGAGEANTS = setOf(
@@ -77,7 +78,7 @@ object CatalogueOutils {
         .any { mot -> mot in ENGAGEANTS || mot.length >= 4 && ENGAGEANTS.any { it.startsWith(mot) } }
 
     /** Chercher et montrer, sans rien faire au téléphone. */
-    val SAVOIR = setOf(RECHERCHER, IMAGES, SCHEMA, METEO)
+    val SAVOIR = setOf(RECHERCHER, IMAGES, SCHEMA, METEO, LIEUX)
 
     /** Choix de Nico : seules les commandes système demandent confirmation. */
     private val A_CONFIRMER = setOf(ActionType.RUN_SHELL)
@@ -156,9 +157,21 @@ object CatalogueOutils {
     private fun savoir(schemas: Boolean, meteo: Boolean): List<OutilIa> = buildList {
         add(
             OutilIa(
+                nom = LIEUX,
+                description = "Trouve les magasins, restaurants et services autour de lui, avec distance, adresse, téléphone et horaires d'aujourd'hui. Le téléphone connaît sa position. " +
+                    "À utiliser dès qu'il parle d'un commerce ou d'un service, même sans dire « près de moi » : « Burger King est ouvert ? », « une pharmacie », « où faire le plein ».",
+                parametres = listOf(
+                    ParamIa("quoi", "Le nom de l'enseigne (« Burger King ») ou la sorte de lieu (« pharmacie », « boulangerie », « pizzeria »), rien d'autre", TypeParam.TEXTE, true),
+                    ParamIa("ville", "Seulement s'il cite une ville. Sinon, laisse vide : c'est autour de lui", TypeParam.TEXTE, false)
+                ),
+                libelle = "Je regarde autour de toi"
+            )
+        )
+        add(
+            OutilIa(
                 nom = RECHERCHER,
                 description = "Cherche sur Internet et te rend les faits. À utiliser pour tout ce qui est récent, précis ou dont tu n'es pas certain : " +
-                    "produits, compatibilité, prix, actualité, sport, horaires, sorties, personnes, lois.",
+                    "produits, compatibilité, prix, actualité, sport, sorties, personnes, lois. Pas pour un magasin, un restaurant ou un service : $LIEUX.",
                 parametres = listOf(
                     ParamIa("question", "La question complète et précise, compréhensible seule (reprends le sujet de la conversation)", TypeParam.TEXTE, true),
                     ParamIa("profondeur", "rapide pour un fait ; approfondie pour comparer, conseiller ou quand il demande une vraie recherche", TypeParam.CHOIX, false, listOf("rapide", "approfondie")),
@@ -190,8 +203,8 @@ object CatalogueOutils {
         if (meteo) add(
             OutilIa(
                 nom = METEO,
-                description = "Météo d'une ville : maintenant, prochaines heures et 7 jours. Affiche aussi une carte.",
-                parametres = listOf(ParamIa("ville", "La ville. Si tu ne sais pas où il est, demande-lui d'abord", TypeParam.TEXTE, true)),
+                description = "Météo là où il est, ou dans une ville : maintenant, prochaines heures et 7 jours. Affiche aussi une carte.",
+                parametres = listOf(ParamIa("ville", "Seulement s'il cite une ville. Sinon, laisse vide : c'est là où il est", TypeParam.TEXTE, false)),
                 libelle = "Météo"
             )
         )

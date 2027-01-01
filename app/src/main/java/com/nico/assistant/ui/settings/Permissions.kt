@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.nico.assistant.a11y.MusicAccessibilityService
+import com.nico.assistant.core.position.Localisateur
 
 /**
  * Les autorisations dont Talos a besoin, chacune dite simplement, avec l'écran système où
@@ -28,6 +29,7 @@ enum class Permission(val title: String, val why: String) {
     BATTERY("Pas de limite de batterie", "Pour qu'Android ne coupe pas l'écoute au bout d'un moment."),
     TELEPHONE("Contacts, appels et SMS", "Pour « appelle papa » et les messages dictés, sans Internet."),
     HISTORIQUE("Historique d'appels", "Pour « rappelle le dernier numéro » et « qui m'a appelé »."),
+    POSITION("Position", "Pour trouver ce qui est près de toi. Lue seulement quand tu cherches un endroit ou la météo."),
     BLUETOOTH("Bluetooth", "Pour l'allumer ou le couper."),
     SILENCE("Couper le son", "Pour le silencieux et « Ne pas déranger »."),
     REGLAGES("Luminosité et rotation", "Pour baisser l'écran ou bloquer la rotation."),
@@ -41,6 +43,7 @@ enum class Permission(val title: String, val why: String) {
         BATTERY -> context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
         TELEPHONE, HISTORIQUE, BLUETOOTH -> runtimePermissions.all { granted(context, it) }
+        POSITION -> Localisateur.permise(context)
         SILENCE -> context.getSystemService(android.app.NotificationManager::class.java)?.isNotificationPolicyAccessGranted == true
         REGLAGES -> Settings.System.canWrite(context)
         ACCESSIBILITY -> MusicAccessibilityService.isEnabled(context)
@@ -53,6 +56,7 @@ enum class Permission(val title: String, val why: String) {
             NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()
             TELEPHONE -> listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE, Manifest.permission.SEND_SMS)
             HISTORIQUE -> listOf(Manifest.permission.READ_CALL_LOG)
+            POSITION -> Localisateur.PERMISSIONS
             BLUETOOTH -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) listOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyList()
             else -> emptyList()
         }
@@ -62,7 +66,7 @@ enum class Permission(val title: String, val why: String) {
     fun openSettings(context: Context) {
         val pkg = Uri.parse("package:${context.packageName}")
         val intent = when (this) {
-            MICRO, TELEPHONE, HISTORIQUE, BLUETOOTH -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
+            MICRO, TELEPHONE, HISTORIQUE, POSITION, BLUETOOTH -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)
             NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             } else {
@@ -93,7 +97,7 @@ enum class Permission(val title: String, val why: String) {
         private const val CLE_SURLIGNER = ":settings:fragment_args_key"
 
         /** L'essentiel, demandé l'un après l'autre. Le pilotage de l'écran reste à part : il est facultatif. */
-        val essentielles = listOf(MICRO, NOTIFICATIONS, TELEPHONE, HISTORIQUE, BLUETOOTH, OVERLAY, BATTERY, SILENCE, REGLAGES)
+        val essentielles = listOf(MICRO, NOTIFICATIONS, TELEPHONE, HISTORIQUE, POSITION, BLUETOOTH, OVERLAY, BATTERY, SILENCE, REGLAGES)
 
         /** Ce qu'il faut pour que l'écoute permanente marche bien, dans l'ordre où le demander. */
         val forTalos = listOf(MICRO, NOTIFICATIONS, OVERLAY, BATTERY)

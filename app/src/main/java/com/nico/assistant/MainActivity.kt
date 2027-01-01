@@ -62,6 +62,7 @@ import com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen
 import com.nico.assistant.ui.propositions.PropositionsScreen
 import com.nico.assistant.ui.settings.ApprendreVoixScreen
 import com.nico.assistant.ui.settings.DefaultAssistant
+import com.nico.assistant.core.position.Localisateur
 import com.nico.assistant.ui.settings.Permission
 import com.nico.assistant.ui.settings.SystemSettingsScreen
 import com.nico.assistant.ui.settings.SystemSettingsViewModel
@@ -258,6 +259,7 @@ private fun AppRoot(
             talosEnabled = true
         }
         pendingTalosStart = false
+        if (result.any { it.value && it.key in Localisateur.PERMISSIONS }) TalosService.avecPosition(context)
         val activite = context as? Activity
         // Une réponse instantanée : Android n'a pas montré sa fenêtre. Fermée à la main, elle reviendra.
         val sansFenetre = SystemClock.elapsedRealtime() - demandeA < REFUS_IMMEDIAT_MS

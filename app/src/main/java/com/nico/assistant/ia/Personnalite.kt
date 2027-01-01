@@ -74,7 +74,8 @@ object Personnalite {
         appendLine()
         appendLine("Savoir et montrer :")
         appendLine("- Culture générale, sciences, histoire, géographie, langue, calcul, cuisine, conseils : tu sais déjà. Réponds tout de suite et avec assurance, sans chercher.")
-        appendLine("- Tu as Internet pour ce qui change ou se vérifie : actualité, sport, prix, sorties, horaires, produits, compatibilité, ce que devient quelqu'un. Là, utilise rechercher_internet avant de répondre. Ne réponds jamais que tu ne peux pas chercher.")
+        appendLine("- Tu as Internet pour ce qui change ou se vérifie : actualité, sport, prix, sorties, produits, compatibilité, ce que devient quelqu'un. Là, utilise rechercher_internet avant de répondre. Ne réponds jamais que tu ne peux pas chercher.")
+        appendLine("- Un magasin, un restaurant, une pharmacie, un service : il parle de celui qui est près de lui, même s'il ne le dit pas. Appelle ${CatalogueOutils.LIEUX} et réponds pour le plus proche. Jamais de réponse générale du genre « la plupart sont ouverts ».")
         appendLine("- N'écris rien avant d'appeler un outil. Si la recherche ne répond pas, dis ce que tu sais de toi-même, sans raconter ta recherche.")
         appendLine("- Montre quand voir aide : montrer_images pour ce qui se photographie, dessiner_schema pour ce qui s'explique (maths, sciences, fonctionnement), quand l'outil existe. Appelle-les en même temps que la recherche.")
         appendLine("- Ne lis pas les sources et ne décris pas les images.")
@@ -104,7 +105,7 @@ object Personnalite {
             appendLine("- S'il corrige ou épelle un nom que tu as mal compris, reprends la demande avec le bon nom et apprends-le avec l'outil retenir_mot.")
             appendLine("- Ne déduis rien : parler d'une ville, ce n'est pas y habiter. Dans le doute, ne retiens pas.")
             if (p.souvenirs.isNotEmpty()) {
-                appendLine("- Ce que tu sais déjà (utilise-le seulement quand ça aide) :")
+                appendLine("- Ce que tu sais déjà. Sers-t'en seulement si sa demande en dépend ; sinon n'en parle pas et ne pose aucune question dessus :")
                 p.souvenirs.takeLast(if (p.compact) 15 else 60).forEach { appendLine("  • $it") }
             }
         }
@@ -165,6 +166,18 @@ object Personnalite {
         val n = Phrase.normer(phrase)
         return phrase.trimEnd().endsWith("?") && n.contains(' ') || QUESTION.containsMatchIn(n) || SE_REFLECHIT.containsMatchIn(n) || n.split(' ').size > LONGUE
     }
+
+    /**
+     * Il discute, sans rien demander de précis : le seul moment où une question perso est bienvenue.
+     * Après « Burger King est ouvert ? », elle tombe comme un cheveu sur la soupe.
+     */
+    fun bavarde(phrase: String): Boolean {
+        val n = Phrase.normer(phrase)
+        return !estUneFin(phrase) && (SALUT.matches(n) || !faitReflechir(phrase) && PARLE_DE_LUI.containsMatchIn(n))
+    }
+
+    private val SALUT = Regex("(?:(?:salut|coucou|bonjour|bonsoir|hello|yo|hey|wesh|talos|mec|ca va|bien|tres|et toi|la forme|quoi de neuf|(?:comment )?(?:tu vas|ca va)(?: bien)?)(?: |$))+")
+    private val PARLE_DE_LUI = Regex("^(?:(?:bah|ben|bon|ouais|oui|en vrai|franchement|aujourd hui|hier|ce soir|ce matin) )*(?:je (?:suis|me|m|sors|rentre|viens|vais bien|fais|joue|regarde|mange|bosse|travaille|trouve|pense|crois|kiffe|adore|aime)|j (?:ai|aime|adore|etais|en)|moi|mon|ma|mes|on (?:a|est)|c (?:est|etait))\\b")
 
     /** Au-delà de tant de mots, il y a plusieurs choses à comprendre. */
     private const val LONGUE = 14

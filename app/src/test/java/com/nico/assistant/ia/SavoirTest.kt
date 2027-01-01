@@ -151,4 +151,18 @@ class SavoirTest {
         assertEquals(listOf(5, 73), listOf(lyon.temperature, lyon.code))
         assertNull(DonneesMeteo.dePhrase("Pas de pluie dans les deux heures.", 11))
     }
+
+    @Test
+    fun `wikipedia n est montree que si elle parle du sujet`() = runTest {
+        val hors = """{"query":{"pages":{"1":{"index":1,"title":"Mask Singer","extract":"Une émission.","fullurl":"https://fr.wikipedia.org/wiki/M"},
+            "2":{"index":2,"title":"Michel Gondry","extract":"Un cinéaste.","fullurl":"https://fr.wikipedia.org/wiki/G"}}}}"""
+        val r = Reseau { if ("wikipedia" in it) ReponseHttp(200, hors) else ReponseHttp(429, "{}") }
+        assertNull(Recherche("", r, horloge = { 0L }).chercher("Qui a fondé Burger King ?", false, "x"))
+        assertEquals(1, r.urls.size)
+        assertTrue(r.urls.single(), "gsrsearch=fonde+burger+king&" in r.urls.single())
+        // Horaires, prix, nouvelles du jour : on ne lui demande même pas.
+        assertNull(Recherche("", r, horloge = { 0L }).chercher("Burger King est-il ouvert le 1er janvier ?", false, "x"))
+        assertNull(Recherche("", r, horloge = { 0L }).chercher("Quel est le prix de la Switch 2 ?", false, "x"))
+        assertEquals(1, r.urls.size)
+    }
 }

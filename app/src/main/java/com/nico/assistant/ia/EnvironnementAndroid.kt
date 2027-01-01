@@ -4,9 +4,15 @@ import com.nico.assistant.ia.savoir.Carte
 import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.ia.savoir.ChercheurImages
 import com.nico.assistant.ia.savoir.Dessinateur
+import com.nico.assistant.ia.savoir.LieuxProches
 import com.nico.assistant.ia.savoir.MeteoWeb
+import com.nico.assistant.core.position.Localisateur
+import com.nico.assistant.core.position.Position
 import com.nico.assistant.ia.savoir.Recherche
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.async
@@ -68,6 +74,7 @@ class EnvironnementAndroid(
     private val memoire = MemoireTalos.de(app)
     private val reperes = Reperes.de(app)
     private val repertoire = RepertoireAndroid(app)
+    private val localisateur = Localisateur(app)
 
     override val conversationSuivie: Boolean get() = reglages.conversation
 
@@ -249,9 +256,29 @@ class EnvironnementAndroid(
             }
 
             CatalogueOutils.METEO -> {
-                val m = MeteoWeb().pour(arg("ville"))
+                val position = if (arg("ville").isEmpty()) ici() else null
+                if (position != null && position !is Position.Trouvee) return ResultatOutil(appel, false, sansPosition(position))
+                val m = if (position is Position.Trouvee) MeteoWeb().ici(position.point) else MeteoWeb().pour(arg("ville"))
                 if (m != null) Cartes.montrer(Carte.Meteo(m))
                 ResultatOutil(appel, m != null, m?.enTexte() ?: "ville introuvable ou Internet absent")
+            }
+
+            CatalogueOutils.LIEUX -> {
+                val quoi = arg("quoi")
+                val ou = if (arg("ville").isEmpty()) when (val p = ici()) {
+                    is Position.Trouvee -> p.point
+                    else -> return ResultatOutil(appel, false, sansPosition(p))
+                } else MeteoWeb().ville(arg("ville")) ?: return ResultatOutil(appel, false, "Ville introuvable ou Internet absent. Dis-le en une phrase.")
+                val trouves = LieuxProches(adresseDe = localisateur::adresseDe).chercher(quoi, ou)
+                when {
+                    trouves == null -> ResultatOutil(appel, false, "Le service des lieux ne répond pas. Dis en une phrase que tu n'as pas pu vérifier, sans donner d'horaire ni d'adresse.")
+                    trouves.isEmpty() -> ResultatOutil(appel, false, "Aucun « $quoi » trouvé autour${if (ou.commune.isBlank()) " de lui" else " de ${ou.commune}"}. Dis-le en une phrase.")
+                    else -> {
+                        Cartes.montrer(Carte.Sources(LieuxProches.sources(trouves)))
+                        val maintenant = LocalDateTime.ofInstant(Instant.ofEpochMilli(horloge()), ZoneId.systemDefault())
+                        ResultatOutil(appel, true, LieuxProches.enTexte(quoi, trouves, ou, maintenant))
+                    }
+                }
             }
 
             CatalogueOutils.OUBLIER -> {
@@ -297,6 +324,15 @@ class EnvironnementAndroid(
                 resultat(appel, rapport.success, message, Arbitrage.litDesMessages(spec))
             }
         }
+    }
+
+    /** Sa position, demandée au besoin ; jamais sur un téléphone verrouillé, où personne ne verrait la fenêtre. */
+    private suspend fun ici(): Position = localisateur.trouver(demander = !Verrou.estFerme(app))
+
+    private fun sansPosition(p: Position): String = when (p) {
+        Position.Eteinte -> "La localisation du téléphone est coupée. Dis-lui de l'activer, ou de te dire dans quelle ville il cherche."
+        Position.Introuvable -> "Le téléphone n'arrive pas à savoir où il est. Demande-lui dans quelle ville il cherche."
+        else -> "Il n'a pas autorisé sa position. Demande-lui dans quelle ville il cherche, et dis-lui que ça s'autorise dans tes réglages, à « Autorisations »."
     }
 
     /** Le contenu des messages ne part pas chez Google : Talos le dit, le cerveau sait juste que c'est fait. */
