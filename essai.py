@@ -11,10 +11,13 @@ log=open('resultats/bilan.txt','w')
 def dire(*a): print(*a,flush=True);print(*a,file=log,flush=True)
 pages=[l.split(':')[-1] for l in sh('run-as essai.page ls files').split()] or []
 pages=sorted(p for p in sh('ls /data/data/essai.page/files').split() if p.endswith('.html'))
-for app,cible in(('lecteur','-n com.android.htmlviewer/.HTMLViewerActivity'),('chrome','-p com.android.chrome')):
+sh('am start -n com.android.chrome/com.google.android.apps.chrome.Main');time.sleep(12)
+for m in re.findall(r'text="Non, merci"[^>]*?bounds="([^"]*)"',arbre('accueil')):
+    k=eval(m.replace('][','],['));sh(f'input tap {(k[0][0]+k[1][0])//2} {(k[0][1]+k[1][1])//2}');time.sleep(3)
+for app,cible in(('lecteur','com.android.htmlviewer'),('chrome','com.android.chrome')):
     for p in pages:
         sh('am force-stop com.android.htmlviewer');sh('am force-stop com.android.chrome');sh('logcat -c')
-        r=sh(f'am start -W -a android.intent.action.VIEW -d content://essai.page/{p} -t text/html {cible}')
+        r=sh(f'am start -W -n essai.page/.Prepare --es page {p} --es app {cible}')
         time.sleep(9);n=f'{app}-{p[:-5]}';photo(n+'-1');x=arbre(n)
         dire('==',n,re.findall(r'Status.*|Activity:.*',r))
         b=[(t,d,eval(k.replace('][','],['))) for t,d,k in re.findall(r'text="([^"]*)"[^>]*?content-desc="([^"]*)"[^>]*?bounds="([^"]*)"',x)]
