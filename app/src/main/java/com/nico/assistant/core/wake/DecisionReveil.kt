@@ -12,7 +12,9 @@ package com.nico.assistant.core.wake
  * musique, et refusait un appel sur deux que le modèle avait bien reconnu.
  *
  * Quand on n'est pas entendu, on répète : deux mots ressemblants à moins de cinq secondes valent un
- * réveil, même faibles ([repetition]). Mesuré sur 3 h de français lu : aucun faux réveil de plus.
+ * réveil, même faibles ([repetition]). Jusqu'au 1er janvier 2027, cette règle ne regardait pas la voix
+ * apprise, et un seul mot qui traînait comptait pour deux : dans une pièce où l'on discute, elle
+ * causait les deux tiers des réveils pour rien.
  *
  * @param signature la voix apprise, ou `null` : tout le monde peut l'appeler
  */
@@ -20,7 +22,9 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
 
     /** Quand un premier appel, trop faible pour le réveiller, a été entendu. */
     private var premierAppel = -1
-    private var prochainAppel = 0
+
+    /** Le mot d'avant est bien fini : le prochain sera un autre appel. */
+    private var silence = true
     private var trameAvant = 0f
 
     /** Le téléphone joue du son : la voix apprise se reconnaît moins bien par-dessus. */
@@ -54,7 +58,8 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
         trames++
         val avant = trameAvant
         trameAvant = score
-        if (repetition && trames >= gardeJusqua && repete(avant, score)) {
+        if (score < seuil * FAIBLE / 2) silence = true
+        if (repetition && trames >= gardeJusqua && repete(avant, score, fenetre)) {
             confiance = maxOf(avant, score)
             suite = SUITE
             return reveiller()
@@ -84,19 +89,19 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
     private fun reveiller(): Boolean {
         gardeJusqua = trames + GARDE
         premierAppel = -1
-        prochainAppel = gardeJusqua
+        silence = false
         reveille = true
         refuse = false
         return true
     }
 
     /** @return vrai au deuxième appel faible, s'il suit le premier de peu */
-    private fun repete(avant: Float, score: Float): Boolean {
-        if (trames < prochainAppel || maxOf(avant, score) < seuil * FAIBLE || minOf(avant, score) < seuil * FAIBLE / 2) return false
-        val ecart = trames - premierAppel
-        if (premierAppel >= 0 && ecart in ECART) return true
+    private fun repete(avant: Float, score: Float, fenetre: () -> FloatArray): Boolean {
+        if (!silence || maxOf(avant, score) < seuil * FAIBLE || minOf(avant, score) < seuil * FAIBLE / 2) return false
+        if (signature != null && signature.score(fenetre()) < VOIX_MIN_REPETE) return false
+        silence = false
+        if (premierAppel >= 0 && trames - premierAppel in ECART) return true
         premierAppel = trames
-        prochainAppel = trames + MEME_MOT
         return false
     }
 
@@ -110,8 +115,8 @@ class DecisionReveil(private val seuil: Float, private val signature: SignatureV
         /** Un appel faible : la moitié de ce qu'il faut pour réveiller du premier coup. */
         private const val FAIBLE = 0.5f
 
-        /** Le même mot fait plusieurs trames : pendant 0,8 s, c'est encore lui. */
-        private const val MEME_MOT = 10
+        /** Un appel faible ressemble moins à la voix apprise. Deux de suite : on lui en demande moins. */
+        private const val VOIX_MIN_REPETE = 0.1f
 
         /** De 0,8 à 5 s entre les deux appels. */
         private val ECART = 10..62

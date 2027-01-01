@@ -36,11 +36,11 @@ sealed interface WakeProblem {
 /** Les mots d'activation livrés avec l'app (modèles openWakeWord dans les assets). */
 enum class WakeWord(
     val label: String, val asset: String, val hint: String,
-    /** Un second modèle du même mot, entraîné sous de la musique très forte. Le plus sûr des deux l'emporte. */
-    val renfort: String? = null
+    /** Un second modèle du même mot, entraîné à part. Il faut que les deux soient d'accord. */
+    val second: String? = null
 ) {
     /** Modèle maison, entraîné par les scripts de `outils/talos`. */
-    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Entraîné dans le bruit et la musique", renfort = "talos_musique.onnx"),
+    TALOS("Talos", "talos.onnx", "Prononcé « Talosse ». Entraîné dans le bruit, la musique et les conversations", second = "talos_second.onnx"),
     HEY_JARVIS("Hey Jarvis", "hey_jarvis.onnx", "Prononcé à l'anglaise");
 
     companion object {
@@ -90,7 +90,7 @@ class WakeEngine(private val context: Context) {
         val prefs = Prefs(context)
         val word = WakeWord.from(prefs.wakeWord)
         val pipeline = try {
-            WakePipeline.load(context, word, renforce = true)
+            WakePipeline.load(context, word)
         } catch (error: Exception) {
             Log.w(TAG, "Chargement des modèles impossible", error)
             return WakeProblem.Other("Le modèle du mot d'activation est illisible.")
@@ -132,10 +132,7 @@ class WakeEngine(private val context: Context) {
                         filled += n
                     }
                     if (!b.active) break
-                    if (tours++ % UNE_SECONDE == 0) echo.suivre().let {
-                        decision.musique = it
-                        pipeline.musique = it
-                    }
+                    if (tours++ % UNE_SECONDE == 0) decision.musique = echo.suivre()
                     // Que des zéros : le micro est ouvert mais Android ne nous donne plus rien.
                     if (chunk.all { it.toInt() == 0 }) muets++ else {
                         if (!entendu) onSon()
@@ -277,12 +274,8 @@ class WakePipeline private constructor(
     private val mel: OrtSession,
     private val embedding: OrtSession,
     private val classifier: OrtSession,
-    private val renfort: OrtSession?
+    private val second: OrtSession?
 ) : AutoCloseable {
-
-    /** Le téléphone joue du son : le modèle de renfort est cru sur parole. Au calme, il doit être bien plus sûr de lui. */
-    @Volatile
-    var musique = false
 
     /** Derniers échantillons bruts : le bloc courant et son recouvrement. */
     private val raw = ShortArray(CHUNK + OVERLAP)
@@ -333,7 +326,7 @@ class WakePipeline private constructor(
         // 3. Score sur les 16 derniers embeddings.
         val stacked = fenetre()
         val score = noter(classifier, stacked)
-        return if (renfort == null) score else maxOf(score, retenue(noter(renfort, stacked), musique))
+        return if (second == null) score else accord(score, noter(second, stacked))
     }
 
     private fun noter(modele: OrtSession, fenetre: FloatArray): Float = OnnxTensor.createTensor(
@@ -363,17 +356,16 @@ class WakePipeline private constructor(
 
         private val MODELES = java.util.concurrent.ConcurrentHashMap<String, OrtSession>()
 
-        /** Au calme, ce que le renfort doit avoir en plus (en logit) : 0,85 demande alors 0,966. */
-        private const val RETENUE = 1.6f
-
-        internal fun retenue(score: Float, musique: Boolean): Float {
-            if (musique) return score
-            val p = score.coerceIn(1e-6f, 1 - 1e-6f)
-            return 1f / (1f + exp(RETENUE - ln(p / (1 - p))))
+        /**
+         * L'avis commun des deux modèles : la moyenne, en logit. Chacun se trompe sur des sons différents ;
+         * l'un des deux qui doute suffit donc à écarter presque tous les réveils pour rien.
+         */
+        internal fun accord(a: Float, b: Float): Float {
+            fun logit(x: Float) = x.coerceIn(1e-6f, 1 - 1e-6f).let { ln(it / (1 - it)) }
+            return 1f / (1f + exp(-(logit(a) + logit(b)) / 2))
         }
 
-        /** @param renforce avec le second modèle du mot, s'il en a un : pour l'écoute permanente */
-        fun load(context: Context, word: WakeWord, renforce: Boolean = false): WakePipeline {
+        fun load(context: Context, word: WakeWord): WakePipeline {
             val env = OrtEnvironment.getEnvironment()
             fun session(asset: String): OrtSession = MODELES.getOrPut(asset) {
                 val bytes = context.assets.open("wake/$asset").use { it.readBytes() }
@@ -383,7 +375,7 @@ class WakePipeline private constructor(
                 }
                 env.createSession(bytes, options)
             }
-            return WakePipeline(env, session("melspectrogram.onnx"), session("embedding_model.onnx"), session(word.asset), word.renfort?.takeIf { renforce }?.let(::session))
+            return WakePipeline(env, session("melspectrogram.onnx"), session("embedding_model.onnx"), session(word.asset), word.second?.let(::session))
         }
     }
 }
