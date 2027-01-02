@@ -238,7 +238,7 @@ class MoteurInterneTest {
         )
         // Demandé le matin, « demain à 15 h » sonnerait aujourd'hui.
         assertTrue(resume(moteur.comprendre("réveille-moi demain à 15 heures", emptyList(), a(10))).startsWith("Je ne sais régler"))
-        laisser("réveille-moi lundi à 7 heures", "à quelle heure est mon réveil", "annule le minuteur", "combien de temps reste au minuteur")
+        laisser("réveille-moi lundi à 7 heures", "annule le minuteur", "combien de temps reste au minuteur")
     }
 
     @Test
@@ -481,7 +481,7 @@ class MoteurInterneTest {
     @Test
     fun `la conversation ordinaire n est jamais prise`() = laisser(
         "salut ça va", "raconte-moi une blague", "merci", "oui", "non", "et toi", "c'est quoi la capitale du Pérou", "explique-moi la relativité",
-        "quel temps fait-il", "combien font 12 fois 8", "tu peux répéter", "continue", "vas-y", "plus court", "encore", "je suis fatigué", "s'il te plaît",
+        "quel temps fait-il", "tu peux répéter", "continue", "vas-y", "plus court", "encore", "je suis fatigué", "s'il te plaît",
         "tu peux faire quoi", "arrête de parler", "reprends depuis le début", "suivant", "et demain", "le deuxième", ""
     )
 
@@ -849,5 +849,103 @@ class MoteurInterneTest {
             "mets un réveil à 7 heures" to "SET_ALARM 07:00",
             "mets un minuteur de 5 minutes" to "SET_TIMER 300"
         )
+    }
+
+    // --- Questions simples, dites n'importe comment ---------------------------------
+
+    /** Sa phrase du 2 janvier 2027, en mode avion : elle partait à l'IA, qui ne répondait pas. */
+    @Test
+    fun `sa prochaine alarme, dans toutes les tournures, meme sans Clock`() {
+        val phrases = listOf(
+            "à quelle heure elle est ma prochaine alarme ?", "À quelle heure elle est, ma prochaine alarme", "elle est à quelle heure ma prochaine alarme",
+            "ma prochaine alarme elle est à quelle heure", "à quelle heure est ma prochaine alarme", "ma prochaine alarme c'est quand", "c'est quand mon prochain réveil",
+            "c'est quoi ma prochaine alarme", "dis-moi ma prochaine alarme", "Talos, tu peux me dire à quelle heure est mon réveil", "mon réveil il est à quelle heure",
+            "à quelle heure est mon réveil", "à quelle heure j'ai mis mon réveil", "j'ai mis mon réveil à quelle heure déjà", "mon réveil sonne à quelle heure demain matin",
+            "est-ce que j'ai un réveil demain", "j'ai un réveil pour demain ?", "j'ai des alarmes de prévues ?", "est-ce que mon réveil est activé", "il y a une alarme demain",
+            "quand est-ce que sonne mon réveil", "dans combien de temps sonne mon réveil", "il me reste combien de temps avant mon réveil", "à quelle heure je me réveille demain",
+            "demain je me lève à quelle heure", "je dois me lever à quelle heure", "tu me réveilles à quelle heure", "rappelle-moi à quelle heure est mon réveil", "mes alarmes",
+            "quelles sont mes prochaines alarmes", "du coup elle est à quelle heure mon alarme"
+        )
+        verifier(*phrases.map { it to "NCOS_HORLOGE lister_alarmes" }.toTypedArray())
+        raccorder()
+        verifier(*phrases.map { it to "NCOS_HORLOGE lister_alarmes" }.toTypedArray())
+    }
+
+    @Test
+    fun `minuteurs, appels et messages, dans toutes les tournures`() {
+        raccorder()
+        verifier(*listOf(
+            "il reste combien sur mon minuteur", "mon minuteur il en est où", "il me reste combien de temps au minuteur", "combien de temps il reste", "il est fini mon minuteur",
+            "j'ai un minuteur en cours ?", "le minuteur il reste combien de minutes", "dans combien de temps sonne le minuteur", "où en est le minuteur"
+        ).map { it to if (it == "combien de temps il reste") "IA" else "NCOS_HORLOGE lister_minuteurs" }.toTypedArray())
+        verifier(*listOf(
+            "j'ai raté des appels", "est-ce que j'ai loupé un appel", "quelqu'un a essayé de m'appeler", "qui a essayé de m'appeler", "j'ai eu des appels en absence",
+            "combien j'ai d'appels manqués", "qui est-ce qui m'a appelé aujourd'hui"
+        ).map { it to "NCOS_APPELS appels_manques" }.toTypedArray())
+        verifier(*listOf(
+            "j'ai des nouveaux messages ?", "est-ce que j'ai eu des messages", "j'ai combien de messages non lus", "qui est-ce qui m'a écrit"
+        ).map { it to "NCOS_MESSAGES lire_nouveaux" }.toTypedArray())
+    }
+
+    @Test
+    fun `heure, jour et batterie, dans toutes les tournures`() {
+        verifier(
+            "il est quelle heure là" to "Il est 14 h 50.",
+            "quelle heure il est là maintenant" to "Il est 14 h 50.",
+            "c'est quoi l'heure exacte" to "Il est 14 h 50.",
+            "tu sais quelle heure il est" to "Il est 14 h 50.",
+            "c'est quel jour aujourd'hui" to "On est lundi 21 décembre.",
+            "aujourd'hui on est le combien" to "On est lundi 21 décembre.",
+            "on est quelle date" to "On est lundi 21 décembre.",
+            "demain c'est quel jour" to "Demain, c'est mardi 22 décembre.",
+            "on sera quel jour après-demain" to "Après-demain, c'est mercredi 23 décembre.",
+            "on est en quelle année" to "On est en 2026.",
+            "on est quel mois" to "On est en décembre.",
+            "ma batterie elle est à combien" to "Batterie à 56 %.",
+            "mon téléphone est chargé à combien" to "Batterie à 56 %.",
+            "j'ai encore de la batterie" to "Batterie à 56 %.",
+            "t'as combien de batterie là" to "Batterie à 56 %.",
+            "il reste combien de pourcent de batterie" to "Batterie à 56 %."
+        )
+    }
+
+    @Test
+    fun `une question simple ne vole pas la phrase d une autre`() {
+        val phrases = listOf(
+            "à quelle heure", "quelle heure est-il à New York", "c'est l'heure", "il est l'heure de manger", "à quelle heure ferme la boulangerie", "quel jour on part",
+            "c'est quoi une alarme", "quel réveil acheter", "quelle est la meilleure alarme pour une maison", "à quelle heure papa se réveille", "à quelle heure je me suis réveillé hier",
+            "j'ai raté mon réveil", "mon réveil", "j'ai plus de batterie", "quel téléphone a la meilleure batterie", "comment charger ma batterie plus vite",
+            "j'ai envoyé un message", "est-ce que papa a appelé", "c'est quoi un minuteur", "pourquoi mon réveil sonne pas", "quel jour est Noël", "combien de jours avant Noël",
+            "programme ma prochaine alarme", "combien il y a de jours dans un mois", "quelle heure pour le rendez-vous"
+        )
+        laisser(*phrases.toTypedArray())
+        raccorder()
+        laisser(*phrases.toTypedArray())
+        // Un ordre reste un ordre.
+        verifier(
+            "mets mon réveil à 7 heures" to "SET_ALARM 07:00", "mets une alarme" to "Pour quelle heure ?", "annule ma prochaine alarme" to "NCOS_HORLOGE annuler_alarme",
+            "réveille-moi à 7 heures" to "SET_ALARM 07:00", "programme un réveil à 6h30" to "SET_ALARM 06:30", "mets un minuteur de 5 minutes" to "SET_TIMER 300"
+        )
+    }
+
+    @Test
+    fun `sans Dial, un appel manque se lit dans l historique`() {
+        historique()
+        telephone.recents = listOf(appelPasse("manque", null, "0699887766", 125))
+        assertEquals("Dernier appel manqué : le 06 99 88 77 66, il y a 2 heures.", resume(comprendre("j'ai raté un appel")))
+        telephone.recents = emptyList()
+        assertEquals("Aucun appel manqué.", resume(comprendre("est-ce que j'ai des appels manqués")))
+    }
+
+    @Test
+    fun `les calculs simples se font sur place, et juste`() {
+        verifier(
+            "combien font 12 fois 8" to "Ça fait 96.", "12 x 8" to "Ça fait 96.", "12×8 ça fait combien ?" to "Ça fait 96.", "combien ça fait douze fois huit" to "Ça fait 96.",
+            "c'est quoi 20% de 45" to "Ça fait 9.", "20 pour cent de 45" to "Ça fait 9.", "3,5 + 2" to "Ça fait 5,5.", "calcule 100 divisé par 3" to "Ça fait environ 33,33.",
+            "combien font 2 plus 3 fois 4" to "Ça fait 14.", "10 - 15 ça fait combien" to "Ça fait moins 5.", "1 000 + 250" to "Ça fait 1250.", "combien font 5 divisé par 0" to "On ne peut pas diviser par zéro."
+        )
+        laisser("combien font les places de ciné", "12 fois", "une fois deux mecs rentrent dans un bar", "combien font 8 euros en dollars", "plus 2", "42", "un sur deux", "raconte 12 fois la blague")
+        // Un réglage, une heure ou un numéro ne sont pas des calculs.
+        verifier("mets le son à 50" to "SET_VOLUME music 50", "mets un réveil à 7 heures moins 10" to "SET_ALARM 06:50")
     }
 }

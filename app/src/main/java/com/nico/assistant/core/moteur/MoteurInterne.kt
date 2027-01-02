@@ -254,6 +254,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
             reference(p)?.let { return it }
             ncos(p)?.let { return it }
             PhrasesUtiles.comprendre(p, repertoire, instant.maintenant)?.let { return Comprehension(it) }
+            QuestionsSimples.comprendre(n, repertoire.ncos(), repertoire, instant.maintenant)?.let { return Comprehension(it) }
+            Calcul.repondre(p.brut())?.let { return Comprehension(Commande("Calcul", reponse = it)) }
             return (info(n) ?: bascule(n) ?: reglage(n) ?: relier(p) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n) ?: maMusique(p) ?: titre(p)?.let(::Comprehension)
@@ -379,17 +381,33 @@ class MoteurInterne(private val repertoire: Repertoire) {
         // --- Heure, date, batterie ---------------------------------------------
 
         private fun info(n: String): Commande? = when {
-            HEURE.matches(n) -> {
+            HEURE.matches(n) || QuestionsSimples.demandeLHeure(n) -> {
                 val c = calendrier()
                 Commande("Heure", reponse = "Il est ${Quantites.direHeure(c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE))}.")
             }
-            DATE.matches(n) -> {
-                val c = calendrier()
-                val jour = c.get(Calendar.DAY_OF_MONTH)
-                Commande("Date", reponse = "On est ${JOURS[c.get(Calendar.DAY_OF_WEEK) - 1]} ${if (jour == 1) "1er" else "$jour"} ${MOIS[c.get(Calendar.MONTH)]}.")
-            }
-            BATTERIE.matches(n) -> instant.batterie?.let { Commande("Batterie", reponse = "Batterie à $it %.") }
+            DATE.matches(n) || QuestionsSimples.demandeLeJour(n) -> date(n)
+            BATTERIE.matches(n) || QuestionsSimples.demandeLaBatterie(n) -> instant.batterie?.let { Commande("Batterie", reponse = "Batterie à $it %.") }
             else -> null
+        }
+
+        private fun date(n: String): Commande {
+            val c = calendrier()
+            val decalage = when {
+                "apres demain" in n -> 2
+                Regex("\\bdemain\\b").containsMatchIn(n) -> 1
+                Regex("\\bhier\\b").containsMatchIn(n) -> -1
+                else -> 0
+            }
+            c.add(Calendar.DAY_OF_YEAR, decalage)
+            val jour = c.get(Calendar.DAY_OF_MONTH)
+            val dit = "${JOURS[c.get(Calendar.DAY_OF_WEEK) - 1]} ${if (jour == 1) "1er" else "$jour"} ${MOIS[c.get(Calendar.MONTH)]}"
+            return when {
+                "quelle annee" in n -> Commande("Année", reponse = "On est en ${c.get(Calendar.YEAR)}.")
+                "quel mois" in n -> Commande("Mois", reponse = "On est en ${MOIS[c.get(Calendar.MONTH)]}.")
+                // « Date » se recalcule dans un raccourci ; un autre jour, non.
+                decalage == 0 -> Commande("Date", reponse = "On est $dit.")
+                else -> Commande("Jour", reponse = if (decalage < 0) "Hier, c'était $dit." else "${if (decalage == 1) "Demain" else "Après-demain"}, c'est $dit.")
+            }
         }
 
         private fun calendrier() = Calendar.getInstance().apply { timeInMillis = instant.maintenant }

@@ -58,6 +58,7 @@ import com.nico.assistant.core.moteur.PhrasesUtiles
 import com.nico.assistant.core.moteur.Proche
 import com.nico.assistant.core.moteur.Question
 import com.nico.assistant.core.moteur.RepertoireAndroid
+import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.util.ContactResolver
 
@@ -87,7 +88,10 @@ class EnvironnementAndroid(
 
     override fun cerveaux(pose: Boolean): List<Cerveau> = cerveaux().map { if (pose && reglages.reflechirALEcrit && it is CerveauGemini) it.pose() else it }
 
+    override fun enLigne(): Boolean = Vocabulaire.internet(app)
+
     override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
+        if (cerveau is CerveauLocal) return cerveau.leger(erreur)
         if (cerveau !is CerveauGemini || erreur.type != ErreurCerveau.Type.MODELE) return null
         // Google a renommé ou retiré le modèle : on redemande la liste une fois.
         val nouveau = runCatching { CerveauGemini.choisirModele(reglages.cleGemini, reglages.modeGemini) }.getOrNull() ?: return null
@@ -111,6 +115,7 @@ class EnvironnementAndroid(
             souvenirs = if (reglages.memoire && !invite) memoire.souvenirs.value.map { it.texte } else emptyList(),
             maintenant = horloge(),
             compact = compact,
+            horsLigne = !enLigne(),
             reecoute = reecoutable(invite, verrouille)
         )
     )

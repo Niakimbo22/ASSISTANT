@@ -81,6 +81,7 @@ internal object PhrasesUtiles {
 
     // --- Dernier appel -----------------------------------------------------------
 
+    private const val ACCES = "Il me faut l'accès à ton historique d'appels. Ouvre mes réglages, Autorisations, puis « Historique d'appels »."
     private const val RAPPELLE = "(?:r?appel(?:le|les|er|ez)?)"
     private val DERNIER = Regex("$RAPPELLE (?:le )?dernier (?:numero(?: (?:compose|appele))?|appel)")
     private val RECU = Regex("$RAPPELLE (?:(?:la derniere personne|le dernier) qui (?:m a|ma) (?:appelee?|telephone)|(?:le )?dernier (?:numero|appel) (?:recu|qui (?:m a|ma) appelee?))")
@@ -88,31 +89,32 @@ internal object PhrasesUtiles {
     private val QUI = Regex("(?:c est (?:qui )?)?qui (?:est ce qui )?(?:m a|ma) (?:appelee?|telephone)(?: en dernier)?")
 
     private fun appels(n: String, repertoire: Repertoire, maintenant: Long): Commande? {
-        val qui = QUI.matches(n)
+        if (QUI.matches(n)) return quiAAppele(repertoire, maintenant)
         val manque = MANQUE.matches(n)
-        val recu = qui || RECU.matches(n)
+        val recu = RECU.matches(n)
         if (!recu && !manque && !DERNIER.matches(n)) return null
-        if (!repertoire.historiqueLisible()) return Commande(
-            "Historique",
-            reponse = "Il me faut l'accès à ton historique d'appels. Ouvre mes réglages, Autorisations, puis « Historique d'appels »."
-        )
+        if (!repertoire.historiqueLisible()) return Commande("Historique", reponse = ACCES)
         val appel = repertoire.dernierAppel(recu, manque) ?: return Commande(
-            "Historique",
-            reponse = when {
-                qui -> "Personne récemment."
-                manque -> "Je ne trouve aucun appel manqué."
-                else -> "Je ne trouve aucun numéro à rappeler."
-            }
+            "Historique", reponse = if (manque) "Je ne trouve aucun appel manqué." else "Je ne trouve aucun numéro à rappeler."
         )
         val numero = ContactTel("", appel.numero)
-        val nom = appel.nom ?: repertoire.contacts()?.firstOrNull { it.cle == numero.cle }?.nom
-        if (qui) {
-            val dit = nom ?: "Le ${numero.lisible}"
-            return Commande("Historique", reponse = "$dit, ${ilYA(maintenant - appel.quand)}.", personnel = true)
-        }
+        val nom = nomDe(appel, repertoire)
         val appele = nom ?: "le ${numero.lisible}"
         return commandeAppel(appele, appel.numero, numero.lisible, "Je rappelle $appele ?").copy(personnel = true)
     }
+
+    /** @param manque seulement les appels restés sans réponse */
+    fun quiAAppele(repertoire: Repertoire, maintenant: Long, manque: Boolean = false): Commande {
+        if (!repertoire.historiqueLisible()) return Commande("Historique", reponse = ACCES)
+        val appel = repertoire.dernierAppel(recu = !manque, manque = manque)
+            ?: return Commande("Historique", reponse = if (manque) "Aucun appel manqué." else "Personne récemment.")
+        val dit = nomDe(appel, repertoire) ?: "Le ${ContactTel("", appel.numero).lisible}"
+        val quand = ilYA(maintenant - appel.quand)
+        return Commande("Historique", reponse = if (manque) "Dernier appel manqué : ${dit.replaceFirstChar { if (dit.startsWith("Le 0")) it.lowercase() else "$it" }}, $quand." else "$dit, $quand.", personnel = true)
+    }
+
+    private fun nomDe(appel: AppelPasse, repertoire: Repertoire): String? =
+        appel.nom ?: ContactTel("", appel.numero).cle.let { cle -> repertoire.contacts()?.firstOrNull { it.cle == cle }?.nom }
 
     private fun ilYA(millis: Long): String {
         val minutes = (millis / 60_000).toInt()

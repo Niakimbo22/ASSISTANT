@@ -26,6 +26,8 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **`Oreille`** : si la phrase telle quelle ne donne rien, le moteur relit avec les confusions courantes du moteur vocal (« mais un réveil » → « mets », « étaient la lampe » → « éteins »), puis essaie les autres transcriptions si elles *sonnent* pareil. Jamais sur un texte libre (message, note, recherche) : ce que l'utilisateur dicte n'est pas corrigé.
 - **Gestes** : « retourne à l'accueil », « retour », « montre mes notifications », « verrouille le téléphone » (accessibilité).
 - **Négation** : « n'appelle pas papa » ne lance jamais le raccourci « appelle {contact} » (`MatchEngine`).
+- **Questions simples, dites n'importe comment** (`QuestionsSimples`, 02/01/2027, après « à quelle heure elle est ma prochaine alarme » en mode avion) : alarmes, minuteurs, heure, date, batterie, appels manqués, messages. L'ordre des mots ne compte pas : le mot du sujet, un signe de question, et rien d'autre que des mots connus. Réservé à ce qui ne fait que lire. Si Clock ne répond pas ou n'est pas autorisée, `ProchainReveil` lit ce qu'Android annonce.
+- **Calculs** (`Calcul`) : « 12 fois 8 », « 20 % de 45 ». Gemma a répondu 64 au premier.
 - **S'il manque quelque chose** (durée, heure, homonyme, message), Talos le demande et comprend la réponse sans l'IA.
 - **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
 - **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
@@ -80,6 +82,13 @@ Il ne cherche en ligne que ce qui change ou se vérifie. Une recherche ratée ne
 LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` permet de l'utiliser sans faire monter tout le projet (Compose, Room, KSP). Les versions suivantes exigent Kotlin 2.4.
 
 **Panne de Gemini** (`CerveauGemini`) : surcharge (5xx), quota (429) ou modèle retiré (404), le modèle suivant de `ModeGemini.ordre` prend la suite dans la même conversation. Le modèle en panne est évité 1 min, 5 min ou 24 h. Le journal de l'app note le code et le modèle. « Vérifier » dans les réglages pose une vraie question : une clé peut être bonne sans qu'aucun modèle ne réponde.
+
+**Place de l'IA du téléphone** (`Carrure`) : Gemma lit 6 144 jetons en tout. Jusqu'au 02/01/2027, elle recevait la même consigne et les mêmes outils que Gemini (7 512 jetons) et refusait chaque question : « L'IA du téléphone a calé ». Vérifié avec le même modèle sur ordinateur.
+
+- **PETITE** : consigne courte (`Personnalite.court`) et outils les plus utiles (`CatalogueOutils.alleger`), environ 2 000 jetons. Ceux qui demandent Internet n'y sont pas sans réseau. Une discussion qui s'allonge repart dans une session neuve, derniers échanges rappelés en court. `CatalogueOutilsTest` échoue si ça redevient trop gros.
+- **MINIMALE** : si elle cale quand même, un seul second essai, sans outil et sans rien dire. Si la cause n'est pas la longueur, le moteur est rechargé sur le processeur. La phrase d'après repart normalement.
+- **Toujours rien** (choix de Nico) : deux phrases courtes, pourquoi et ce qui marche sans Internet (`TalosIa.horsLigne`).
+- Essayé sur ordinateur, pas sur son téléphone : culture générale, blague, recette, message à relire, minuteur et lampe, tous bons. Elle date un peu : sans Internet, elle doit dire qu'elle ne peut pas vérifier l'actualité.
 
 ## Outils (`ia/Outils.kt`)
 
