@@ -178,7 +178,7 @@ Demande de Nico (02/01/2027) : « il comprend encore mal certains mots ». Jusqu
 - **Un bruit, ou « Talos » tout seul** : il continue d'écouter, sans rouvrir le micro.
 - **La musique se met en pause** le temps de la phrase, puis reprend (`FocusEcoute`).
 - **Accord** (`ChoixEcoute`) : demandé une fois, à la première vraie question, ou par un bouton dans « Quoi de neuf ». Sinon, Réglages › Intelligence, Compréhension : la dernière panne de Google s'y lit, et « Rythme » dit quelle oreille a entendu la dernière phrase.
-- **Pas vérifié** : ni avec une vraie clé, ni sur un vrai téléphone. Le protocole est testé face à un faux Google (`OreilleGoogleTest`) ; `GeminiVraiTest` l'essaie pour de vrai, avec une clé d'essai.
+- **Essais** : le protocole de Google face à un faux serveur (`OreilleGoogleTest`) ; l'oreille du téléphone sur un vrai Android (`essai.yml`, partie `oreille`, du téléchargement au texte). `GeminiVraiTest` (workflow « Essai de Gemini ») essaie le vrai Google, avec une clé mise dans le secret `GEMINI_ESSAI`. Pas encore vérifié sur un vrai téléphone.
 
 ## Comprendre la dictée
 

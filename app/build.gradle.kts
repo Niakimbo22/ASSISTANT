@@ -86,6 +86,9 @@ android {
         compose = true
     }
 
+    // Les sons d'essai servent sur ordinateur et sur le téléphone simulé.
+    sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
+
     testOptions {
         unitTests {
             // Robolectric a besoin des ressources et du manifest fusionnés pour

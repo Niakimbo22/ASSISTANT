@@ -80,17 +80,17 @@ class Geste(val titre: String, val fait: String, val utile: (Context) -> Boolean
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
     Nouveaute(
-        "👂", "Je te comprends bien mieux", "Google t'écoute en direct, avec les noms de tes contacts, jamais leurs numéros. Parle-moi d'une traite, plus rien ne se perd",
+        "👂", "Je te comprends bien mieux", "Google t'écoute en direct, avec les noms de tes contacts, jamais leurs numéros. Parle-moi d'une traite",
         Geste("Activer", "Activé", utile = { ReglagesIa(it).run { geminiPossible && ecoute != ChoixEcoute.TOUJOURS } }) {
             ReglagesIa(it).apply { ecoute = ChoixEcoute.TOUJOURS; reecoute = ChoixReecoute.OUI }
         }
     ),
     Nouveaute(
-        "✈️", "Même sans Internet", "J'ai maintenant ma propre oreille, sur ton téléphone. ${ModeleOreille.TAILLE_ANNONCEE}, une seule fois",
+        "✈️", "Même sans Internet", "J'ai ma propre oreille, sur ton téléphone. ${ModeleOreille.TAILLE_ANNONCEE}, une seule fois",
         Geste("Télécharger en Wi-Fi", "C'est parti", utile = { OreilleTelephone.supportee(it) && !ModeleOreille.estPret(it) }) { ModeleOreille.telecharger(it, wifiSeulement = true) }
     ),
-    Nouveaute("⚡", "Je réponds tout de suite", "En une ou deux secondes. Un modèle plus malin vérifie derrière, et je me corrige si je me suis trompé"),
-    Nouveaute("🎵", "Fini la voix bizarre", "Quand je réfléchis longtemps : un petit son, ou une courte phrase, jamais coupée")
+    Nouveaute("⚡", "Je réponds tout de suite", "Un modèle plus malin vérifie derrière, et je me corrige. Dates et calculs : sans même réfléchir"),
+    Nouveaute("🎵", "Fini la voix bizarre", "Quand je réfléchis : un petit son ou une courte phrase, jamais coupée")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

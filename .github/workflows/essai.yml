@@ -7,7 +7,7 @@ on:
       partie:
         description: "Quoi essayer"
         type: choice
-        options: [commandes et verrou, tout, commandes, verrou, ecrans, ecrire, keep, snap, recents, lieux, voix, maj, film, signature]
+        options: [commandes et verrou, tout, commandes, verrou, ecrans, ecrire, keep, snap, recents, lieux, voix, oreille, maj, film, signature]
       api:
         description: "Version d'Android (35 = Android 15, 37.0 = Android 17)"
         type: string
@@ -31,7 +31,7 @@ jobs:
           PARTIE: ${{ inputs.partie || 'tout' }}
         run: |
           case "$PARTIE" in
-            tout) P='["commandes","verrou","ecrans","ecrire","keep","snap","recents","lieux","voix","maj","film","cle","cle9","cle13"]' ;;
+            tout) P='["commandes","verrou","ecrans","ecrire","keep","snap","recents","lieux","voix","oreille","maj","film","cle","cle9","cle13"]' ;;
             signature) P='["cle","cle9","cle13"]' ;;
             commandes\ et\ verrou) P='["commandes","verrou"]' ;;
             *) P="[\"$PARTIE\"]" ;;

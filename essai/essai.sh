@@ -1,5 +1,5 @@
 #!/bin/bash
-# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, snap, recents, lieux, voix, maj, film ou cle.
+# Lance un téléphone simulé et y essaie une partie de Talos : commandes, verrou, ecrans, ecrire, keep, snap, recents, lieux, voix, oreille, maj, film ou cle.
 # Le micro simulé n'est pas fiable, et la dictée française n'y est pas installée : les phrases sont données par écrit.
 PARTIE=$1; R=$PWD/resultats; mkdir -p "$R"
 SDK=$ANDROID_HOME; IMG="system-images;android-${API:-35};google_apis;x86_64"
@@ -106,6 +106,10 @@ voix)
   installer talos.apk; adb install -g apk/essai.apk
   essai VoixTest
   adb pull /sdcard/Android/data/$P/files/essai "$R/sons" ;;
+oreille)
+  # Le modèle d'écoute du téléphone, téléchargé pour de vrai (660 Mo).
+  installer talos.apk; adb install -g apk/essai.apk
+  essai OreilleTest ;;
 maj)
   installer talos.apk
   adb shell dumpsys package $P | grep -m2 -E "versionCode|primaryCpuAbi"
