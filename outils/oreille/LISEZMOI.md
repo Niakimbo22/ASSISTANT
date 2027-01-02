@@ -42,8 +42,10 @@ jusqu'au bout. Un mot entendu clairement l'emporte toujours.
 Ce que fait le moteur interne de la phrase entendue, comparé à la phrase écrite :
 
 - **ordres** (voix de synthèse) : 98 sur 108 avant que le moteur relise les autres écritures, **102** après ;
-- **vraies personnes** : **82 ordres sur 94** ; les 12 autres sont presque tous des noms de chanteurs (« Maikel Jackson ») ;
-- **pris à tort pour un ordre** : 6 phrases sur 1 937, et les 6 en étaient vraiment un (« dis-moi l'heure », écrit « dit moi l'heure » dans le corpus).
+- **vraies personnes** (2 031 phrases de Speech-MASSIVE) : 80 demandes comprises de la voix à l'action, **133 sur 149** depuis que
+  l'oreille connaît les débuts d'ordre et que le moteur connaît plus de tournures. Les 16 autres sont surtout des noms de
+  chanteurs (« Maikel Jackson ») ;
+- **pris à tort pour un ordre** : 3 phrases sur 1 882, et les 3 en étaient vraiment un (« rappelez à vingt heures de prendre mon médicament »).
 
 Le moteur essaie aussi les autres écritures de la même voix (« Couple Wi-Fi » → « Coupe le Wi-Fi ») si un son sur quatre au
 plus les sépare (`Oreille.sonnePareil`).
