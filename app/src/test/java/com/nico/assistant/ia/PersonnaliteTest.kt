@@ -92,4 +92,22 @@ class PersonnaliteTest {
             assertFalse("« $phrase » n'est pas une fin", Personnalite.estUneFin(phrase))
         }
     }
+
+    @Test
+    fun `une question sur le monde se reconnait, pas un ordre ni une question sur lui`() {
+        listOf(
+            "il y a pas eu une histoire ou le SAMU a pris trop de temps à répondre et une femme est morte à Grenoble", "qui a gagné le match hier soir",
+            "c'est quand la sortie de GTA 6", "t'as vu l'accident sur la rocade ?", "pourquoi le tram est à l'arrêt", "tu sais qui est le maire de Grenoble", "et elle est où ?"
+        ).forEach { assertTrue(it, Personnalite.demandeUnFait(it)) }
+        listOf(
+            "envoie un message à maman", "est-ce que tu peux appeler maman", "qu'est-ce que j'ai demain", "comment tu t'appelles", "raconte-moi une blague", "donne-moi la recette des crêpes",
+            "où est mon téléphone", "je suis fatigué", "salut", "il y a un bug sur mon écran", "est-ce que tu m'aimes", "est-ce que je dois prendre un parapluie"
+        ).forEach { assertFalse(it, Personnalite.demandeUnFait(it)) }
+    }
+
+    @Test
+    fun `une histoire dont on parle n est pas une histoire a raconter`() {
+        assertFalse(Personnalite.veutTout("il y a pas eu une histoire où le SAMU a mis trop de temps"))
+        assertTrue(Personnalite.veutTout("raconte-moi une histoire"))
+    }
 }

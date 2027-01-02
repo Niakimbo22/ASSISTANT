@@ -62,6 +62,7 @@ class TalosIaTest {
         private val outils: List<OutilIa> = OUTILS,
         private val reparation: Cerveau? = null,
         private val internet: Boolean = true,
+        private val google: String? = null,
         private val resultat: (AppelOutil) -> ResultatOutil = { ResultatOutil(it, true, "fait") }
     ) : EnvironnementIa {
         val executes = mutableListOf<AppelOutil>()
@@ -69,6 +70,8 @@ class TalosIaTest {
 
         override fun cerveaux() = cerveaux
         override fun enLigne() = internet
+        val surGoogle = mutableListOf<String>()
+        override suspend fun demanderAGoogle(question: String): String? = google.also { surGoogle += question }
         override suspend fun systeme(compact: Boolean, invite: Boolean, verrouille: Boolean) = (if (compact) "compact" else "complet") + if (invite) " invité" else ""
         override suspend fun outils(invite: Boolean, verrouille: Boolean) = outils
         override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
@@ -670,5 +673,35 @@ class TalosIaTest {
         repeat(8) { ia.traiter("et après") }
         assertTrue("rouverte en route : ${local.ouvertures}", local.ouvertures in 2..4)
         assertTrue("rappel en court : ${local.systemeRecu!!.length}", local.systemeRecu!!.length < 1_500)
+    }
+
+    // --- Internet marche, mais Gemini ne répond pas -------------------------------------
+
+    private val histoire = "il y a pas eu une histoire ou le SAMU a pris trop de temps à répondre et une femme est morte à Grenoble"
+
+    @Test
+    fun `gemini muet, une question de fait passe par la recherche google avant l IA du telephone`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(coupe))
+        val local = FauxCerveau("Gemma", listOf(txt("Je ne sais pas ce que tu veux dire.")))
+        val env = FauxEnv(listOf(gemini, local), google = "Oui, Morgane, en avril 2026.")
+        val etapes = mutableListOf<EtapeIa>()
+        val r = TalosIa(env).traiter(histoire, suivi = { etapes += it })
+        assertEquals("Oui, Morgane, en avril 2026.", r.texte)
+        assertEquals("Gemini", r.cerveau)
+        assertTrue("dite à voix haute", r.dejaDit)
+        assertEquals("Gemma n'est pas dérangée", 0, local.ouvertures)
+        assertTrue("la cause est notée", etapes.any { it is EtapeIa.Relais && it.cerveau == "Gemini" })
+        assertEquals(listOf(histoire), env.surGoogle)
+    }
+
+    @Test
+    fun `un ordre ou une recherche vide vont a l IA du telephone`() = runTest {
+        suspend fun essayer(phrase: String, google: String?, internet: Boolean = true): Pair<String, Int> {
+            val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(coupe)), FauxCerveau("Gemma", listOf(txt("Gemma")))), google = google, internet = internet)
+            return TalosIa(env).traiter(phrase).texte to env.surGoogle.size
+        }
+        assertEquals("Gemma" to 1, essayer(histoire, null))
+        assertEquals("Gemma" to 0, essayer("envoie un message à maman pour lui dire que je rentre plus tard ce soir", "x"))
+        assertEquals("Gemma" to 0, essayer(histoire, "x", internet = false))
     }
 }

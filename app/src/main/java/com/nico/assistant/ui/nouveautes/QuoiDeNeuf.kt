@@ -67,9 +67,10 @@ data class Nouveaute(val emoji: String, val titre: String, val detail: String)
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("✈️", "Je réponds même sans Internet", "Mon IA de secours calait à chaque fois en mode avion. Elle marche, et réessaie toute seule si elle bloque"),
-    Nouveaute("⏰", "« Elle est à quelle heure, ma prochaine alarme ? »", "Alarmes, minuteurs, batterie, date, appels manqués : demande comme tu veux, je réponds tout de suite"),
-    Nouveaute("🧮", "Les calculs, sur place", "« 12 fois 8 », « 20 % de 45 » : compté par le téléphone, donc juste")
+    Nouveaute("🔁", "Gemini insiste avant de lâcher", "S'il ne répond pas, j'essaie d'autres modèles, puis je cherche directement sur Google"),
+    Nouveaute("🙊", "Plus de réponse à côté", "Mon IA de secours ne connaît pas l'actualité : sans Gemini, elle le dit au lieu de faire semblant de ne pas comprendre"),
+    Nouveaute("🔎", "Pourquoi Gemini a lâché", "La raison exacte est notée dans l'historique"),
+    Nouveaute("✈️", "Je réponds même sans Internet", "Alarmes, batterie, date, appels manqués, calculs : demande comme tu veux")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

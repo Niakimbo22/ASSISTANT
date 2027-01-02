@@ -176,6 +176,9 @@ class CerveauGemini(
         withContext(Dispatchers.IO) { runCatching { http.get("$BASE/models/$modele", mapOf("x-goog-api-key" to cle)) } }
     }
 
+    /** Personne n'a dit un mot à temps. D'autres modèles peuvent encore répondre. */
+    private class Muet(val modeles: List<String>) : Exception()
+
     /** Un modèle peut refuser un niveau de réflexion et accepter l'autre. */
     private fun cleReflexion(modele: String, reflexion: Reflexion) = if (reflexion == Reflexion.MINIMALE) modele else "$modele/$reflexion"
 
@@ -247,7 +250,7 @@ class CerveauGemini(
             val limite = if (reflexion != Reflexion.MINIMALE && !question) null else async(Dispatchers.Default) { delay(if (question) PREMIER_MOT_QUESTION_MS else PREMIER_MOT_MS) }
             fun muet(vararg modeles: String): Nothing {
                 modeles.forEach { EN_PANNE[it] = horloge() + PAUSE_LENT_MS }
-                throw ErreurCerveau("Gemini ne répond pas. Redemande-moi dans un instant.", ErreurCerveau.Type.RESEAU)
+                throw Muet(modeles.toList())
             }
             // Une vraie horloge : le réseau, lui, n'avance pas plus vite dans un test.
             val patience = if (second == null) null else async(Dispatchers.Default) {
@@ -300,9 +303,30 @@ class CerveauGemini(
         private suspend fun tour(surTexte: (String) -> Unit): Reponse {
             var premiere: ErreurCerveau? = null
             val restants = candidats(question).toMutableList()
+            /** Ce qui a raté, pour l'historique de l'appli : sans ça, impossible de savoir pourquoi Gemini a lâché. */
+            val rates = mutableListOf<String>()
+            var silences = 0
+            var coupures = 0
+            enCours = null
             try {
                 while (restants.isNotEmpty()) {
-                    val (essai, recue) = courir(restants.first(), secondDe(restants), surTexte)
+                    val (essai, recue) = try {
+                        courir(restants.first(), secondDe(restants), surTexte)
+                    } catch (m: Muet) {
+                        m.modeles.forEach { rates += "muet, $it" }
+                        restants -= m.modeles.toSet()
+                        // D'autres modèles, par une connexion neuve : celle du Wi-Fi qu'on vient de quitter ne répondra plus.
+                        if (++silences >= (if (question) MAX_SILENCES else 1) || restants.isEmpty()) {
+                            throw ErreurCerveau("Gemini ne répond pas. Redemande-moi dans un instant.", ErreurCerveau.Type.RESEAU, Exception(rates.joinToString(" · ")))
+                        }
+                        continue
+                    } catch (e: IOException) {
+                        // Une coupure d'une seconde, en changeant d'antenne : on redemande une fois, si rien n'a été dit.
+                        if (enCours?.flux?.commence == true || ++coupures > 1) throw e
+                        rates += "coupure, ${e.javaClass.simpleName}"
+                        delay(COUPURE_MS)
+                        continue
+                    }
                     val candidat = essai.modele
                     var flux = essai.flux
                     var reponse = recue
@@ -322,6 +346,7 @@ class CerveauGemini(
                         return lu
                     }
                     if (premiere == null) premiere = erreur
+                    rates += erreur.cause?.message ?: erreur.message.orEmpty()
                     val pause = when (erreur.type) {
                         ErreurCerveau.Type.RESEAU -> PAUSE_SURCHARGE_MS
                         ErreurCerveau.Type.QUOTA -> if (FormatGemini.quotaDuJour(reponse.corps)) FormatGemini.jusquAMinuit(horloge()) else PAUSE_QUOTA_MS
@@ -353,7 +378,8 @@ class CerveauGemini(
                 throw e
             }
             annulerTour()
-            throw premiere ?: ErreurCerveau("Gemini n'a pas répondu", ErreurCerveau.Type.AUTRE)
+            throw premiere?.let { ErreurCerveau(it.message.orEmpty(), it.type, Exception(rates.joinToString(" · "))) }
+                ?: ErreurCerveau("Gemini n'a pas répondu", ErreurCerveau.Type.AUTRE)
         }
 
         /** Une question qui traîne se pose aussi à un modèle rapide, pas à un second qui prend son temps. */
@@ -384,7 +410,7 @@ class CerveauGemini(
         @Volatile
         private var derniereChauffe = 0L
 
-        private const val MAX_ESSAIS = 6
+        private const val MAX_ESSAIS = 8
 
         /** Sans un mot au bout de ce délai, on demande aussi à un second modèle. */
         private const val SECOURS_MS = 1_800L
@@ -394,7 +420,11 @@ class CerveauGemini(
 
         /** Une question peut attendre un peu plus : Talos a déjà dit « Une seconde ». */
         private const val SECOURS_QUESTION_MS = 3_500L
-        private const val PREMIER_MOT_QUESTION_MS = 12_000L
+        private const val PREMIER_MOT_QUESTION_MS = 10_000L
+
+        /** Pour une question, deux groupes de modèles muets : au-delà, il attend depuis vingt secondes. Un ordre, lui, passe vite à l'IA du téléphone. */
+        private const val MAX_SILENCES = 2
+        private const val COUPURE_MS = 400L
 
         /** Celui qui réfléchit se tait plus longtemps, sans être en panne. */
         private const val SECOURS_POSE_MS = 9_000L
@@ -408,6 +438,9 @@ class CerveauGemini(
 
         /** Modèles en panne, et jusqu'à quand les éviter. */
         private val EN_PANNE = ConcurrentHashMap<String, Long>()
+
+        /** Pour les tests. */
+        internal fun oublierLesPannes() = EN_PANNE.clear()
 
         /**
          * Vérifie pour de vrai : la clé peut être bonne et aucun modèle ne répondre.

@@ -26,7 +26,9 @@ data class ProfilTalos(
     /** L'outil pour réécouter une phrase est disponible. */
     val reecoute: Boolean = false,
     /** Pas d'Internet en ce moment. */
-    val horsLigne: Boolean = false
+    val horsLigne: Boolean = false,
+    /** L'IA du téléphone remplace Gemini, qui n'a pas répondu. */
+    val relais: Boolean = false
 )
 
 /**
@@ -52,7 +54,9 @@ object Personnalite {
         appendLine("- Si tu ne sais pas, dis-le en une phrase. N'invente jamais un nom, un chiffre ou une date.")
         appendLine("- Culture générale, sciences, histoire, lieux, cuisine, conseils : tu sais déjà, réponds avec assurance.")
         if (p.horsLigne) appendLine("- Il n'y a pas d'Internet en ce moment. Seulement pour l'actualité, qui est président ou champion en ce moment, la météo, un horaire ou un prix, dis en une phrase que tu ne peux pas vérifier sans Internet.")
-        appendLine("- Sa phrase vient de la dictée : un mot surprenant est sans doute mal entendu.")
+        // Gemma a répondu « Je ne sais pas ce que tu veux dire » à un fait divers que Gemini connaissait (02/01/2027).
+        if (p.relais) appendLine("- S'il parle d'un événement, d'une actualité, d'un fait divers ou de quelqu'un que tu ne connais pas, réponds exactement : « $SANS_GEMINI »")
+        appendLine("- Sa phrase vient de la dictée, sans ponctuation : devine ce qu'il demande.")
         if (p.piloter) {
             appendLine("- Pour agir sur le téléphone, appelle l'outil qui convient, sans rien écrire avant. Seul le retour d'un outil prouve que c'est fait. Aucun outil ne convient : dis que tu ne sais pas le faire.")
             if (p.reperes.isNotEmpty() && !p.invite) appendLine("- Le téléphone sait de qui il parle pour : ${p.reperes.take(12).joinToString(", ")}. Donne ces mots tels quels.")
@@ -162,6 +166,8 @@ object Personnalite {
         }
     }
 
+    const val SANS_GEMINI = "Gemini n'a pas répondu, et sans lui je ne sais pas. Redemande-moi dans une minute."
+
     /** « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement. */
     private fun adresse(nom: String?): String =
         if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies toujours ${nom ?: "l'utilisateur"}, jamais de « vous »"
@@ -229,7 +235,7 @@ object Personnalite {
 
     private val RECETTE = Regex("\\brecettes?\\b|\\bcomment (?:on |je |tu |faire |preparer |cuisiner |faire cuire )*(?:fais|fait|faire|prepare|preparer|cuisine|cuisiner|cuire)\\b.*\\b(?:tarte|gateau|crepes?|pates|sauce|soupe|gratin|pizza|quiche|tartiflette|omelette|riz|poulet|viande|poisson|legumes?|oeufs?|pain|cookies?|mousse|salade)\\b")
     private val A_SUIVRE = Regex(
-        "\\b(?:recettes?|tuto(?:riel)?s?|etapes?|marche a suivre|mode d emploi|pas a pas|en detail|explique|programme de|planning|plan (?:de|pour)|raconte.* histoire|invente.* histoire|une histoire|resume|compare|" +
+        "\\b(?:recettes?|tuto(?:riel)?s?|etapes?|marche a suivre|mode d emploi|pas a pas|en detail|explique|programme de|planning|plan (?:de|pour)|raconte.* histoire|invente.* histoire|resume|compare|" +
             "(?:ecris|redige)(?: moi)? (?:un|une) (?:court |petit |petite |vrai |beau )?(?:texte|mail|lettre|poeme|article|discours|chanson|paragraphe|conte|scenario|expose|dissertation)|(?:fais|donne|dresse)(?: moi)? (?:une|la) liste|liste moi|comment (?:on fait|faire|je fais|preparer|cuisiner|reparer|installer|changer|nettoyer|fabriquer|construire))\\b|${RECETTE.pattern}"
     )
     private val EN_BREF = Regex("\\b(?:juste|seulement|uniquement|rapidement|vite fait|en (?:une|deux|trois|quelques) (?:mots?|phrases?)|en bref|en gros|en resume)\\b")
@@ -252,6 +258,24 @@ object Personnalite {
         val n = Phrase.normer(phrase)
         return phrase.trimEnd().endsWith("?") && n.contains(' ') || QUESTION.containsMatchIn(n) || SE_REFLECHIT.containsMatchIn(n) || n.split(' ').size > LONGUE
     }
+
+    /**
+     * Une question sur le monde, que Google sait régler seul : « il y a pas eu une histoire où… ».
+     * Ni un ordre, ni une question sur lui, sur Talos ou sur le téléphone.
+     */
+    fun demandeUnFait(phrase: String): Boolean {
+        val n = Phrase.normer(phrase)
+        return n.split(' ').size >= 3 && (phrase.trimEnd().endsWith("?") || INTERROGE.containsMatchIn(n)) && !PAS_UN_FAIT.containsMatchIn(n) && !veutTout(phrase)
+    }
+
+    private val INTERROGE = Regex(
+        "^(?:(?:et|mais|ok|bon|du coup|dis|dis moi|talos|au fait|en fait) )*(?:est ce|qui|que|qu|ou|quand|combien|pourquoi|comment|quels?|quelles?|a quelle|de quelle|t as (?:vu|entendu)|" +
+            "tu (?:sais|connais|te souviens)|il y a|y a|il n y a|c est (?:quoi|qui|ou|quand)|c etait (?:quoi|qui|ou|quand))\\b"
+    )
+    private val PAS_UN_FAIT = Regex(
+        "\\b(?:mon|ma|mes|je|j|ton|ta|tes|toi|tu (?!sais|connais|te souviens|as (?:vu|entendu))|t appelles?|envoie|ecris|appelle|rappelle|previens|mets|lance|ouvre|ferme|joue|coupe|active|desactive|allume|eteins|note|ajoute|supprime|regle|" +
+            "annule|repete|traduis|calcule|raconte|invente|blague|minuteur|alarme|reveil|telephone|ecran|volume|luminosite|wifi|bluetooth)\\b"
+    )
 
     /**
      * Il discute, sans rien demander de précis : le seul moment où une question perso est bienvenue.

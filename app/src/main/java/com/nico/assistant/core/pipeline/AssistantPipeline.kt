@@ -920,6 +920,7 @@ class AssistantPipeline(
             }
         }
         val premierCerveau = cerveau
+        var lache: EtapeIa.Relais? = null
         try {
             val result = brain.traiter(
                 phrase = consigne ?: heard,
@@ -928,11 +929,15 @@ class AssistantPipeline(
                     riche.clear()
                     if (step is EtapeIa.Agit) prevenir?.cancel()
                     _state.value = when (step) {
+                        is EtapeIa.Relais -> {
+                            lache = step
+                            _state.value
+                        }
                         is EtapeIa.Reflechit -> {
                             // Gemma prend le relais, bien plus lentement : autant le dire.
                             if (step.cerveau != premierCerveau && premierCerveau == TalosIa.NOM_GEMINI && !auClavier()) {
                                 prevenir?.cancel()
-                                speaker.ajouter(RELAIS)
+                                speaker.ajouter(if (lache?.erreur?.type == ErreurCerveau.Type.QUOTA) RELAIS_QUOTA else RELAIS)
                             }
                             cerveau = step.cerveau
                             debut ?: AssistantState.Thinking(heard, step.cerveau)
@@ -961,6 +966,8 @@ class AssistantPipeline(
                 passe = passe,
                 enchaine = suite && consigne == null
             )
+            // Il a quand même répondu, mais l'historique garde pourquoi Gemini, lui, ne l'a pas fait.
+            lache?.let { journalMiss(heard, 0f, "${it.cerveau} n'a pas répondu : ${raison(it.erreur)}") }
             if (!result.dejaDit && !result.muet) speaker.ajouter(result.texte)
             val aLui = !restreint && locuteur != Locuteur.AUTRE
             val appris = aLui && !suite && habitudes?.observer(heard, result.lances) == true
@@ -979,7 +986,7 @@ class AssistantPipeline(
         } catch (e: Exception) {
             if (e !is ErreurCerveau) return souci(e, heard)
             Log.w(TAG, "IA indisponible : ${e.message}")
-            journalMiss(heard, 0f, "IA : ${e.message}${e.cause?.message?.takeIf { it.startsWith("code ") }?.let { " ($it)" }.orEmpty()}")
+            journalMiss(heard, 0f, "IA : ${raison(e)}")
             speaker.speak(e.message ?: "Je n'arrive pas à réfléchir")
             _state.value = AssistantState.Failed(e.message ?: "L'IA ne répond pas", heard)
         } finally {
@@ -1271,6 +1278,9 @@ class AssistantPipeline(
     }
 
     /** Un échec de reconnaissance mérite une ligne de journal autant qu'une exécution ratée. */
+    private fun raison(e: ErreurCerveau): String =
+        e.message + e.cause?.message?.takeIf { c -> DETAILS.any(c::startsWith) }?.let { " ($it)" }.orEmpty()
+
     private suspend fun journalMiss(heard: String, score: Float, reason: String) {
         runCatching {
             repository.log(
@@ -1316,6 +1326,10 @@ class AssistantPipeline(
         private const val SILENCE_IA_MS = 4_000L
         private const val PATIENCE = "Une seconde."
         private const val RELAIS = "Gemini ne répond pas, je réfléchis tout seul. C'est plus lent."
+        private const val RELAIS_QUOTA = "J'ai épuisé Gemini pour l'instant, je réfléchis tout seul. C'est plus lent."
+
+        /** Un détail technique utile à l'historique, pas n'importe quel message d'exception. */
+        private val DETAILS = listOf("code ", "muet, ", "coupure, ")
         private const val BIEN_CA = "C'est bien ça ?"
         private const val QUELLE_PHRASE = "D'accord. Et qu'est-ce que tu me diras pour le lancer ?"
         private const val SANS_CERVEAU = "Pour la suite, il me faut Gemini. Ajoute-le dans Réglages, Intelligence."

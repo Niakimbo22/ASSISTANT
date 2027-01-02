@@ -90,6 +90,13 @@ class EnvironnementAndroid(
 
     override fun enLigne(): Boolean = Vocabulaire.internet(app)
 
+    override suspend fun demanderAGoogle(question: String): String? {
+        if (!reglages.geminiPossible) return null
+        val t = Recherche(reglages.cleGemini).surGoogle(question, SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date(horloge()))) ?: return null
+        Cartes.montrer(Carte.Sources(t.sources, t.suggestions))
+        return t.texte
+    }
+
     override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
         if (cerveau is CerveauLocal) return cerveau.leger(erreur)
         if (cerveau !is CerveauGemini || erreur.type != ErreurCerveau.Type.MODELE) return null
@@ -116,6 +123,7 @@ class EnvironnementAndroid(
             maintenant = horloge(),
             compact = compact,
             horsLigne = !enLigne(),
+            relais = compact && enLigne() && reglages.geminiPossible && reglages.cerveau == ChoixCerveau.LES_DEUX,
             reecoute = reecoutable(invite, verrouille)
         )
     )

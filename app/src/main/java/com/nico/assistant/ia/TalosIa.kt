@@ -12,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 sealed interface EtapeIa {
     data class Reflechit(val cerveau: String) : EtapeIa
     /** [surPlace] : il cherche ou dessine, sans rien faire au téléphone. */
+    /** [cerveau] n'a pas répondu : un autre prend la suite. */
+    data class Relais(val cerveau: String, val erreur: ErreurCerveau) : EtapeIa
     data class Agit(val libelle: String, val type: ActionType?, val surPlace: Boolean = false) : EtapeIa
 }
 
@@ -85,6 +87,9 @@ interface EnvironnementIa {
 
     /** Internet répond. Sans lui, l'IA du téléphone n'a pas d'outil qui cherche, et un échec s'explique autrement. */
     fun enLigne(): Boolean = true
+
+    /** Une question posée directement à la recherche Google, sans passer par la conversation. `null` : rien de sûr. */
+    suspend fun demanderAGoogle(question: String): String? = null
 
     /** Un sujet à aborder pour mieux connaître l'utilisateur, ou `null` si ce n'est pas le moment. */
     fun curiosite(): String? = null
@@ -271,12 +276,37 @@ class TalosIa(
                     }
                 }
                 if (!e.repliPossible) break
+                if (cerveau.carrure == Carrure.GRANDE) {
+                    suivi(EtapeIa.Relais(cerveau.nom, e))
+                    chercherSansLui(cerveau, phrase, suivi, parole)?.let { return it }
+                }
             }
         }
         val erreur = derniere ?: ErreurCerveau("Aucune IA disponible", ErreurCerveau.Type.AUTRE)
         // Une clé refusée se corrige dans les réglages : elle se dit telle quelle.
         if (erreur.type == ErreurCerveau.Type.CLE || env.enLigne()) throw erreur
         throw ErreurCerveau(horsLigne(aCale = erreur.type == ErreurCerveau.Type.PANNE || erreur.type == ErreurCerveau.Type.AUTRE), erreur.type, erreur)
+    }
+
+    /**
+     * Gemini ne répond plus en conversation, mais la recherche Google passe par un autre modèle, qui
+     * a souvent encore de la place. Pour un fait, elle vaut bien mieux que la petite IA du téléphone.
+     */
+    private suspend fun chercherSansLui(cerveau: Cerveau, phrase: String, suivi: (EtapeIa) -> Unit, parole: Parole): ResultatIa? {
+        if (!env.enLigne() || !Personnalite.demandeUnFait(phrase)) return null
+        suivi(EtapeIa.Agit("Je cherche sur Internet", null, surPlace = true))
+        // « Et elle est où ? » ne veut rien dire tout seul.
+        val avant = fil.lastOrNull()?.let { (lui, toi) -> "Juste avant, il a demandé « ${lui.take(RAPPEL_COURT)} » et on lui a répondu « ${toi.take(RAPPEL_COURT)} ». Sa question maintenant : " }.orEmpty()
+        val texte = env.demanderAGoogle(avant + phrase)?.let(::nettoyer)?.takeIf { it.isNotBlank() } ?: return null
+        parole.phrase(texte)
+        fil.addLast(phrase to texte)
+        while (fil.size > MAX_FIL) fil.removeFirst()
+        dernierUsage = horloge()
+        aRouvrir = true
+        return ResultatIa(
+            texte = texte, actions = emptyList(), cerveau = cerveau.nom,
+            relancer = env.conversationSuivie && Personnalite.attendLaSuite(phrase, texte, false), dejaDit = true, connu = texte
+        )
     }
 
     /** Sans Internet, et sans réponse : pourquoi, et ce qui marche quand même. Deux phrases courtes (choix de Nico, 02/01/2027). */
