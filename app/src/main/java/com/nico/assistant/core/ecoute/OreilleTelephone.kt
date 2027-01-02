@@ -27,6 +27,9 @@ object OreilleTelephone {
 
     /** En dessous, la charger fermerait d'autres applis : seulement si c'est la seule oreille possible. */
     private const val MEMOIRE_CONFORT = 2_200_000_000L
+
+    /** Un téléphone vendu avec 6 Go en annonce un peu moins. */
+    private const val MEMOIRE_TOTALE = 5_000_000_000L
     private const val K_CHARGE = "chargement_en_cours"
     private const val K_PANNES = "pannes"
     private const val PANNES_MAX = 2
@@ -37,23 +40,28 @@ object OreilleTelephone {
     private var liberation: Job? = null
 
     /** Les mots à lui souffler, découpés une fois pour toutes tant qu'ils ne changent pas. */
-    private var noms: Pair<List<Pair<String, Float>>, NomsAttendus>? = null
+    private var noms: Pair<List<MotAttendu>, NomsAttendus>? = null
 
     val chargee: Boolean get() = moteur != null
+
+    /** Assez de mémoire en tout pour la charger un jour : en dessous, Android fermerait Talos à chaque phrase. */
+    fun supportee(context: Context): Boolean = (memoire(context)?.totalMem ?: 0L) >= MEMOIRE_TOTALE
 
     /** Téléchargée, et pas mise de côté après un plantage. */
     fun estPrete(context: Context): Boolean = ModeleOreille.estPret(context) && prefs(context).getInt(K_PANNES, 0) < PANNES_MAX
 
     /** Assez de mémoire pour la garder à côté de l'écoute en ligne. */
-    fun aLaise(context: Context): Boolean = chargee || runCatching {
-        ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.let { !it.lowMemory && it.availMem > MEMOIRE_CONFORT }
-    }.getOrDefault(false)
+    fun aLaise(context: Context): Boolean = chargee || memoire(context)?.let { !it.lowMemory && it.availMem > MEMOIRE_CONFORT } == true
+
+    private fun memoire(context: Context): ActivityManager.MemoryInfo? = runCatching {
+        ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
+    }.getOrNull()
 
     /** @return faux si elle n'a pas pu se charger */
     suspend fun prechauffer(context: Context): Boolean = verrou.withLock { charger(context) != null }
 
     /** @return ce qui a été dit, puis les autres lectures ; `null` si l'oreille est en panne, vide si personne n'a parlé */
-    suspend fun ecrire(context: Context, son: ShortArray, mots: List<Pair<String, Float>> = emptyList()): List<String>? = verrou.withLock {
+    suspend fun ecrire(context: Context, son: ShortArray, mots: List<MotAttendu> = emptyList()): List<String>? = verrou.withLock {
         val m = charger(context) ?: return null
         val debut = SystemClock.elapsedRealtime()
         // Un calcul commencé ne s'arrête pas en route : le moteur ne doit pas être rendu pendant ce temps.
@@ -67,9 +75,8 @@ object OreilleTelephone {
         }
     }
 
-    private fun attendus(m: Parakeet, mots: List<Pair<String, Float>>): NomsAttendus = noms?.takeIf { it.first == mots }?.second
-        ?: NomsAttendus(mots.flatMap { (mot, poids) -> setOf(mot, mot.lowercase()).map { m.morceaux.decouper(it) to poids } }.filter { it.first.isNotEmpty() })
-            .also { noms = mots to it }
+    private fun attendus(m: Parakeet, mots: List<MotAttendu>): NomsAttendus = noms?.takeIf { it.first == mots }?.second
+        ?: NomsAttendus.de(mots, m.morceaux).also { noms = mots to it }
 
     private suspend fun charger(context: Context): Parakeet? {
         garder()

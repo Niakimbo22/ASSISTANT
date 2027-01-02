@@ -4,15 +4,15 @@ import com.nico.assistant.core.moteur.Phrase
 import com.nico.assistant.core.noms.Phonetique
 
 /** D'où vient une phrase écrite. */
-enum class Ouie {
+enum class Ouie(val nom: String) {
     /** Google, en direct ou en réécoutant le son. */
-    GOOGLE,
+    GOOGLE("Google"),
 
     /** Parakeet, sur le téléphone. */
-    TELEPHONE,
+    TELEPHONE("sur le téléphone"),
 
     /** Le moteur vocal d'Android, comme avant. */
-    ANDROID
+    ANDROID("Android")
 }
 
 /** Ce qui a été entendu : la meilleure écriture, puis les autres. */

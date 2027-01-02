@@ -34,10 +34,13 @@ class Morceaux(lignes: List<String>) {
     }
 
     fun texte(jetons: List<Int>): String = jetons.joinToString("") { textes[it] }.replace(DEBUT, ' ').trim()
+        // « dix-huit », écrit moitié en lettres, moitié en chiffres.
+        .replace(DIX) { "1${it.groupValues[1]}" }
 
     private companion object {
         /** « ▁ » marque le début d'un mot. */
         const val DEBUT = '▁'
+        val DIX = Regex("(?i)(?<![\\p{L}\\d-])dix[ -]([789])(?!\\d)")
         val ICI = Regex("[▁a-zA-Z0-9àâäéèêëîïôöùûüÿçœæÀÂÄÉÈÊËÎÏÔÖÙÛÜŸÇŒÆñáíóúÑÁÍÓÚ .,!?'’:;%€$&+/()-]+")
     }
 }

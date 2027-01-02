@@ -11,7 +11,7 @@ import java.math.RoundingMode
  */
 internal object Calcul {
 
-    private val AVANT = Regex("^(?:combien (?:ca )?(?:font|fait|vaut|valent)|ca fait combien|c est combien|c est quoi(?: le resultat de)?|quel est le resultat de|calcule(?: moi)?|dis moi(?: combien (?:font|fait))?|donne moi le resultat de|le resultat de) ")
+    private val AVANT = Regex("^(?:combien (?:ca )?(?:font|fait|vaut|valent|c est)|ca fait combien|c est combien|c est quoi(?: le resultat de)?|quel(?:le)? est (?:le resultat de|la reponse a)|calcule(?: moi)?|dis moi(?: combien (?:font|fait|ca fait|c est))?|donne moi le resultat de|le resultat de) ")
     private val APRES = Regex(" (?:(?:ca |cela )?(?:fait|font|donne) (?:combien|quoi)|c est combien|c est quoi|egale?(?: a)?(?: combien| quoi)?|=)$")
     private val OPERATIONS = listOf(
         Regex("(?:multiplie par|fois|[x×*])") to "*", Regex("(?:divise par|[/÷:])") to "/", Regex("(?:plus|\\+)") to "+", Regex("(?:moins|[-−–])") to "-", Regex("% (?:de|des|d)") to "%"
@@ -21,7 +21,10 @@ internal object Calcul {
     /** @param dit la phrase d'origine : les signes « × » et « % » comptent. `null` si ce n'est pas un calcul entier. */
     fun repondre(dit: String): String? {
         var t = TextNormalizer.stripAccents(dit.lowercase()).replace(Regex("['’?!\\u00A0\\u202F]"), " ").trimEnd('.', ' ')
-        t = t.replace(Regex("(\\d)\\s?[,.]\\s?(\\d)"), "$1.$2").replace(Regex("([x×*/÷+−–%=])"), " $1 ").replace(Regex("(?<=\\d)\\s?-\\s?(?=\\d)"), " - ")
+        // « dix-sept » : un seul nombre, pas dix moins sept.
+        t = t.replace(Regex("(?<=[a-z])-(?=[a-z])"), " ")
+        // Un « x » entre deux nombres multiplie ; celui de « six » et de « deux », non.
+        t = t.replace(Regex("(\\d)\\s?[,.]\\s?(\\d)"), "$1.$2").replace(Regex("((?<![a-z])x(?![a-z])|[×*/÷+−–%=])"), " $1 ").replace(Regex("(?<=\\d)\\s?-\\s?(?=\\d)"), " - ")
         t = t.replace(Regex("\\s+"), " ").trim()
         t = t.replace(Regex("\\bpour ?cents?\\b"), "%")
         t = AVANT.replace(APRES.replace(t, ""), "").trim()

@@ -270,6 +270,10 @@ class TalosIa(
             else -> listOf(actuel) + candidats.filter { it.nom != actuel.nom }
         }
 
+        // De tête, un modèle raconte l'actualité de l'an dernier, et choisir de chercher lui prend une seconde de plus : droit à Google.
+        val droitAGoogle = !pose && ordre.first().carrure == Carrure.GRANDE && Personnalite.estDActualite(phrase)
+        if (droitAGoogle) parGoogle(ordre.first(), phrase, suivi, parole)?.let { return it }
+
         var derniere: ErreurCerveau? = null
         for (cerveau in ordre) {
             try {
@@ -297,7 +301,7 @@ class TalosIa(
                 if (!e.repliPossible) break
                 if (cerveau.carrure == Carrure.GRANDE) {
                     suivi(EtapeIa.Relais(cerveau.nom, e))
-                    chercherSansLui(cerveau, phrase, suivi, parole)?.let { return it }
+                    if (!droitAGoogle && Personnalite.demandeUnFait(phrase)) parGoogle(cerveau, phrase, suivi, parole)?.let { return it }
                 }
             }
         }
@@ -308,18 +312,22 @@ class TalosIa(
     }
 
     /**
-     * Gemini ne répond plus en conversation, mais la recherche Google passe par un autre modèle, qui
-     * a souvent encore de la place. Pour un fait, elle vaut bien mieux que la petite IA du téléphone.
+     * La recherche Google répond seule, sans passer par la conversation. Pour l'actualité, et quand Gemini ne
+     * répond plus : elle passe par un autre modèle, qui a souvent encore de la place.
+     * @return `null` si elle n'a rien trouvé de sûr
      */
-    private suspend fun chercherSansLui(cerveau: Cerveau, phrase: String, suivi: (EtapeIa) -> Unit, parole: Parole): ResultatIa? {
-        if (!env.enLigne() || !Personnalite.demandeUnFait(phrase)) return null
+    private suspend fun parGoogle(cerveau: Cerveau, phrase: String, suivi: (EtapeIa) -> Unit, parole: Parole): ResultatIa? {
+        if (!env.enLigne()) return null
         suivi(EtapeIa.Agit("Je cherche sur Internet", null, surPlace = true))
         // « Et elle est où ? » ne veut rien dire tout seul.
         val avant = fil.lastOrNull()?.let { (lui, toi) -> "Juste avant, il a demandé « ${lui.take(RAPPEL_COURT)} » et on lui a répondu « ${toi.take(RAPPEL_COURT)} ». Sa question maintenant : " }.orEmpty()
         val texte = env.demanderAGoogle(avant + phrase)?.let(::nettoyer)?.takeIf { it.isNotBlank() } ?: return null
+        Chrono.premiersMots(cerveau.nom)
         parole.phrase(texte)
         fil.addLast(phrase to texte)
         while (fil.size > MAX_FIL) fil.removeFirst()
+        // Le cerveau de la conversation n'a rien vu de tout ça : un autre prendra la suite, à qui le fil sera rappelé.
+        fermerSession()
         dernierUsage = horloge()
         aRouvrir = true
         return ResultatIa(

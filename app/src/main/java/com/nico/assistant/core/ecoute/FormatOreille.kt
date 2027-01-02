@@ -72,19 +72,38 @@ internal object FormatOreille {
         return "$debut $suite"
     }
 
-    /** Combien de temps se passer de ce modèle ; 0 : ce n'est pas lui, c'est la ligne. */
-    fun pause(code: Int, raison: String): Long {
-        val r = raison.lowercase()
-        return when {
-            code == 429 || "quota" in r || "exhausted" in r || "rate limit" in r -> 10 * 60_000L
-            code == 404 || "not found" in r || "not supported" in r -> 24 * 3_600_000L
-            code == 401 || code == 403 || "api key" in r || "permission" in r -> 30 * 60_000L
-            // Demande refusée telle quelle : inutile d'insister à chaque phrase.
-            code == 400 || code == 1007 || code == 1008 -> 60 * 60_000L
-            code in 500..599 || code == 1011 || code == 1013 -> 60_000L
-            else -> 0L
+    private enum class Souci(val pauseMs: Long, val dit: String) {
+        QUOTA(10 * 60_000L, "Quota gratuit atteint pour le moment"),
+        RETIRE(24 * 3_600_000L, "Google a retiré ce modèle d'écoute"),
+        CLE(30 * 60_000L, "Clé Gemini refusée"),
+
+        /** Demande refusée telle quelle : inutile d'insister à chaque phrase. */
+        REFUS(60 * 60_000L, "Google a refusé ma demande"),
+        SURCHARGE(60_000L, "Google est surchargé"),
+
+        /** Ce n'est pas le modèle, c'est la ligne. */
+        LIGNE(0L, "La connexion a lâché");
+
+        companion object {
+            fun de(code: Int, raison: String): Souci {
+                val r = raison.lowercase()
+                return when {
+                    code == 429 || "quota" in r || "exhausted" in r || "rate limit" in r -> QUOTA
+                    code == 404 || "not found" in r || "not supported" in r -> RETIRE
+                    code == 401 || code == 403 || "api key" in r || "permission" in r -> CLE
+                    code == 400 || code == 1007 || code == 1008 -> REFUS
+                    code in 500..599 || code == 1011 || code == 1013 -> SURCHARGE
+                    else -> LIGNE
+                }
+            }
         }
     }
+
+    /** Combien de temps se passer de ce modèle ; 0 : ce n'est pas lui, c'est la ligne. */
+    fun pause(code: Int, raison: String): Long = Souci.de(code, raison).pauseMs
+
+    /** Pour les réglages : de quoi comprendre pourquoi Google n'écoute pas. */
+    fun expliquer(code: Int, raison: String): String = Souci.de(code, raison).dit + if (code > 0) " (code $code)" else ""
 
     /** Google en accepte mille, mais conseille d'en rester à une centaine. */
     private const val MOTS_MAX = 200

@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.speech.SpeechRecognizer
 import com.nico.assistant.core.ecoute.Carnet
 import com.nico.assistant.core.ecoute.Ecoutes
+import com.nico.assistant.core.ecoute.MotAttendu
 import com.nico.assistant.core.moteur.RepertoireAndroid
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.noms.MotAppris
@@ -92,9 +93,9 @@ object Vocabulaire {
     fun pourGoogle(context: Context): List<String> = soufflees(context).google
 
     /** Pour l'oreille du téléphone : tout son carnet, rien ne sort d'ici. */
-    fun pourTelephone(context: Context): List<Pair<String, Float>> = soufflees(context).telephone
+    fun pourTelephone(context: Context): List<MotAttendu> = soufflees(context).telephone
 
-    private class Soufflees(val cle: Any, val google: List<String>, val telephone: List<Pair<String, Float>>)
+    private class Soufflees(val cle: Any, val google: List<String>, val telephone: List<MotAttendu>)
 
     @Volatile
     private var soufflees: Soufflees? = null
@@ -127,6 +128,11 @@ object Vocabulaire {
     /** Internet a lâché pendant une écoute : on reste sur le téléphone quelques minutes. */
     fun internetALache() {
         coupureJusqua = SystemClock.elapsedRealtime() + COUPURE_MS
+    }
+
+    /** Le téléphone est passé à un autre réseau : celui qui avait lâché ne compte plus. */
+    fun internetAChange() {
+        coupureJusqua = 0L
     }
 
     /** Écoute précise voulue, et Internet vraiment là : sinon le moteur échouerait au lieu d'écouter. */

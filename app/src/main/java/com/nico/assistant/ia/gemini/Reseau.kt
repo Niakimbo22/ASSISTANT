@@ -85,13 +85,16 @@ object Reseau {
     /**
      * Du Wi-Fi à la 5G, les connexions ouvertes ne mènent plus nulle part : s'en servir laissait Gemini
      * muet jusqu'au délai, et Talos disait qu'il ne répondait pas.
+     *
+     * @return vrai si le réseau n'est plus le même
      */
     @Synchronized
-    fun verifier(context: Context) {
+    fun verifier(context: Context): Boolean {
         val actuel = runCatching { context.getSystemService(ConnectivityManager::class.java).activeNetwork?.networkHandle }.getOrNull() ?: 0L
-        if (actuel == dernier) return
+        if (actuel == dernier) return false
         dernier = actuel
         couper()
+        return true
     }
 
     /** Seules les connexions qui ne servent pas se ferment : une réponse en cours va jusqu'au bout. */

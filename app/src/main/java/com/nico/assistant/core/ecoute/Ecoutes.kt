@@ -68,8 +68,21 @@ object Ecoutes {
             "Réveille-moi|Rappelle-moi|Minuteur|Alarme|Réveil|Note|Ajoute|Cherche|Emmène-moi|Talos|en haut-parleur|en visio|Wi-Fi|Bluetooth|mode avion|ne pas déranger|volume|luminosité|lampe|playlist"
         ).split('|')
 
+    /**
+     * Comment s'ouvre un ordre. Une phrase qui commence par « Mais le… » est bien plus courante en français
+     * que « Mets le… » : sans ce coup de pouce, l'oreille choisissait la première une fois sur quatre.
+     *
+     * Mesuré sur 93 ordres de vraies personnes : 77 bien commencés sans, 85 avec. Et sur 40 phrases pièges
+     * (« mais la question, c'est… », « mes clés sont où ») : aucune changée en ordre.
+     */
+    internal val DEBUTS = (
+        "Mets le|Mets la|Mets l'|Mets les|Mets un|Mets une|Mets du|Mets de|Mets des|Mets en|Mets ce|Mets cette|Mets ça|Mets mon|Mets ma|Mets mes|Mets-moi|Mets pause|Mets à|" +
+            "Coupe le|Coupe la|Coupe les|Coupe l'|Baisse le|Baisse la|Baisse un|Monte le|Monte la|Monte un|Éteins la|Éteins le|Éteins les|Allume la|Allume le|Allume les|Joue"
+        ).split('|')
+
     internal const val POIDS_APPRIS = 2f
     internal const val POIDS_NOM = 1.8f
     internal const val POIDS_APPLI = 1.2f
     internal const val POIDS_ORDRE = 0.7f
+    internal const val POIDS_DEBUT = 1.1f
 }

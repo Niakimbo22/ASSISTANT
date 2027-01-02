@@ -4,7 +4,7 @@ Talos comprend n'importe quelle phrase, choisit seul les actions du téléphone,
 
 ## Parcours d'une phrase
 
-1. Le micro transcrit la phrase (STT Android, comme avant).
+1. Talos écoute la phrase avec ses propres oreilles (voir « Ses oreilles ») ; à défaut, le moteur vocal d'Android, comme avant.
 2. **Voie express** : un raccourci sûr, puis le **moteur interne** (voir plus bas). Tout de suite, sans IA ni réseau, même en pleine conversation.
 3. Sinon, la phrase part à l'IA (`ia/TalosIa`) :
    - le cerveau répond avec du texte et/ou des appels d'outils ;
@@ -23,11 +23,13 @@ Demande de Nico : « appelle papa » ne doit pas passer par Gemini. `MoteurInter
 - **Rien ne part vers quelqu'un sans un « oui »** : appel, SMS, WhatsApp, et raccourcis qui en contiennent, que la demande vienne du moteur ou de l'IA (`EnvironnementIa.verifier`). La question dit le nom exact du carnet d'adresses et la carte affiche le numéro. Deux contacts du même nom : Talos demande lequel, par la fin du numéro.
 - **Haut-parleur** : « appelle papa en haut-parleur ».
 - **Rappels et réveils** : « rappelle-moi à 18 h de sortir le linge », « réveille-moi à 7 h tous les lundis », minuteurs nommés ou nus (« 10 minutes », « un chrono de 5 minutes »). « Baisse à fond » coupe le son.
-- **`Oreille`** : si la phrase telle quelle ne donne rien, le moteur relit avec les confusions courantes du moteur vocal (« mais un réveil » → « mets », « étaient la lampe » → « éteins »), puis essaie les autres transcriptions si elles *sonnent* pareil. Jamais sur un texte libre (message, note, recherche) : ce que l'utilisateur dicte n'est pas corrigé.
+- **`Oreille`** : si la phrase telle quelle ne donne rien, le moteur relit avec les confusions courantes de la dictée (« mais un réveil » → « mets », « étaient la lampe » → « éteins »), puis essaie les autres écritures de la même voix : « Couple Wi-Fi » → « Coupe le Wi-Fi », tant qu'un son sur quatre au plus les sépare. Mesuré sur 1 937 vraies phrases qui n'étaient pas des ordres : aucune prise à tort de plus. Jamais sur un texte libre (message, note, recherche) : ce que l'utilisateur dicte n'est pas corrigé.
 - **Gestes** : « retourne à l'accueil », « retour », « montre mes notifications », « verrouille le téléphone » (accessibilité).
 - **Négation** : « n'appelle pas papa » ne lance jamais le raccourci « appelle {contact} » (`MatchEngine`).
 - **Questions simples, dites n'importe comment** (`QuestionsSimples`, 02/01/2027, après « à quelle heure elle est ma prochaine alarme » en mode avion) : alarmes, minuteurs, heure, date, batterie, appels manqués, messages. L'ordre des mots ne compte pas : le mot du sujet, un signe de question, et rien d'autre que des mots connus. Réservé à ce qui ne fait que lire. Si Clock ne répond pas ou n'est pas autorisée, `ProchainReveil` lit ce qu'Android annonce.
-- **Calculs** (`Calcul`) : « 12 fois 8 », « 20 % de 45 ». Gemma a répondu 64 au premier.
+- **Calculs** (`Calcul`) : « 12 fois 8 », « 20 % de 45 ». Gemma a répondu 64 au premier. Jusqu'au 02/01/2027, le « x » de « six », « dix » et « deux » passait pour une multiplication : tout calcul écrit en lettres partait à l'IA.
+- **Dates** (`Calendrier`, 02/01/2027) : « le 14 juillet tombe quel jour », « combien de jours avant Noël », « c'est quand Pâques », « on sera quel jour dans trois semaines ». Fêtes mobiles et changement d'heure compris. Une IA devine les jours de la semaine, le téléphone les compte.
+- **L'heure ailleurs** (`Ailleurs`, 02/01/2027) : « quelle heure est-il à Tokyo », « combien de décalage avec New York ». Les fuseaux d'Android, heure d'été comprise. Un pays à plusieurs fuseaux donne deux villes. Ajouter un lieu : un mot dans `TABLE`.
 - **S'il manque quelque chose** (durée, heure, homonyme, message), Talos le demande et comprend la réponse sans l'IA.
 - **Face aux raccourcis** (`Arbitrage`) : ceux de l'utilisateur passent d'abord. Ceux livrés avec l'app et jamais modifiés laissent la main au moteur, comme les phrases très larges (« mets {titre} » n'attrape plus « mets un minuteur »).
 - **Réponses** (choix de Nico) : muet quand ça se voit ou s'entend (lampe, volume, pause, appli), phrase très courte sinon, avec une formule selon le ton une fois sur trois (`StyleReponse`). Un échec est toujours dit.
@@ -47,16 +49,22 @@ Demande de Nico (26/12/2026) : des expressions qui le font rire, comprises sans 
 - **Doom** : son père. Même question que « appelle papa » avant d'appeler ; un vrai contact de ce nom passe avant.
 - **Sieste** : le minuteur favori de Clock nommé « Sieste » (demande `lancerFavori`), sinon vingt minutes.
 
-### Ordre ou vraie question (`Personnalite.faitReflechir`)
+### Vite, puis il se corrige (`CerveauGemini.courir`, `Relecture`)
 
-Flash-Lite avec la réflexion au minimum répond en une seconde, mais se trompe sur des questions simples (retour de Nico, 31/12). Depuis, à la voix :
+Choix de Nico (02/01/2027), après des réponses trop lentes, absentes ou fausses. Jusque-là, une vraie question partait d'abord aux modèles Flash : vingt réponses gratuites par jour chacun, et 2 à 12 secondes avant le premier mot. À la voix, depuis :
 
-- **un ordre** (« allume la lampe ») garde ce modèle ;
-- **une vraie question** passe par `ModeGemini.QUESTIONS`, réflexion légère (`SessionCerveau.exigeante`). Sans abonnement, Google ne donne qu'une vingtaine de réponses par jour à chaque modèle Flash : on passe au suivant, puis aux Flash-Lite, qui réfléchissent un peu eux aussi. Un quota du jour épuisé n'est redemandé qu'après minuit, heure de Californie ;
-- sans un mot après 3,5 s, un Flash-Lite est interrogé en parallèle ; douze secondes au plus ;
-- un modèle malin qui refuse la demande (400) rend la main au rapide.
+1. **Le plus rapide répond** : `ModeGemini.RAPIDE`, des Flash-Lite (premier mot en 0,4 s environ, 500 réponses par jour chacun), puis les Gemma hébergées par Google (des milliers par jour).
+2. **Une course** : sans un mot après 1,1 s (1,9 s quand il compte ou réfléchit un peu), la même question part aussi à un deuxième modèle, puis à un troisième. Un sur deux passe par une autre connexion (`TransportHttp.renfort`) : si la première est morte, l'autre ne l'est pas. Le premier qui parle gagne, les autres sont coupés. Sept secondes au plus, neuf pour une question.
+3. **Une réponse vide ou illisible** ne devient plus « Je préfère ne pas répondre à ça » : le modèle suivant essaie. Un vrai refus reste un refus (`FormatGemini.estUnRefus`).
+4. **Un modèle plus malin relit** (`TalosIa.relire`, quinze secondes au plus) ce qui se vérifie : un fait, un calcul (`Personnalite.seVerifie`). Juste : rien ne se passe. Faux : « Je me corrige. … », dans la foulée s'il parle encore, sinon dès qu'il s'est tu (`AssistantPipeline.corrections`). S'il a déjà enchaîné, l'IA le lui dit au début de la réponse suivante, pendant une minute.
 
-Il ne cherche en ligne que ce qui change ou se vérifie. Une recherche ratée ne se raconte plus : il répond avec ce qu'il sait.
+- **Une action qui se voit** (« mets du Jul ») ne repasse plus par le cerveau pour la phrase de fin : une seconde de gagnée (`SessionCerveau.conclure`).
+- **L'actualité** (`Personnalite.estDActualite`) part droit à la recherche Google : de tête, un modèle raconte l'an dernier.
+- **La température n'est plus forcée** pour Gemini 3 et après : Google demande de laisser celle d'origine, la baisser fait tourner en rond.
+- Un appel d'outil commencé par un modèle et fini par un autre portait une signature refusée (erreur 400) : elle est remplacée par celle que Google prévoit pour ça.
+- Un quota du jour épuisé n'est redemandé qu'après minuit, heure de Californie.
+
+Il ne cherche en ligne que ce qui change ou se vérifie. Une recherche ratée ne se raconte pas : il répond avec ce qu'il sait.
 
 ### Courte ou complète (`Personnalite.veutTout`)
 
@@ -66,9 +74,15 @@ Il ne cherche en ligne que ce qui change ou se vérifie. Une recherche ratée ne
 
 « Vas-y, rappelle-les », « réessaie », « encore » : la dernière chose faite sur le téléphone se refait tout de suite, sans IA, pendant cinq minutes. Un appel ou un message redemande son « oui ». Si l'IA a répondu entre-temps, la phrase est pour elle.
 
-### L'attente
+### L'attente (`tts/naturelle/Patience`, `ClipsAttente`)
 
-À la voix, Gemini a huit secondes pour son premier mot, tous modèles confondus (`PREMIER_MOT_MS`). Après quatre secondes de blanc, Talos dit « Une seconde ». Si Gemma prend le relais, il prévient que c'est plus lent.
+« Une seconde » se calculait pendant que la réponse arrivait, puis se faisait couper au milieu d'un mot : c'était la voix bizarre d'une demi-seconde. Choix de Nico (02/01/2027) :
+
+- rien avant 3,5 secondes, puis toutes les 5 secondes : **un son doux et une phrase courte, chacun son tour**. L'attente suivante commence par l'autre ;
+- les phrases sont calculées d'avance et gardées : elles partent tout de suite, et ne sont jamais coupées. La réponse suit ;
+- toute voix coupée (il lui parle par-dessus, il ferme la carte) s'éteint en 90 millisecondes au lieu de claquer.
+
+Si Gemma prend le relais, il le dit.
 
 ## Les cerveaux (`ia/Cerveau.kt`)
 
@@ -85,8 +99,8 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 
 **Internet marche, mais Gemini ne répond pas** (02/01/2027 : un fait divers de Grenoble, et Gemma a répondu « Je ne sais pas ce que tu veux dire »). Dans l'ordre :
 
-1. Une coupure de connexion est retentée une fois (`COUPURE_MS`). Pour une question, deux modèles muets passent la main à deux autres, par une connexion neuve ; avant, Talos abandonnait là.
-2. Une question sur le monde (`Personnalite.demandeUnFait`) part directement à la recherche Google (`TalosIa.chercherSansLui`), qui passe par un autre modèle. Sa réponse se dit telle quelle.
+1. Une coupure de connexion est retentée une fois (`COUPURE_MS`), et la course passe par une deuxième connexion. Du Wi-Fi à la 5G, les connexions sont rouvertes (`Reseau.verifier`) : s'en servir laissait Gemini muet jusqu'au bout.
+2. Une question sur le monde (`Personnalite.demandeUnFait`) part à la recherche Google (`TalosIa.parGoogle`), qui passe par un autre modèle. Sa réponse se dit telle quelle.
 3. Sinon, Gemma. Si elle ne connaît pas l'événement, elle dit que Gemini n'a pas répondu (`Personnalite.SANS_GEMINI`).
 
 La cause (code, modèle, silence ou coupure) est écrite dans l'historique de l'appli, même quand Gemma a répondu : ce jour-là, elle n'était notée nulle part.
@@ -139,22 +153,43 @@ Choix de Nico : l'inoffensif pour tout le monde, tout le reste s'il reconnaît s
 
 Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `core/pipeline/Chrono` (journal `NICO_IA`, et affiché dans Réglages › Intelligence › Rythme).
 
-- **Fin de parole** (`core/stt/FinDeParole`) : plus de mot nouveau et micro retombé au bruit de fond pendant 0,7 s (réglable) → on conclut, sans attendre la marge d'Android. Phrase en suspens (« envoie un message à… ») : 2,5 fois plus de temps.
+- **Fin de parole** : 0,7 s de silence (réglable). Avec ses oreilles (`core/ecoute/FinDePhrase`), c'est la voix qui compte, pas les mots : dès 280 ms de blanc, la phrase se fait écrire, et le texte est déjà là quand le silence est confirmé. Avec le moteur d'Android (`core/stt/FinDeParole`), plus de mot nouveau et micro retombé au bruit de fond. Phrase en suspens (« envoie un message à… ») : 2,5 fois plus de temps.
 - **Gemini en flux** (`streamGenerateContent`, SSE) : `DecoupeurPhrases` sort chaque phrase dès qu'elle est complète, et la voix la dit pendant que la suite s'écrit. Réflexion interne au minimum (`thinkingConfig`), avec repli si le modèle le refuse.
-- **Deux modèles en course** (`CerveauGemini.courir`) : si le premier n'a pas dit un mot au bout de 1,8 s (modèle gratuit surchargé), la même question part au suivant. Le premier qui commence à répondre gagne, l'autre est coupé, et le lent est évité 90 s.
-- **Connexion** : gardée ouverte d'une question à l'autre, et ouverte dès que l'écoute commence.
+- **Jusqu'à trois modèles en course** : voir « Vite, puis il se corrige ». Un modèle trop lent est évité 90 s.
+- **Connexion** (`ia/gemini/Reseau`, OkHttp) : gardée ouverte d'une question à l'autre, et ouverte dès que l'écoute commence.
 - **Voix** : première phrase en 5 étapes, les suivantes en 8.
 - **Une seule carte par demande** : `AssistantState.Running.heard` garde la question affichée pendant qu'il cherche ou agit ; seule la légende change (`ListeningIsland.Demande`, vérifié image par image par `CarteStableTest`).
 - **Repli sur Gemma** : après une panne, Gemini est redemandé au bout de 30 s (5 min pour un quota), avec les derniers échanges en rappel. Avant, Gemma restait en place jusqu'à la fin de la conversation.
 
+## Ses oreilles (`core/ecoute/`)
+
+Demande de Nico (02/01/2027) : « il comprend encore mal certains mots ». Jusque-là, Talos n'avait que le moteur vocal d'Android, et le début des phrases se perdait pendant que le micro passait de l'un à l'autre. Ses choix : Google à chaque phrase quand il y a Internet, les noms de ses contacts soufflés (jamais un numéro), et une oreille précise dans le téléphone.
+
+| Oreille | Quand | Comment |
+|---|---|---|
+| **Google** (`OreilleGoogle`) | avec son accord, Internet et une clé Gemini | `gemini-transcribe-live-1`, en direct : le son part pendant qu'il parle, le texte est fini 0,1 à 0,4 s après |
+| **Le téléphone** (`OreilleTelephone`) | sans Internet, si Google lâche, ou s'il bute sur un nom | Parakeet, 660 Mo téléchargés une fois. Mesures et banc d'essai : `outils/oreille/LISEZMOI.md` |
+| **Android** (`SpeechManager`) | ni l'une ni l'autre | comme avant |
+
+- **Talos tient le micro du premier au dernier mot** (`EcouteMaison`). La veille lui passe le sien tout ouvert, avec la dernière seconde de son (`RelaisMicro`) : « Talos, appelle Maman » se dit d'une traite. Après sa réponse, il écoute dès son dernier mot, et trie son propre écho.
+- **Qui a raison** (`Arbitre`) : Google sur les mots, le téléphone sur les noms. « Appelle Élise » chez Google et « Appelle Maëlys » sur le téléphone, avec Maëlys dans le carnet : c'est Maëlys.
+- **Les mots soufflés** (`Carnet`) : à Google, 200 au plus, ceux qu'il écrirait mal (un « Thomas » n'en a pas besoin) ; au téléphone, tout le carnet, qui n'en sort pas, et la façon dont s'ouvre un ordre.
+- **Internet lâche en pleine phrase** : le téléphone l'écrit, sinon Gemini réécoute le son d'un bloc, sinon Android. Ensuite, trois minutes sans Internet pour l'écoute.
+- **Un bruit, ou « Talos » tout seul** : il continue d'écouter, sans rouvrir le micro.
+- **La musique se met en pause** le temps de la phrase, puis reprend (`FocusEcoute`).
+- **Accord** (`ChoixEcoute`) : demandé une fois, à la première vraie question, ou par un bouton dans « Quoi de neuf ». Sinon, Réglages › Intelligence, Compréhension : la dernière panne de Google s'y lit, et « Rythme » dit quelle oreille a entendu la dernière phrase.
+- **Pas vérifié** : ni avec une vraie clé, ni sur un vrai téléphone. Le protocole est testé face à un faux Google (`OreilleGoogleTest`) ; `GeminiVraiTest` l'essaie pour de vrai, avec une clé d'essai.
+
 ## Comprendre la dictée
 
-- **Vocabulaire soufflé** (`core/stt/Vocabulaire`, Android 13+) : prénom, applis et contacts sont donnés au moteur vocal, qui les préfère à un mot voisin. Les contacts restent de côté si l'écoute ne peut pas se faire sur le téléphone.
+Ce qui suit vaut pour toutes les oreilles, sauf mention contraire.
+
+- **Vocabulaire soufflé** (`core/stt/Vocabulaire`, Android 13+) : prénom, applis et contacts sont donnés au moteur vocal d'Android, qui les préfère à un mot voisin. Les contacts restent de côté si l'écoute ne peut pas se faire sur le téléphone.
 - **Le résultat complet** est attendu jusqu'à 1,2 s après la fin de la phrase (0,5 s avant), au lieu de garder un texte partiel.
 - **L'IA** reçoit jusqu'à trois autres transcriptions, et demande en cas de doute.
-- **Noms rares** (`core/noms`) : `Phonetique` donne le même code à « Deklan », « Déclan » et « des clans ». Un contact ou un proche qui sonne pareil donne une autre lecture de la phrase, essayée par le moteur interne et proposée à l'IA ; la phrase d'origine reste. Un mot appris en corrigeant Talos (outil `retenir_mot`, après un « oui ») est remplacé d'office. Les contacts ne partent pas avec l'écoute en ligne ; un nom de contact peut partir à Gemini s'il sonne comme ce qui vient d'être dit.
+- **Noms rares** (`core/noms`) : `Phonetique` donne le même code à « Deklan », « Déclan » et « des clans ». Un contact ou un proche qui sonne pareil donne une autre lecture de la phrase, essayée par le moteur interne et proposée à l'IA ; la phrase d'origine reste. Un mot appris en corrigeant Talos (outil `retenir_mot`, après un « oui ») est remplacé d'office. Un nom de contact peut partir à Gemini s'il sonne comme ce qui vient d'être dit.
 - **Ponctuation** (demande de Nico, 24/12) : `EXTRA_ENABLE_FORMATTING` la demande à Android 13+ (en priorité rapide, soignée quand il dicte un message ou explique un réflexe). En contrepartie, Android ne rend alors que deux textes, avec et sans ponctuation, au lieu de cinq variantes. Si le moteur vocal n'en met pas, `Ponctuation` s'en charge pour les messages et les notes, sur le téléphone, avec des règles prudentes qui ne changent aucun mot.
-- **Réécouter en cas de doute** (choix de Nico, 24/12, après « Bouc émissaire ») :
+- **Réécouter en cas de doute** (choix de Nico, 24/12, après « Bouc émissaire »), quand Google n'écoutait pas déjà :
   - `core/stt/Doute` cherche les indices d'une erreur : mots seuls sans contexte, sens d'un mot demandé, moteur vocal qui hésite ou note un mot faible (Android 14+), phrase redite, « non, j'ai dit… ». Une demande comprise en entier par le moteur interne n'est jamais réécoutée, sauf un titre de chanson.
   - `ReecouteGemini` envoie le son à `gemini-transcribe-1` (gratuit, avec les mots appris en `customVocabulary`), relayé après 1,5 s ou en cas de refus par un modèle Flash-Lite. 5 s au plus, puis Talos répond à ce qu'il avait entendu.
   - Le son n'existe que si Talos tient le micro (voix apprise et partage accepté). Sinon, l'IA peut appeler l'outil `reecouter` : Talos fait redire la phrase, et l'enregistre lui-même (`SpeechManager.enregistrer`) sans repasser par le moteur vocal.
@@ -162,7 +197,8 @@ Temps entre la fin de la phrase et le premier son de la réponse, mesuré par `c
   - **Accord** : demandé une fois, au premier doute (`ChoixReecoute`). Jamais pour la voix d'un autre, ni téléphone verrouillé sans voix reconnue, ni pour une réponse sur ses proches.
   - Mesuré avec un autre moteur vocal (Vosk) et trois voix de synthèse : 11 ratés repérés sur 15, et 2 réécoutes inutiles sur 60 phrases courantes. Pas mesuré avec le moteur de Google, ni avec une vraie clé.
 - **Internet lâche** pendant l'écoute précise : Talos demande de répéter et reste sur le téléphone 3 minutes.
-- **Écoute précise** (coupée par défaut) : transcription en ligne. Le son quitte alors le téléphone.
+- **« Non, j'ai dit… »** : avec Google, la phrase redite est la bonne ; l'ancienne est oubliée et la correction retenue. S'il répète la même phrase, c'est la réponse qui n'allait pas : l'IA en est prévenue.
+- **Écoute précise** (coupée par défaut) : la transcription en ligne d'Android. Le son quitte alors le téléphone. Ne se propose plus quand Talos a ses oreilles.
 - **Mémoire** : Talos relit ce qu'il va noter et attend un « oui » (choix de Nico, après un « Clermont-Ferrand » mal entendu).
 - **Prénom** (`tts/Prononciation`) : plusieurs écritures à écouter, la voix lit celle choisie, l'écran ne change pas.
 
@@ -185,7 +221,7 @@ Demande de Nico (25/12). Ils se choisissent sur la carte (`ChoixMode`) et dans R
 
 | Mode | Il | Talos | Cerveau |
 |---|---|---|---|
-| Voix | parle | répond à voix haute, avec ou sans le texte (`Prefs.texteVisible`) | ordre : Flash-Lite, réflexion minimale ; vraie question : Flash, réflexion légère |
+| Voix | parle | répond à voix haute, avec ou sans le texte (`Prefs.texteVisible`) | Flash-Lite, réflexion minimale (légère pour un calcul), puis relecture par un modèle Flash |
 | Texte | parle | écrit, sans parler | Flash, réflexion moyenne (`CerveauGemini.pose`) |
 | Écrire | écrit | écrit, sans parler | pareil |
 
@@ -249,6 +285,7 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 - **Le son** (`core/voix/MicroPartage`) : Talos tient le micro et passe le son au moteur vocal (`EXTRA_AUDIO_SOURCE`, Android 13+). Tous les moteurs ne l'acceptent pas : la séance se termine par un test, en lui repassant une phrase enregistrée. S'il échoue, l'écoute reste comme avant et la reconnaissance est coupée.
 - **Jamais sourd** : si le moteur ne rend rien en direct alors qu'on a parlé, Talos lui repasse la phrase entière. Deux fois de suite, une phrase claire incomprise ou un plantage en pleine écoute : il lui rend le micro pour de bon et l'écrit dans « Ta voix » (`EcoutePartageeTest`).
 - **Phrase dite par-dessus Talos** : avec le son partagé, son début est renvoyé au moteur vocal au lieu d'être perdu.
+- **Avec ses propres oreilles**, Talos tient toujours le micro : sa voix apprise suffit, sans ce partage ni son test.
 - Ça personnalise, **ça ne protège pas** : un enregistrement ou une voix proche peut tromper le modèle.
 
 ## Écrans
@@ -261,7 +298,8 @@ Demande de Nico : quand Talos reconnaît sa voix, il sait que c'est lui ; sinon 
 
 - **Statistiques de Microsoft retirées** : depuis la 1.32, ONNX Runtime ajoute au manifeste un `TelemetryInitializer` (envoi de statistiques, 36 Mo chargés à chaque ouverture sur le fil d'affichage). `AndroidManifest.xml` le retire, `BibliothequesTest` vérifie qu'aucune bibliothèque n'en remet un.
 - La clé Gemini est dans `talos_ia.xml`, un fichier exclu de la sauvegarde Google. La mémoire est dans `talos_memoire.xml`.
-- En gratuit, Google peut utiliser les échanges faits avec Gemini : l'accueil le dit.
+- En gratuit, Google peut utiliser les échanges faits avec Gemini : l'accueil le dit. Avec « M'écouter avec Google », il reçoit aussi le son de ses phrases et jusqu'à 200 noms et mots : la question et les réglages le disent.
+- L'oreille du téléphone n'envoie rien. Ses pannes sont comptées dans `talos_oreille.xml` : deux plantages au chargement, et elle est mise de côté jusqu'à « Réessayer ».
 
 ## Voix naturelle
 
@@ -289,7 +327,7 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 
 - **Fermé = muet** : quitter la carte ou l'appli (accueil, récents, verrouillage, balayage) coupe la voix et le micro (`AssistantSession.quitter`). Seule exception : Talos vient lui-même d'ouvrir une appli, il a six secondes pour finir sa confirmation. La carte ne se referme jamais pendant qu'il parle.
 - **Écran verrouillé** : le bouton power (assistant par défaut) n'affiche pas la carte par-dessus le verrou, sinon n'importe qui pourrait appeler ou écrire. À décider avec Nico.
-- **Musique** (`tts/FocusVoix`) : elle baisse pendant que Talos parle, puis remonte.
+- **Musique** (`tts/FocusVoix`) : elle baisse pendant que Talos parle, puis remonte. Pendant qu'il écoute, elle se met en pause.
 - **Coupure à la voix** (`core/interruption`) : une voix dépasse l'écho de Talos → il baisse le son, écoute 0,6 à 1,6 s, compare à la voix apprise et ne se tait qu'au-dessus du taux choisi (70 % par défaut). Sinon il remonte le son. Après deux fausses alertes, il vérifie sans baisser.
 - **Voix non apprise** : il ne juge que le volume, c'est bien moins fiable dehors.
 - Repères mesurés sur dix voix de synthèse avec un reste d'écho ; jamais sur un vrai téléphone. Les dernières mesures s'affichent dans les réglages, un toucher ajuste le taux.
@@ -299,7 +337,7 @@ Demande de Nico : l'appli doit marcher chez quelqu'un qui n'y connaît rien (« 
 
 But de Nico : remplacer Gemini, pas seulement lancer des applis.
 
-- **Recherche** (`Recherche`) : une demande à part à Gemini avec `google_search`. Sur une clé gratuite, il ne reste que 2.5 Flash-Lite, et pour ceux qui s'en servaient déjà : Google a coupé 2.5 Flash le 1er décembre 2026, et les suivants demandent une clé payante. Une réponse sans source est refusée. Sinon, Wikipédia, avec les mots du sujet et non la phrase entière ; une page dont le titre n'en parle pas est écartée (elle rendait « Mask Singer » pour un Burger King), et on ne lui demande ni horaires, ni prix, ni nouvelles du jour.
+- **Recherche** (`Recherche`) : une demande à part à Gemini avec `google_search`. L'actualité y va directement (voir « Vite, puis il se corrige »). Sur une clé gratuite, il ne reste que 2.5 Flash-Lite, et pour ceux qui s'en servaient déjà : Google a coupé 2.5 Flash le 1er décembre 2026, et les suivants demandent une clé payante. Une réponse sans source est refusée. Sinon, Wikipédia, avec les mots du sujet et non la phrase entière ; une page dont le titre n'en parle pas est écartée (elle rendait « Mask Singer » pour un Burger King), et on ne lui demande ni horaires, ni prix, ni nouvelles du jour.
 - **Autour de toi** (`LieuxProches`, outil `lieux_proches`) : enseignes et services les plus proches, avec distance, adresse, téléphone et horaires. Données d'OpenStreetMap par l'API Overpass, sans clé, deux serveurs. `Horaires` ne lit que les formes sûres. Les pastilles ouvrent l'itinéraire.
 - **Ouvert, vraiment ?** (`GoogleMaps`, 01/01/2027, après un Intermarché donné ouvert un jour férié) : les trois premiers magasins trouvés sont vérifiés sur Google Maps, par l'outil `googleMaps` de Gemini 2.5 Flash-Lite, le seul gratuit (500 par jour). Ne compte que s'il a vraiment lu une fiche. Sans lui, un jour férié dont la fiche ne dit rien, l'IA ne voit plus les horaires habituels (prévenue, elle répondait « oui » quand même) : « sans doute fermé » pour un magasin le 1er janvier, le 1er mai et à Noël, « je ne sais pas » sinon, avec la fiche Google Maps à toucher. Pas vérifié avec une vraie clé.
 - **Position** (`core/position`) : demandée par la fenêtre d'Android à la première recherche, lue seulement à ce moment-là, jamais gardée. OpenStreetMap la reçoit arrondie à 100 m, Open-Meteo à 1 km ; Gemini ne reçoit pas sa position, mais la commune, et le nom, l'adresse et la place des magasins trouvés. Le service d'écoute a le type « position » quand elle est autorisée, sinon Android la cache appli fermée.

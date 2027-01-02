@@ -43,6 +43,14 @@ class RelectureTest {
     }
 
     @Test
+    fun `ce qui a pu changer la semaine derniere`() {
+        for (p in listOf("qui est le président du Brésil en ce moment ?", "qui a gagné le match hier soir ?", "c'est quoi les dernières nouvelles", "il y a pas eu une histoire à Grenoble avec un avion ?", "quand sort GTA 6 ?", "combien coûte une Switch 2 ?", "quel est le prix de l'essence ?"))
+            assertTrue(p, Personnalite.estDActualite(p))
+        for (p in listOf("quelle est la capitale de l'Australie ?", "pourquoi le ciel est bleu ?", "allume la lampe", "raconte-moi une histoire", "qui a peint la Joconde ?", "c'est quoi mon prochain rendez-vous ?"))
+            assertFalse(p, Personnalite.estDActualite(p))
+    }
+
+    @Test
     fun `une seule chose a faire`() {
         for (p in listOf("remets-moi le son que j'écoutais", "baisse un peu la luminosité", "lance la playlist du matin")) assertTrue(p, Personnalite.uneSeuleChose(p))
         for (p in listOf("mets un minuteur et lance du rock", "ouvre Maps puis emmène-moi chez Papa", "si je dors, coupe le son", "coupe le son pendant une heure")) assertFalse(p, Personnalite.uneSeuleChose(p))

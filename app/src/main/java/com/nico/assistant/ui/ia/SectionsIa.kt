@@ -38,7 +38,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.apprentissage.Sorte
+import com.nico.assistant.core.ecoute.Ecoutes
 import com.nico.assistant.core.ecoute.ModeleOreille
+import com.nico.assistant.core.ecoute.OreilleGoogle
 import com.nico.assistant.core.ecoute.OreilleTelephone
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.pipeline.Chrono
@@ -372,6 +374,7 @@ fun SectionModes() {
 /** Le rythme de la conversation : quand il répond, et comment on le coupe. */
 @Composable
 fun SectionRythme(reglages: ReglagesIa) {
+    val context = LocalContext.current
     val colors = Ios.colors
     var reactivite by remember { mutableStateOf(Reactivite.de(reglages.reactivite)) }
     var interruption by remember { mutableStateOf(reglages.interruption) }
@@ -379,7 +382,7 @@ fun SectionRythme(reglages: ReglagesIa) {
     IosSection(
         header = "Rythme",
         footer = temps?.let {
-            "Dernière réponse en ${secondes(it.total)} : écoute ${secondes(it.ecoute)}, ${it.nomCerveau} ${secondes(it.cerveau)}, voix ${secondes(it.voix)}."
+            "Dernière réponse en ${secondes(it.total)} : écoute (${it.oreille}) ${secondes(it.ecoute)}, ${it.nomCerveau} ${secondes(it.cerveau)}, voix ${secondes(it.voix)}."
         } ?: "Après ta prochaine question à Talos, son temps de réponse s'affichera ici."
     ) {
         row {
@@ -394,7 +397,7 @@ fun SectionRythme(reglages: ReglagesIa) {
                     when (reactivite) {
                         Reactivite.RAPIDE -> "Il répond après 0,7 s de silence."
                         Reactivite.NORMALE -> "Il répond après 1,1 s : tu peux chercher tes mots."
-                        Reactivite.PATIENTE -> "Android décide quand tu as fini. Le plus lent."
+                        Reactivite.PATIENTE -> if (remember { Ecoutes.aLesSiennes(context) }) "Il répond après 1,6 s de silence. Le plus lent." else "Android décide quand tu as fini. Le plus lent."
                     },
                     style = IosType.footnote, color = colors.secondaryLabel, modifier = Modifier.padding(top = 8.dp)
                 )
@@ -532,12 +535,14 @@ fun SectionEcoute() {
     var google by remember { mutableStateOf(reglages.ecoute == ChoixEcoute.TOUJOURS) }
     var precise by remember { mutableStateOf(prefs.ecoutePrecise) }
     var reecoute by remember { mutableStateOf(reglages.reecoute == ChoixReecoute.OUI) }
+    val souci by OreilleGoogle.souci.collectAsState()
     val oreille by ModeleOreille.etat.collectAsState()
     var enPanne by remember { mutableStateOf(OreilleTelephone.enPanne(context)) }
     val memoire = remember { Reentendus.de(context) }
     val appris by memoire.tous.collectAsState()
     LaunchedEffect(Unit) { ModeleOreille.rafraichir(context) }
     val surPlace = oreille is Paquet.Etat.Pret && !enPanne
+    val supportee = remember { OreilleTelephone.supportee(context) }
     IosSection(
         header = "Compréhension",
         footer = when {
@@ -551,16 +556,16 @@ fun SectionEcoute() {
         row {
             IosRow(
                 title = "M'écouter avec Google",
-                subtitle = if (reglages.cleGemini.isBlank()) "Il me faut d'abord ta clé Gemini" else "À chaque phrase, quand il y a Internet",
+                subtitle = if (reglages.cleGemini.isBlank()) "Il me faut d'abord ta clé Gemini" else souci?.takeIf { google }?.let { "La dernière fois : $it" } ?: "À chaque phrase, avec Internet",
                 icon = { IosIconTile(Symbols.TravelExplore, colors.blue) },
                 accessory = IosAccessory.Switch(google) { google = it; reglages.ecoute = if (it) ChoixEcoute.TOUJOURS else ChoixEcoute.NON }
             )
         }
-        row {
+        if (surPlace || supportee) row {
             when {
                 surPlace -> IosRow(
                     title = "Oreille du téléphone",
-                    subtitle = "Prête, même sans Internet",
+                    subtitle = "Prête, même sans Internet · Parakeet, de NVIDIA",
                     icon = { IosIconTile(Symbols.HearingFilled, colors.green) },
                     trailing = { IosBarButton(text = "Supprimer", onClick = { ModeleOreille.supprimer(context) }, color = colors.red) }
                 )
@@ -571,7 +576,7 @@ fun SectionEcoute() {
                     icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
                     trailing = { IosBarButton(text = "Réessayer", onClick = { OreilleTelephone.reessayer(context); enPanne = false }) }
                 )
-                else -> LignePaquet(ModeleOreille, oreille, "Oreille du téléphone", "Oreille du téléphone", "Me comprendre sans Internet · ${ModeleOreille.TAILLE_ANNONCEE} en Wi-Fi", colors.green)
+                else -> LignePaquet(ModeleOreille, oreille, "Oreille du téléphone", "Oreille du téléphone", "Sans Internet · ${ModeleOreille.TAILLE_ANNONCEE} en Wi-Fi", colors.green)
             }
         }
         // Google écoute déjà tout : le reste ne servirait qu'en son absence.
@@ -586,7 +591,7 @@ fun SectionEcoute() {
         if (!google && !surPlace) row {
             IosRow(
                 title = "Écoute précise",
-                subtitle = "Le moteur vocal d'Android, avec Internet",
+                subtitle = "Par Android, avec Internet",
                 icon = { IosIconTile(Symbols.GraphicEq, colors.teal) },
                 accessory = IosAccessory.Switch(precise) { precise = it; prefs.ecoutePrecise = it }
             )

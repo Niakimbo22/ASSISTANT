@@ -96,7 +96,7 @@ android {
                 // Miroir Google de Maven Central pour les fichiers Android de Robolectric : plus
                 // fiable depuis les runners GitHub que Maven Central lui-même.
                 test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
-                listOf("oreille", "gemini").forEach { cle -> project.findProperty(cle)?.let { test.systemProperty(cle, it) } }
+                project.findProperty("oreille")?.let { test.systemProperty("oreille", it) }
                 if (project.hasProperty("captures")) {
                     test.systemProperty("captures", "1")
                     test.systemProperty("robolectric.graphicsMode", "NATIVE")

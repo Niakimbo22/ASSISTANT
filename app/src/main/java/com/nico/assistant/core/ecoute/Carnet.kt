@@ -43,11 +43,12 @@ internal object Carnet {
         return (siens.map { it.trim() } + rares.take(CONTACTS_GOOGLE) + jeux.take(APPLIS_GOOGLE)).filter { it.length >= 2 }.distinctBy { it.lowercase() }
     }
 
-    fun pourTelephone(siens: List<String>, contacts: List<String>, applis: List<String>): List<Pair<String, Float>> {
+    fun pourTelephone(siens: List<String>, contacts: List<String>, applis: List<String>): List<MotAttendu> {
         val noms = contacts.take(CONTACTS_TELEPHONE).map(::propre).flatMap { nom -> listOf(nom) + nom.split(' ').filter { it.length >= 3 && Phrase.normer(it) !in PETITS } }
-        return (siens.map { it.trim() to Ecoutes.POIDS_APPRIS } + noms.map { it to Ecoutes.POIDS_NOM } +
-            applis.take(APPLIS_TELEPHONE).map { propre(it) to Ecoutes.POIDS_APPLI } + Ecoutes.ORDRES.map { it to Ecoutes.POIDS_ORDRE })
-            .filter { it.first.length >= 3 }.distinctBy { it.first.lowercase() }
+        return (siens.map { MotAttendu(it.trim(), Ecoutes.POIDS_APPRIS) } + noms.map { MotAttendu(it, Ecoutes.POIDS_NOM) } +
+            applis.take(APPLIS_TELEPHONE).map { MotAttendu(propre(it), Ecoutes.POIDS_APPLI) } + Ecoutes.ORDRES.map { MotAttendu(it, Ecoutes.POIDS_ORDRE) } +
+            Ecoutes.DEBUTS.map { MotAttendu(it, Ecoutes.POIDS_DEBUT, enTete = true) })
+            .filter { it.mot.length >= 3 }.distinctBy { it.mot.lowercase() }
     }
 
     private const val APPELS_LUS = 600

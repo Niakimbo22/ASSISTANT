@@ -38,6 +38,8 @@ import com.nico.assistant.core.matching.TextNormalizer
 import com.nico.assistant.core.stt.Ponctuation
 import com.nico.assistant.data.model.ActionSpec
 import com.nico.assistant.ncos.AppNcos
+import java.time.Instant as Moment
+import java.time.ZoneId
 import java.util.Calendar
 
 /** Une chose à faire, déjà comprise : l'action du catalogue, ses paramètres, et ce qu'on en dira. */
@@ -142,8 +144,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
     }
 
     /**
-     * @param alternatives autres transcriptions, essayées seulement quand un nom n'a pas été
-     * retrouvé : « appelle Papin » → « appelle papa »
+     * @param alternatives autres écritures de la même voix, essayées quand la première n'est pas un ordre :
+     * « Couple Wi-Fi » → « Coupe le Wi-Fi »
      * @param musique appli musique d'un raccourci, à défaut du réglage de l'app
      */
     fun comprendre(entendu: String, alternatives: List<String>, instant: Instant, musique: String? = null): Comprehension? {
@@ -186,7 +188,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
         }
 
         fun demande(phrase: Phrase): Comprehension? {
-            val debut = Politesse.sansDebut(phrase)
+            val debut = Politesse.sansMilieu(Politesse.sansDebut(phrase))
             if (debut.vide) return null
             // Avant les messages : « dis bonjour à mes potes » n'en est pas un.
             reference(Politesse.sansFin(debut))?.let { return it }
@@ -246,7 +248,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
             return demande(Phrase.de("$verbe ${apres.brut(ponctuation = true)}"))?.takeIf { it.commandes.firstOrNull()?.libre != true }
         }
 
-        private fun negation(n: String) = Regex("\\b(?:pas|jamais|sauf|sans)\\b").containsMatchIn(n.replace("ne pas deranger", ""))
+        private fun negation(n: String) = Regex("\\b(?:pas|jamais|sauf|sans)\\b").containsMatchIn(n.replace("ne pas deranger", "")) && !TITRE_NEGATIF.matches(n)
 
         private fun simple(p: Phrase): Comprehension? {
             val n = p.norme
@@ -256,6 +258,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
             PhrasesUtiles.comprendre(p, repertoire, instant.maintenant)?.let { return Comprehension(it) }
             QuestionsSimples.comprendre(n, repertoire.ncos(), repertoire, instant.maintenant)?.let { return Comprehension(it) }
             Calcul.repondre(p.brut())?.let { return Comprehension(Commande("Calcul", reponse = it)) }
+            Calendrier.repondre(n, Moment.ofEpochMilli(instant.maintenant).atZone(ZoneId.systemDefault()).toLocalDate())?.let { return Comprehension(Commande("Calendrier", reponse = it, duMoment = true)) }
+            Ailleurs.repondre(p, instant.maintenant)?.let { return Comprehension(Commande("Heure ailleurs", reponse = it, duMoment = true)) }
             return (info(n) ?: bascule(n) ?: reglage(n) ?: relier(p) ?: volume(n) ?: luminosite(n) ?: lecture(n) ?: capture(n) ?: geste(n))?.let(::Comprehension)
                 ?: minuteur(p) ?: rappel(p) ?: reveil(n) ?: appel(p) ?: itineraire(p)
                 ?: reglages(n)?.let(::Comprehension) ?: appli(n) ?: maMusique(p) ?: titre(p)?.let(::Comprehension)
@@ -507,12 +511,12 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 val (_, change) = ecart(v.groupValues[1], v.groupValues[2], pas = 15) ?: return null
                 return regler(null, change, if (change!!.startsWith("+")) "Plus fort." else "Moins fort.")
             }
-            val m = Regex("(?:($PLUS|$MOINS|$REGLER) )?(un peu )?(?:le |la |du )?(?:son|volume|musique)(?: (?:du son|du telephone|de la musique|(?:de la |des |de l )(sonnerie|notifications?|alarme|reveil)))?(?: (.+))?").matchEntire(n)
-            if (m == null) {
-                if (Regex("(?:mets? )?(?:la musique |le son )?(?:un peu )?plus fort").matches(n)) return regler(null, "+15", "Plus fort.")
-                if (Regex("(?:mets? )?(?:la musique |le son )?(?:un peu )?moins fort").matches(n)) return regler(null, "-15", "Moins fort.")
-                return null
+            PLUS_FORT.matchEntire(n)?.let { v ->
+                val monte = (v.groupValues[2] == "plus") == (v.groupValues[3] in setOf("fort", "haut"))
+                val (_, change) = ecart(if (monte) "monte" else "baisse", v.groupValues[1], pas = 15) ?: return null
+                return regler(null, change, if (monte) "Plus fort." else "Moins fort.")
             }
+            val m = Regex("(?:($PLUS|$MOINS|$REGLER) )?(?:juste )?(un peu |un petit peu |encore (?:un peu )?)?(?:le |la |les |du |l )?(?:son|volumes?|musique|audio)(?: (?:du son|de la musique|$DE_L_APPAREIL|(?:de la |des |de l )(sonnerie|notifications?|alarme|reveil)))?(?: (.+))?").matchEntire(n) ?: return null
             val sortie = when (m.groupValues[3]) {
                 "sonnerie" -> SetVolumeAction.STREAM_RING
                 "notification", "notifications" -> SetVolumeAction.STREAM_NOTIFICATION
@@ -574,8 +578,13 @@ class MoteurInterne(private val repertoire: Repertoire) {
         }
 
         private fun titre(p: Phrase): Commande? {
-            val m = Regex("($METTRE|$PASSER|jou(?:e|er|es)|lanc(?:e|er|es)|ecout(?:e|er)|(?:fais|faire) ecouter)(?: (?:moi|nous))? (.+)").matchEntire(p.norme) ?: return null
+            val m = Regex("($METTRE|$PASSER|jou(?:e|er|es)|lanc(?:e|er|es)|ecout(?:e|er)|entendre|(?:fais|faire) ecouter)(?: (?:moi|nous))? (.+)").matchEntire(p.norme) ?: return null
             var quoi = p.sous(m.groups[2]!!.range)
+            // « un peu de Céline Dion »
+            val peu = Regex("^un (?:petit )?peu (?:de la |de l |de |du |des |d )(?=.)").find(quoi.norme)
+            peu?.let { quoi = quoi.depuis(it.range.last + 1) }
+            // « joue au poker avec moi » : un jeu.
+            if (Regex("\\bavec (?:moi|nous)$").containsMatchIn(quoi.norme)) return null
             var app = musique
             Regex("^(.+) sur (.+)$").find(quoi.norme)?.let { s ->
                 Noms.appli(s.groupValues[2], applis, strict = true)?.let {
@@ -591,15 +600,21 @@ class MoteurInterne(private val repertoire: Repertoire) {
             // « la chanson X », « de la musique de X », « du X » : c'est de la musique, à coup sûr.
             val marque = Regex("^(?:(?:la |une |le |un |l |des |de la |les |ma |mon )?(?:chansons?|musiques?|morceaux?|titres?|albums?|playlists?|sons?)(?: (?:de|d|du|des))?) (?=.)").find(quoi.norme)
             val du = Regex("^(?:du|des) (?=.)").find(quoi.norme)
+            // « de la pop » : sans l'article, la recherche trouve mieux.
+            val article = Regex("^(?:de la|de l) (?=.)").find(quoi.norme)
             // « une chanson triste » : le mot « chanson » aide la recherche, il reste.
             val genre = marque?.let { Regex("^(?:une?|des) \\w+ $").find(it.value) }
-            val titre = quoi.depuis(genre?.value?.let { it.indexOf(' ') + 1 } ?: (marque ?: du)?.let { it.range.last + 1 } ?: 0)
+            val titre = quoi.depuis(genre?.value?.let { it.indexOf(' ') + 1 } ?: (marque ?: du ?: article)?.let { it.range.last + 1 } ?: 0)
+                // « ma chanson préférée de Jacques Brel » : lui seul sait laquelle, l'appli connaît Jacques Brel.
+                .let { t -> Regex("^(?:preferee?s?|favorite?s?) (?:de |du |des |d )(?=.)").find(t.norme)?.let { t.depuis(it.range.last + 1) } ?: t }
             val verbe = m.groupValues[1]
             val t = titre.norme
             if (PAS_UN_TITRE_FIN.containsMatchIn(t) || Regex("(?:de )?(?:la )?musique").matches(t)) return null
             if (marque == null) {
                 // « Écoute, papa arrive » : à l'impératif, on parle le plus souvent à Talos.
                 if (verbe == "ecoute" && du == null) return null
+                // « je veux entendre parler français », « … la mer »
+                if (verbe == "entendre" && du == null && peu == null && article == null) return null
                 if (Regex(" en | haut parleur$|\\bdans (?:le|la|les|l|mon|ma|mes) ").containsMatchIn(t)) return null
                 // « lance X » sans appli X ni mot « musique » : trop vague. « mets la table » aussi.
                 if (verbe.startsWith("lanc") || PAS_UN_TITRE.containsMatchIn(t) || t.split(' ').first() in CHOSES) return null
@@ -756,6 +771,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 quand = "${it.groupValues[1]} $quand"
                 quoi = quoi.sous(0 until it.range.first)
             }
+            // « la réunion de demain à 10 h » : « la réunion », pas « la réunion de ».
+            Regex(" (?:de|du|d|pour)$").find(quoi.norme)?.let { quoi = quoi.sous(0 until it.range.first) }
             return heureDe(quand, quoi = quoi.brut())
         }
 
@@ -1092,7 +1109,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
                 // « note » tout seul, ou « note ça », ne dit pas quoi noter.
                 return if (m.value.trim() == "note") null else Comprehension(Precision("Je note quoi ?", dictee = true) { dit -> dit.trim().takeIf { it.isNotEmpty() }?.let(::noter) })
             }
-            if (Regex("^(?:bien )?(?:ca|cela|ceci|moi|sur|le devoir|mon|ce que|de|du|des|d)\\b").containsMatchIn(texte.norme)) return null
+            if (Regex("^(?:bien )?(?:ca|cela|ceci|moi|sur|le devoir|mon|ce que|de|du|des|d)\\b|\\b(?:dans|sur|a) (?:mon|ma|mes|l|la) (?:agenda|calendrier|listes?)\\b").containsMatchIn(texte.norme)) return null
             return noter(texte.brut(ponctuation = true))
         }
 
@@ -1198,8 +1215,8 @@ class MoteurInterne(private val repertoire: Repertoire) {
 
         val LIAISONS = Regex(" (?:et puis|et ensuite|et apres|puis|ensuite|et) ")
 
-        const val METTRE = "(?:re)?(?:mets?|mettre|mettes)"
-        const val OUVRIR = "(?:ouvr(?:e|es|ir)|lanc(?:e|es|er)|demarr(?:e|es|er))"
+        const val METTRE = "(?:re)?(?:mets?|mettre|mettes|mettez)"
+        const val OUVRIR = "(?:ouvr(?:e|es|ir|ez)|lanc(?:e|es|er|ez)|demarr(?:e|es|er|ez))"
         const val ALLUMER = "(?:r?allum(?:e|es|er|ez)|(?:re)?activ(?:e|es|er|ez)|$METTRE|(?:passe|passer) en|ouvre)"
         const val ETEINDRE = "(?:etein(?:s|t|dre|gnes?)|desactiv(?:e|es|er|ez)|coup(?:e|es|er|ez)|arret(?:e|es|er|ez)|enlev(?:e|es|er)|retir(?:e|es|er)|ferm(?:e|es|er)|quitt(?:e|er))"
         const val PLUS = "(?:(?:re)?mont(?:e|es|er|ez)|augment(?:e|es|er|ez)|hauss(?:e|er))"
@@ -1257,13 +1274,22 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val PAS_UN_APPAREIL = setOf("a", "au", "aux", "de", "du", "des", "d", "quand", "et", "ou", "pour", "dans", "sur", "si", "avec", "sans", "puis", "apres", "avant", "que", "qui", "dont", "tu", "je", "il", "elle", "est", "sont")
         val MUSIQUE = setOf(ActionType.PLAY_MUSIC_SEARCH, ActionType.MEDIA_CONTROL)
 
+        /** « joue Ne me quitte pas », « mets la chanson Sans contrefaçon » : la négation est dans le titre, pas dans l'ordre. */
+        val TITRE_NEGATIF = Regex(
+            "(?:$METTRE|jou(?:e|er|es)|lanc(?:e|er|es)|ecouter|$PASSER)(?: moi)? (?:(?:la chanson|le titre|le morceau) (?:sans|jamais|pas(?! (?:trop|si|tres))|ne|n(?! importe)) .+|(?:ne|n(?! importe)) (?!pas ).+ (?:pas|jamais)(?: .+)?)"
+        )
+
         val HEURE = Regex("(?:(?:c est )?quelle heure(?: il est| est il| est ce qu il est)?|il est quelle heure|(?:c est quoi |donne(?: moi)? |dis moi |me donner |donner |dire )?l heure(?: qu il est)?|(?:dis moi |me dire |dire )quelle heure il est|(?:tu as|t as) l heure)")
         val DATE = Regex("(?:(?:on est|nous sommes) (?:quel jour|le combien)|quel jour (?:on est|sommes nous|est on|est ce qu on est|on est aujourd hui|sommes nous aujourd hui)|(?:quelle est |c est quoi |donne(?: moi)? )?(?:la )?date(?: d aujourd hui| du jour)|(?:quelle est|c est quoi|donne(?: moi)?) la date|quelle date (?:on est|sommes nous)|on est quel jour aujourd hui|on est le combien aujourd hui|le combien on est)")
         val BATTERIE = Regex("(?:(?:il (?:me|te) reste |j ai |tu as |t as )?combien (?:de |d )?(?:batterie|charge)(?: il (?:me|te) reste| j ai| reste t il| tu as)?|(?:quel est |c est quoi |donne(?: moi)? )?(?:le |mon |ton )?(?:niveau|pourcentage|etat) (?:de (?:la |ma |ta )?)?batterie|combien il (?:me|te) reste de batterie|(?:il me |il te )?reste combien de batterie)")
         val JOURS = listOf("dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi")
         val MOIS = listOf("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre")
 
-        val SON_COUPE = Regex("(?:(?:$ETEINDRE|mute) (?:le (?:son|volume)(?: du telephone)?)|$METTRE (?:le son )?(?:en |sur )?(?:muet|sourdine|mute)|mute)")
+        private const val DE_L_APPAREIL = "(?:(?:du|de mon|de ton|des|de l|de tes|de mes) (?:telephone|portable|hauts? ?parleurs?|enceintes?|appareil|media|multimedia))"
+
+        /** « parle plus fort », « mets la musique un peu moins fort », « le son plus bas » */
+        val PLUS_FORT = Regex("(?:(?:$METTRE|parle(?:r|s)?)(?: moi)? )?(?:(?:la |le |l )?(?:musique|son|volume|audio) )?(?:(un peu|un petit peu|encore|encore un peu|beaucoup|bien) )?(plus|moins) (fort|haut|bas|doucement|doux)")
+        val SON_COUPE = Regex("(?:(?:$ETEINDRE|mute) (?:le (?:son|volume)|l audio)(?: $DE_L_APPAREIL)?|$METTRE (?:(?:le son|le volume|la musique|les hauts? ?parleurs) )?(?:en |sur )?(?:muet|sourdine|mute)|mute)")
         val SON_REMIS = Regex("(?:(?:remets?|remettre|reactiv(?:e|er)|rallum(?:e|er)|retabli(?:s|r)) le (?:son|volume))")
         val SILENCIEUX = Regex("(?:(?:$METTRE|passe|passer|active|activer) (?:(?:le|mon) (?:telephone|portable) )?(?:en |le )?(?:mode )?(?:silencieux|vibreur)|mode (?:silencieux|vibreur)|coup(?:e|er) la sonnerie)")
 
@@ -1273,7 +1299,7 @@ class MoteurInterne(private val repertoire: Repertoire) {
         val PAUSE = Regex("(?:pause|$METTRE (?:$SON )?(?:en |sur )?pause|$METTRE (?:en )?pause (?:a )?$SON|(?:stop|stoppe|stopper|arret(?:e|er|es)|coup(?:e|er|es)) (?:la |ma |cette )?(?:musique|chanson|lecture|video)|pause $SON|fai(?:s|re) pause)")
         val SUIVANT = Regex("(?:(?:$METTRE |pass(?:e|er)(?: a)? |lance )?(?:la |le |au |a la |une? )?(?:musique|chanson|morceau|titre|piste) (?:suivante?|d apres)|pass(?:e|er) (?:la |cette |ce |le )(?:musique|chanson|morceau|titre)|(?:chang(?:e|er)|zapp?e) (?:de |la |cette )?(?:musique|chanson|morceau)|$METTRE (?:une )?autre (?:musique|chanson)|pass(?:e|er) a la suivante|(?:$METTRE |pass(?:e|er) a )?(?:la |celle )(?:suivante|d apres)|chang(?:e|er) de (?:son|titre|morceau)|zapp?e|next)")
         val PRECEDENT = Regex("(?:$METTRE |pass(?:e|er) a |reviens a |revenir a |retourne a )?(?:la |le |au )?(?:musique|chanson|morceau|titre|piste) (?:precedente?|d avant)")
-        val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|es|er)|continu(?:e|er)|(?:re)?demarr(?:e|es|er)|(?:re)?lanc(?:e|es|er)|remets?|remettre)(?: moi)? (?:la |ma |mes |le |les )?(?:musiques?|chansons?|lecture|video)(?: en (?:route|marche|lecture))?|$METTRE (?:moi )?(?:(?:de )?la musique|ma musique|un peu de musique|du son)|lanc(?:e|es|er)(?: moi)? (?:(?:de )?la|ma) musique|jou(?:e|es|er) (?:de la|ma) musique|mets? play)")
+        val REPRENDRE = Regex("(?:(?:reprend(?:s|re)|relanc(?:e|es|er)|continu(?:e|er)|(?:re)?demarr(?:e|es|er)|(?:re)?lanc(?:e|es|er)|remets?|remettre)(?: moi)? (?:la |ma |mes |le |les )?(?:musiques?|chansons?|lecture|video)(?: en (?:route|marche|lecture))?|(?:$METTRE|lanc(?:e|es|er)|jou(?:e|es|er)|pass(?:e|es|er)|balanc(?:e|es|er)|ecouter|entendre)(?: (?:moi|nous))? (?:(?:de )?la musique|ma musique|un peu de musique|une (?:musique|chanson)|quelques (?:musiques|chansons)|du son)|mets? play)")
 
         private val COMME_AVANT = Regex("^(?:reprend|relanc|redemarr|continu|remet)")
 
@@ -1307,7 +1333,13 @@ class MoteurInterne(private val repertoire: Repertoire) {
         const val RAPPELLE = "(?:rappel(?:le|ler|les)|previen(?:s|nes)|prevenir|fai(?:s|re) penser)(?: moi)?"
         val RAPPEL_A = Regex("$RAPPELLE ((?:a|vers|pour|demain|ce soir|cet apres midi) .+?) (?:de|d|que je dois|qu il faut|que) (.+)")
         val RAPPEL_DE_A = Regex("$RAPPELLE (?:de |d |a |que je dois |qu il faut )(.+) ((?:a|vers) .+)")
-        val REVEIL = Regex("(?:reveill(?:e|er|es|ez)(?: moi)?|reveil moi|(?:$METTRE|programm(?:e|er)|regl(?:e|er)|cre(?:e|er)|activ(?:e|er)|ajout(?:e|er)|fai(?:s|re)|lanc(?:e|er))(?: moi)? (?:un |le |mon |une |l )(?:reveil|alarme)|(?:reveil|alarme))(?: (.+))?")
+        val REVEIL = Regex(
+            // « je voudrais me lever à 6 h », « il faut que je me lève à 6 h » : [Politesse] a déjà retiré le début.
+            // « Je me lève à 6 h » tout court raconte sa vie, et ne règle rien.
+            "(?:reveill(?:e|er|es|ez)(?: moi)?|reveil moi|me (?:lever|reveiller)|etre reveillee?|que je (?:me (?:leve|reveille)|sois reveillee?)|lev(?:e|er) moi|" +
+                "(?:(?:$METTRE|programm(?:e|er|es)|regl(?:e|er|es)|cre(?:e|er|es)|activ(?:e|er|es)|ajout(?:e|er|es)|fai(?:s|re)|lanc(?:e|er|es)|defini(?:s|r)|configur(?:e|er)|prevoi(?:s|r)|pos(?:e|er))(?: moi)?(?: en place)? (?:un |le |mon |une |l )|une? )?" +
+                "(?:reveil|alarme)(?: telephonique)?)(?: (.+))?"
+        )
 
         val APPEL = Regex("(?:r?appel(?:le|les|er|ez)?|telephon(?:e|er|es) a|(?:pass(?:e|er)|donne(?:r)?) (?:un )?(?:petit )?(?:coup de (?:fil|telephone|tel)|appel) a|contact(?:e|er|es)|join(?:s|dre|dres)|compos(?:e|er)|(?:lanc(?:e|er)|fai(?:s|re)) un appel (?:a|avec|vers)) (.+)")
         val QUI_EST = listOf(

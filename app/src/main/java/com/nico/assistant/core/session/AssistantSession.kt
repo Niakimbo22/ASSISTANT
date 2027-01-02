@@ -209,7 +209,7 @@ object AssistantSession {
         debutDePhrase = ShortArray(0)
         coupee = null
         alertes = 0
-        Reseau.verifier(appContext)
+        if (Reseau.verifier(appContext)) Vocabulaire.internetAChange()
         // Pendant qu'on parle, la voix naturelle se charge et la connexion à l'IA s'ouvre : la
         // réponse partira sans attente.
         tts.warmUp()

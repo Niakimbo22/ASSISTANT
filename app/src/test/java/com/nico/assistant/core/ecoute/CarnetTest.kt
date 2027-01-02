@@ -41,10 +41,11 @@ class CarnetTest {
 
     @Test
     fun `le telephone, lui, recoit tout, avec les mots de ses ordres`() {
-        val mots = Carnet.pourTelephone(listOf("Wheelie"), listOf("Maman ❤️", "Lucas Wojcik"), listOf("Spotify")).toMap()
+        val mots = Carnet.pourTelephone(listOf("Wheelie"), listOf("Maman ❤️", "Lucas Wojcik"), listOf("Spotify")).associate { it.mot to it.poids }
         assertEquals(setOf("Maman", "Lucas", "Lucas Wojcik", "Wojcik"), mots.filterValues { it == Ecoutes.POIDS_NOM }.keys)
         assertEquals(Ecoutes.POIDS_APPRIS, mots["Wheelie"])
         assertEquals(Ecoutes.POIDS_APPLI, mots["Spotify"])
         assertEquals(Ecoutes.POIDS_ORDRE, mots["Appelle"])
+        assertEquals(Ecoutes.POIDS_DEBUT, mots["Mets le"])
     }
 }

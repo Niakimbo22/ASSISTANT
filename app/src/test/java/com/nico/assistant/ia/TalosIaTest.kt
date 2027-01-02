@@ -734,15 +734,35 @@ class TalosIaTest {
     fun `gemini muet, une question de fait passe par la recherche google avant l IA du telephone`() = runTest {
         val gemini = FauxCerveau("Gemini", listOf(coupe))
         val local = FauxCerveau("Gemma", listOf(txt("Je ne sais pas ce que tu veux dire.")))
-        val env = FauxEnv(listOf(gemini, local), google = "Oui, Morgane, en avril 2026.")
+        val env = FauxEnv(listOf(gemini, local), google = "Léonard de Vinci.")
         val etapes = mutableListOf<EtapeIa>()
-        val r = TalosIa(env).traiter(histoire, suivi = { etapes += it })
-        assertEquals("Oui, Morgane, en avril 2026.", r.texte)
+        val r = TalosIa(env).traiter("qui a peint la Joconde ?", suivi = { etapes += it })
+        assertEquals("Léonard de Vinci.", r.texte)
         assertEquals("Gemini", r.cerveau)
         assertTrue("dite à voix haute", r.dejaDit)
         assertEquals("Gemma n'est pas dérangée", 0, local.ouvertures)
         assertTrue("la cause est notée", etapes.any { it is EtapeIa.Relais && it.cerveau == "Gemini" })
-        assertEquals(listOf(histoire), env.surGoogle)
+        assertEquals(listOf("qui a peint la Joconde ?"), env.surGoogle)
+    }
+
+    @Test
+    fun `l actualite passe droit par Google, et la conversation s en souvient`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(txt("Salut !"), txt("Trois à un.")))
+        val env = FauxEnv(listOf(gemini), google = "Grenoble a gagné deux à zéro.")
+        val ia = TalosIa(env)
+        ia.traiter("salut")
+        val r = ia.traiter("qui a gagné le match de Grenoble hier soir ?")
+        assertEquals("Grenoble a gagné deux à zéro.", r.texte)
+        assertTrue(r.dejaDit)
+        assertFalse("déjà vérifié par Google", r.aRelire)
+        assertEquals("Gemini n'a pas été dérangé", 1, gemini.phrases.size)
+        ia.traiter("raconte-moi la suite")
+        assertTrue(gemini.systemeRecu, "deux à zéro" in gemini.systemeRecu.orEmpty())
+        // Rien trouvé : la conversation prend le relais. Et à l'écrit, un modèle plus malin fait ses propres recherches.
+        val sans = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Je ne sais pas.")))))
+        assertEquals("Je ne sais pas.", TalosIa(sans).traiter("qui a gagné le match de Grenoble hier soir ?").texte)
+        val ecrit = FauxEnv(listOf(FauxCerveau("Gemini", listOf(txt("Voici.")))), google = "x")
+        assertEquals("Voici.", TalosIa(ecrit).traiter("qui a gagné le match de Grenoble hier soir ?", pose = true).texte)
     }
 
     @Test
@@ -751,7 +771,7 @@ class TalosIaTest {
             val env = FauxEnv(listOf(FauxCerveau("Gemini", listOf(coupe)), FauxCerveau("Gemma", listOf(txt("Gemma")))), google = google, internet = internet)
             return TalosIa(env).traiter(phrase).texte to env.surGoogle.size
         }
-        assertEquals("Gemma" to 1, essayer(histoire, null))
+        assertEquals("une seule recherche, pas deux", "Gemma" to 1, essayer(histoire, null))
         assertEquals("Gemma" to 0, essayer("envoie un message à maman pour lui dire que je rentre plus tard ce soir", "x"))
         assertEquals("Gemma" to 0, essayer(histoire, "x", internet = false))
     }

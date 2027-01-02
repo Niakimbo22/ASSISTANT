@@ -3,6 +3,7 @@ package com.nico.assistant.core.ecoute
 import android.util.Log
 import com.nico.assistant.ia.gemini.Reseau
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
@@ -128,6 +129,7 @@ class OreilleGoogle(
                 val recu = FormatOreille.lire(message)
                 if (recu.prete && !prete) {
                     prete = true
+                    _souci.value = null
                     while (enAttente.isNotEmpty()) webSocket.send(enAttente.removeFirst())
                 }
                 if (recu.definitif == null && recu.provisoire == null) return
@@ -153,6 +155,7 @@ class OreilleGoogle(
                 if (webSocket !== socket || fermee) return
                 val pause = FormatOreille.pause(code, raison)
                 Log.w(TAG, "$modele : $code $raison")
+                _souci.value = FormatOreille.expliquer(code, raison)
                 if (pause > 0) EN_PANNE[modele] = horloge() + pause
                 // Refusé avant d'avoir commencé : le son attend encore, un autre modèle peut le prendre.
                 if (!prete && pause > 0 && ++essai < modeles.size) connecter() else perdre("$code $raison")
@@ -171,6 +174,10 @@ class OreilleGoogle(
         /** De la voix juste avant la fin, que Google n'a pas encore eu le temps d'écrire. */
         private const val RECENTE_MS = 900L
         private val EN_PANNE = ConcurrentHashMap<String, Long>()
+        private val _souci = MutableStateFlow<String?>(null)
+
+        /** Pourquoi Google n'a pas pu écouter la dernière fois, pour les réglages ; `null` si tout va bien. */
+        val souci: StateFlow<String?> = _souci
 
         /** Un modèle d'écoute peut servir maintenant. */
         fun disponible(maintenant: Long = System.currentTimeMillis()): Boolean = MODELES.any { (EN_PANNE[it] ?: 0L) <= maintenant }

@@ -51,6 +51,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nico.assistant.core.ecoute.ModeleOreille
+import com.nico.assistant.core.ecoute.OreilleTelephone
+import com.nico.assistant.ia.ChoixEcoute
+import com.nico.assistant.ia.ChoixReecoute
+import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.ui.theme.Ios
 import com.nico.assistant.ui.theme.IosBackground
@@ -74,10 +79,18 @@ class Geste(val titre: String, val fait: String, val utile: (Context) -> Boolean
  * quelque chose de visible : trois à cinq lignes, la liste d'avant est remplacée.
  */
 val NOUVEAUTES: List<Nouveaute> = listOf(
-    Nouveaute("🔁", "Gemini insiste avant de lâcher", "S'il ne répond pas, j'essaie d'autres modèles, puis je cherche directement sur Google"),
-    Nouveaute("🙊", "Plus de réponse à côté", "Mon IA de secours ne connaît pas l'actualité : sans Gemini, elle le dit au lieu de faire semblant de ne pas comprendre"),
-    Nouveaute("🔎", "Pourquoi Gemini a lâché", "La raison exacte est notée dans l'historique"),
-    Nouveaute("✈️", "Je réponds même sans Internet", "Alarmes, batterie, date, appels manqués, calculs : demande comme tu veux")
+    Nouveaute(
+        "👂", "Je te comprends bien mieux", "Google t'écoute en direct, avec les noms de tes contacts, jamais leurs numéros. Parle-moi d'une traite, plus rien ne se perd",
+        Geste("Activer", "Activé", utile = { ReglagesIa(it).run { geminiPossible && ecoute != ChoixEcoute.TOUJOURS } }) {
+            ReglagesIa(it).apply { ecoute = ChoixEcoute.TOUJOURS; reecoute = ChoixReecoute.OUI }
+        }
+    ),
+    Nouveaute(
+        "✈️", "Même sans Internet", "J'ai maintenant ma propre oreille, sur ton téléphone. ${ModeleOreille.TAILLE_ANNONCEE}, une seule fois",
+        Geste("Télécharger en Wi-Fi", "C'est parti", utile = { OreilleTelephone.supportee(it) && !ModeleOreille.estPret(it) }) { ModeleOreille.telecharger(it, wifiSeulement = true) }
+    ),
+    Nouveaute("⚡", "Je réponds tout de suite", "En une ou deux secondes. Un modèle plus malin vérifie derrière, et je me corrige si je me suis trompé"),
+    Nouveaute("🎵", "Fini la voix bizarre", "Quand je réfléchis longtemps : un petit son, ou une courte phrase, jamais coupée")
 )
 
 /** Le temps de lire, avant de pouvoir continuer. */

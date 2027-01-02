@@ -167,7 +167,7 @@ class EcouteMaison(private val oreilles: Oreilles, private val calculs: Coroutin
             oreilles.calme(false)
             val entendu = issue.texte
             if (entendu != null) {
-                Chrono.phraseReconnue(fin.finEstimee)
+                Chrono.phraseReconnue(fin.finEstimee, entendu.oreille.nom)
                 Log.i(TAG, "Entendu (${entendu.oreille}) : ${(listOf(entendu.texte) + entendu.autres).joinToString(" | ")}")
                 val s = son()
                 val qui = oreilles.quiParle?.let { q -> calculs.async { q(s) } }

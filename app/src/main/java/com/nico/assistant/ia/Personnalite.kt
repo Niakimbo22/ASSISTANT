@@ -288,6 +288,16 @@ object Personnalite {
         return n.split(' ').size >= 3 && (phrase.trimEnd().endsWith("?") || INTERROGE.containsMatchIn(n)) && !PAS_UN_FAIT.containsMatchIn(n) && !veutTout(phrase)
     }
 
+    /** Ce qui change d'une semaine à l'autre : un modèle y répond avec ce qu'il a appris il y a des mois. */
+    fun estDActualite(phrase: String): Boolean = demandeUnFait(phrase) && ACTUALITE.containsMatchIn(Phrase.normer(phrase))
+
+    private val ACTUALITE = Regex(
+        "\\b(?:actualites?|actu|news|dernieres? (?:nouvelles?|infos?)|en ce moment|actuel(?:le)?(?:ment)?s?|cette (?:semaine|annee)|ce (?:mois|week end)|recemment|hier|avant hier|ces (?:derniers jours|jours ci)|" +
+            "scores?|(?:a|ont|as|va|vont) (?:gagne|perdu|gagner|battu)|qualifiee?s?|classement|match(?:s|es)?|elections?|elue?s?|premiere? ministre|president|ministre|maire de|champions? |ballon d or|" +
+            "prix (?:de|du|d|des)|coute(?:nt)?|sort(?:ira|ent)? (?:quand|le|en)|quand (?:sort|sortira)|date de sortie|(?:derniere?|nouvel(?:le)?|nouveau) (?:album|saison|film|jeu|iphone|telephone|episode|chanson|clip)|" +
+            "est mort|decedee?|(?:encore|toujours) (?:vivante?|en vie)|une? (?:histoire|accident|incendie|greve|seisme|attentat|affaire|scandale))\\b"
+    )
+
     private val INTERROGE = Regex(
         "^(?:(?:et|mais|ok|bon|du coup|dis|dis moi|talos|au fait|en fait) )*(?:est ce|qui|que|qu|ou|quand|combien|pourquoi|comment|quels?|quelles?|a quelle|de quelle|t as (?:vu|entendu)|" +
             "tu (?:sais|connais|te souviens)|il y a|y a|il n y a|c est (?:quoi|qui|ou|quand)|c etait (?:quoi|qui|ou|quand))\\b"

@@ -3,6 +3,9 @@ package com.nico.assistant.core.ecoute
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ln
 
+/** @param enTete seulement au tout début d'une phrase, où il porte une majuscule : « Mets le », pas « … mais le » */
+data class MotAttendu(val mot: String, val poids: Float, val enTete: Boolean = false)
+
 /**
  * Les mots qu'on souffle à l'oreille du téléphone : ses contacts, ses applis, les ordres courants.
  * Un arbre dit, à chaque bout de mot écrit, si on est en train d'écrire l'un d'eux. Y avancer
@@ -76,5 +79,11 @@ class NomsAttendus(suites: List<Pair<IntArray, Float>>) {
             n = repli[n]
         }
         r
+    }
+
+    companion object {
+        fun de(mots: List<MotAttendu>, morceaux: Morceaux) = NomsAttendus(
+            mots.flatMap { m -> (if (m.enTete) setOf(m.mot) else setOf(m.mot, m.mot.lowercase())).map { morceaux.decouper(it) to m.poids } }.filter { it.first.isNotEmpty() }
+        )
     }
 }
