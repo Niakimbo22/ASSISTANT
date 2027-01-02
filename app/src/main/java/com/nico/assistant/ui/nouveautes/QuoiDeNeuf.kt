@@ -31,7 +31,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -59,8 +63,11 @@ import com.nico.assistant.ui.theme.verrePose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Une nouveauté : un emoji, quelques mots, et une ligne pour dire à quoi ça sert. */
-data class Nouveaute(val emoji: String, val titre: String, val detail: String)
+/** Une nouveauté : un emoji, quelques mots, et une ligne pour dire à quoi ça sert. [geste] : de quoi l'activer sur place. */
+data class Nouveaute(val emoji: String, val titre: String, val detail: String, val geste: Geste? = null)
+
+/** Un petit bouton sous la nouveauté. [utile] : faux si c'est déjà fait, ou impossible sur ce téléphone. */
+class Geste(val titre: String, val fait: String, val utile: (Context) -> Boolean, val faire: (Context) -> Unit)
 
 /**
  * « Quoi de neuf », montré une fois après une mise à jour. À réécrire dans chaque PR qui change
@@ -178,6 +185,7 @@ fun QuoiDeNeufScreen(onFermer: () -> Unit, attendre: Boolean = true, nouveautes:
                         Column(Modifier.weight(1f)) {
                             Text(n.titre, style = IosType.headline, color = colors.label)
                             Text(n.detail, style = IosType.subheadline, color = colors.secondaryLabel)
+                            n.geste?.let { BoutonGeste(it) }
                         }
                     }
                 }
@@ -186,6 +194,23 @@ fun QuoiDeNeufScreen(onFermer: () -> Unit, attendre: Boolean = true, nouveautes:
             BoutonQuiSeRemplit(pret, { lecture.value }, onFermer, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp))
         }
     }
+}
+
+@Composable
+private fun BoutonGeste(geste: Geste) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    val utile = remember { geste.utile(context) }
+    var fait by remember { mutableStateOf(false) }
+    if (!utile) return
+    Text(
+        if (fait) geste.fait else geste.titre,
+        style = IosType.subheadline,
+        color = if (fait) colors.green else colors.accent,
+        modifier = Modifier.padding(top = 8.dp).verrePose(RoundedCornerShape(16.dp), colors.fill)
+            .clickable(enabled = !fait, role = Role.Button) { geste.faire(context); fait = true }
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    )
 }
 
 private val Lumiere = listOf(OrbColors.Blue, OrbColors.Violet, OrbColors.Magenta)

@@ -23,8 +23,12 @@ class TalosIaTest {
     /** Un script : chaque appel à envoyer/rendre sort la réponse suivante (ou lève l'erreur). */
     private class FauxCerveau(
         override val nom: String, private val script: List<Any>,
-        override val carrure: Carrure = if (nom == "Gemini") Carrure.GRANDE else Carrure.PETITE
+        override val carrure: Carrure = if (nom == "Gemini") Carrure.GRANDE else Carrure.PETITE,
+        /** Accepte que Talos conclue à sa place, comme le vrai Gemini. */
+        private val conclut: Boolean = false
     ) : Cerveau {
+        val conclusions = mutableListOf<String>()
+        val exigences = mutableListOf<Boolean>()
         var ouvertures = 0
         val phrases = mutableListOf<String>()
         val rendus = mutableListOf<List<ResultatOutil>>()
@@ -52,6 +56,12 @@ class TalosIaTest {
                     rendus += resultats
                     return suivante()
                 }
+
+                override fun exigeante(oui: Boolean) {
+                    exigences += oui
+                }
+
+                override fun conclure(resultats: List<ResultatOutil>, texte: String): Boolean = conclut.also { if (it) conclusions += texte }
             }
         }
     }
@@ -192,6 +202,47 @@ class TalosIaTest {
         assertEquals(listOf("Laquelle ?"), essai("remets la chanson", appels(relancer), txt("Laquelle ?")).second)
         assertEquals(listOf("Rome."), essai("remets la musique et dis-moi la capitale de l'Italie", appels(relancer), txt("Rome.")).second)
         assertEquals(listOf("Minuteur lancé."), essai("minuteur 5 minutes", appels(MINUTEUR), txt("Minuteur lancé.")).second)
+    }
+
+    @Test
+    fun `fait, et ca se voit, il ne redemande pas quoi dire`() = runTest {
+        fun outil(type: ActionType) = OutilIa("action_${type.name.lowercase()}", "x", libelle = "x", type = type)
+        val outils = OUTILS + listOf(ActionType.MEDIA_CONTROL, ActionType.LAUNCH_APP).map(::outil)
+        suspend fun essai(phrase: String, type: ActionType, ok: Boolean = true): Pair<FauxCerveau, ResultatIa> {
+            val gemini = FauxCerveau("Gemini", listOf(appels(AppelOutil("action_${type.name.lowercase()}")), txt("Et voilà.")), conclut = true)
+            return gemini to TalosIa(FauxEnv(listOf(gemini), outils = outils) { ResultatOutil(it, ok, "détail") }).traiter(phrase)
+        }
+        val (gemini, r) = essai("tu peux me remettre le son que j'écoutais", ActionType.MEDIA_CONTROL)
+        assertEquals(listOf("C'est fait."), gemini.conclusions)
+        assertTrue("un seul aller-retour", gemini.rendus.isEmpty())
+        assertEquals("C'est fait.", r.texte)
+        assertTrue(r.muet)
+        // Là, il reste quelque chose à faire ou à dire.
+        for ((phrase, type) in listOf(
+            "remets le son et dis-moi l'heure" to ActionType.MEDIA_CONTROL, "remets la musique puis baisse le volume" to ActionType.MEDIA_CONTROL,
+            "ouvre Snap sur la conversation de Léa" to ActionType.LAUNCH_APP, "un minuteur de cinq minutes" to ActionType.SET_TIMER
+        )) assertEquals(phrase, 1, essai(phrase, type).first.rendus.size)
+        assertEquals("un échec se raconte", 1, essai("remets le son", ActionType.MEDIA_CONTROL, ok = false).first.rendus.size)
+    }
+
+    @Test
+    fun `un fait donne de tete se relit, pas ce qui vient d un outil ni de l IA du telephone`() = runTest {
+        suspend fun essai(phrase: String, vararg script: Any, nom: String = "Gemini", pose: Boolean = false) = TalosIa(FauxEnv(listOf(FauxCerveau(nom, script.toList())))).traiter(phrase, pose = pose).aRelire
+        assertTrue(essai("quelle est la capitale de l'Australie ?", txt("C'est Canberra.")))
+        assertFalse("à l'écrit, un modèle malin a déjà pris son temps", essai("quelle est la capitale de l'Australie ?", txt("C'est Canberra."), pose = true))
+        assertFalse(essai("quelle est la capitale de l'Australie ?", txt("C'est Canberra."), nom = "Gemma"))
+        assertFalse("il pose une question", essai("qui est le plus grand ?", txt("Entre qui et qui ?")))
+        assertFalse(essai("combien font trois minutes", appels(MINUTEUR), txt("Minuteur lancé.")))
+        assertFalse(essai("raconte-moi une blague", txt("Toc toc.")))
+    }
+
+    @Test
+    fun `seul ce qui se calcule fait reflechir`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(txt("Voilà.")))
+        val ia = TalosIa(FauxEnv(listOf(gemini)))
+        ia.traiter("quelle est la capitale de l'Australie ?")
+        ia.traiter("combien font 17 fois 23")
+        assertEquals(listOf(false, true), gemini.exigences)
     }
 
     @Test

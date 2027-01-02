@@ -39,7 +39,9 @@ data class ResultatIa(
     /** Ce que le cerveau sait de cette réponse, sans le contenu des messages lus. */
     val connu: String = texte,
     /** Tout ce qui a été fait se voit ou s'entend : la réponse s'affiche, sans être dite. */
-    val muet: Boolean = false
+    val muet: Boolean = false,
+    /** Un fait ou un calcul, donné de tête et très vite : un modèle plus malin peut le vérifier. Voir [TalosIa.relire]. */
+    val aRelire: Boolean = false
 )
 
 /** Un outil que l'IA a lancé, et ce que ça a donné. */
@@ -90,6 +92,12 @@ interface EnvironnementIa {
 
     /** Une question posée directement à la recherche Google, sans passer par la conversation. `null` : rien de sûr. */
     suspend fun demanderAGoogle(question: String): String? = null
+
+    /**
+     * Fait relire une réponse par un modèle plus malin.
+     * @return la bonne réponse, ou `null` si la première convient, ou si personne n'a pu la vérifier
+     */
+    suspend fun relire(question: String, reponse: String, avant: Pair<String, String>?): String? = null
 
     /** Un sujet à aborder pour mieux connaître l'utilisateur, ou `null` si ce n'est pas le moment. */
     fun curiosite(): String? = null
@@ -175,6 +183,17 @@ class TalosIa(
         faits.addLast(Fait(phrase, resultat, invite, horloge()))
         while (faits.size > MAX_FIL) faits.removeFirst()
         if (enConversation) dernierUsage = horloge()
+    }
+
+    /** @return ce qu'il aurait fallu répondre à [phrase], ou `null` si [reponse] convient */
+    suspend fun relire(phrase: String, reponse: String): String? = try {
+        // Le dernier échange du fil est celui qu'on relit.
+        env.relire(phrase, reponse, fil.dropLast(1).lastOrNull())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Relecture impossible : ${e.message}")
+        null
     }
 
     private fun fermerSession() {
@@ -379,7 +398,7 @@ class TalosIa(
         // Rien de ce qu'a fait l'utilisateur n'est raconté à quelqu'un d'autre, ni l'inverse.
         val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
         val curiosite = if (avecInvite || !Personnalite.bavarde(phrase)) null else env.curiosite()
-        s.exigeante(Personnalite.faitReflechir(phrase))
+        s.exigeante(Personnalite.seCalcule(phrase))
         var reponse = s.envoyer(raconter(if (petite) recents.takeLast(1) else recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite) + Personnalite.rappelDeContenu(phrase) + note, ::recu)
         phrases.terminer()
         var tours = 0
@@ -422,10 +441,15 @@ class TalosIa(
                 fini = true
                 break
             }
-            suivi(EtapeIa.Reflechit(cerveau.nom))
             dit.clear()
             gardees.clear()
             enSilence = seVoit(phrase, lances, lignes)
+            // Fait, et ça se voit : redemander au cerveau quoi dire prendrait une seconde, pour une phrase qui ne se dira pas.
+            if (enSilence && Personnalite.uneSeuleChose(phrase) && lances.none { CatalogueOutils.typeDe(it.appel.nom) in PREMIER_PAS } && s.conclure(resultats, FAIT)) {
+                reponse = Reponse(FAIT)
+                break
+            }
+            suivi(EtapeIa.Reflechit(cerveau.nom))
             reponse = try {
                 s.rendre(resultats, ::recu)
             } catch (e: ErreurCerveau) {
@@ -480,7 +504,8 @@ class TalosIa(
             lances = lances,
             aRedire = aRedire,
             connu = connu,
-            muet = muet
+            muet = muet,
+            aRelire = lances.isEmpty() && !fini && !aRedire && !petite && !posee && texte.length <= A_RELIRE && !texte.trimEnd().endsWith('?') && Personnalite.seVerifie(vraie)
         )
     }
 
@@ -565,7 +590,7 @@ class TalosIa(
 
     private fun conclusionParDefaut(lignes: List<LigneAction>): String = when {
         lignes.isEmpty() -> "Je n'ai pas de réponse à ça."
-        lignes.all { it.ok } -> "C'est fait."
+        lignes.all { it.ok } -> FAIT
         else -> "Je n'ai pas pu : ${lignes.first { !it.ok }.detail}."
     }
 
@@ -595,6 +620,16 @@ class TalosIa(
             ActionType.OPEN_SETTINGS, ActionType.CALL_NUMBER, ActionType.OPEN_WHATSAPP_CHAT, ActionType.OPEN_SNAP_CHAT, ActionType.SHARE_TEXT,
             ActionType.PLAY_MUSIC_SEARCH, ActionType.PLAY_MUSIC_UI, ActionType.MEDIA_CONTROL, ActionType.NCOS_APPELS
         )
+
+        /** Souvent le début d'autre chose : ouvrir une appli, puis y toucher un bouton. */
+        private val PREMIER_PAS = setOf(
+            ActionType.LAUNCH_APP, ActionType.OPEN_URL, ActionType.OPEN_SETTINGS, ActionType.SEARCH_WEB, ActionType.GLOBAL_ACTION, ActionType.TAP_TEXT, ActionType.TYPE_TEXT,
+            ActionType.WAIT, ActionType.COPY_TO_CLIPBOARD
+        )
+        private const val FAIT = "C'est fait."
+
+        /** Au-delà, c'est un exposé : une petite erreur dedans ne vaut pas de l'interrompre. */
+        private const val A_RELIRE = 600
 
         /** L'action n'a pu qu'ouvrir un écran : il faut dire à l'utilisateur quoi y toucher. */
         private val UN_GESTE_RESTE = Regex("^(?:Panneau|Réglages|Fenêtre|Autorise|Touche) |pré-rempli")

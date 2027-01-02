@@ -259,6 +259,26 @@ object Personnalite {
         return phrase.trimEnd().endsWith("?") && n.contains(' ') || QUESTION.containsMatchIn(n) || SE_REFLECHIT.containsMatchIn(n) || n.split(' ').size > LONGUE
     }
 
+    /** Ça se calcule, se compare ou se traduit : là, même un modèle rapide gagne à réfléchir une seconde. */
+    fun seCalcule(phrase: String): Boolean {
+        val n = Phrase.normer(phrase)
+        return CALCUL.containsMatchIn(n) || n.split(' ').size > TRES_LONGUE
+    }
+
+    /** Une réponse qui peut être fausse, et que quelqu'un d'autre peut vérifier : un fait ou un calcul, pas un avis ni une recette. */
+    fun seVerifie(phrase: String): Boolean = !veutTout(phrase) && (demandeUnFait(phrase) || seCalcule(phrase)) && !DISCUTE.containsMatchIn(Phrase.normer(phrase))
+
+    /** Un seul ordre, sans « et », « puis » ni « si » : une fois l'action faite, il n'y a plus rien à faire. */
+    fun uneSeuleChose(phrase: String): Boolean = Phrase.normer(phrase).let { it.split(' ').size <= LONGUE && !PLUSIEURS.containsMatchIn(it) }
+
+    private const val TRES_LONGUE = 24
+    private val PLUSIEURS = Regex("\\b(?:et|puis|ensuite|apres|avant|pendant|aussi|si|quand|des que|mais|sinon)\\b")
+    private val CALCUL = Regex(
+        "\\b(?:calcul(?:e|er|s)?|combien (?:font|fait|ca fait|il reste|de (?:jours|temps|semaines|heures|minutes))|convertis|conversion|pourcents?|pour cent|moyenne|racine|equation|multiplie|divise|" +
+            "plus (?:grande?|petite?|lourde?|loin|cher|vieux|vieille|haute?)|compare|comparaison|difference|mieux|meilleure?s?|plutot|logique|enigme|devinette|probleme|traduis|traduction|traduit|conjugue)\\b|" +
+            "\\d+ (?:fois|plus|moins|divise|sur|x) \\d+"
+    )
+
     /**
      * Une question sur le monde, que Google sait régler seul : « il y a pas eu une histoire où… ».
      * Ni un ordre, ni une question sur lui, sur Talos ou sur le téléphone.

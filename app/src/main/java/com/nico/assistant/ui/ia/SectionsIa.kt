@@ -32,17 +32,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.nico.assistant.core.apprentissage.Reperes
 import com.nico.assistant.core.apprentissage.Sorte
+import com.nico.assistant.core.ecoute.ModeleOreille
+import com.nico.assistant.core.ecoute.OreilleTelephone
 import com.nico.assistant.core.noms.MesMots
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.stt.Reactivite
 import com.nico.assistant.core.voix.PartageMicro
 import com.nico.assistant.core.noms.Reentendus
 import com.nico.assistant.ia.ChoixCerveau
+import com.nico.assistant.ia.ChoixEcoute
 import com.nico.assistant.ia.ChoixReecoute
 import com.nico.assistant.ia.ErreurCerveau
 import com.nico.assistant.ia.Longueur
@@ -522,31 +526,68 @@ fun SectionMaVoix(apprise: Boolean, onApprendre: () -> Unit) {
 @Composable
 fun SectionEcoute() {
     val context = LocalContext.current
+    val colors = Ios.colors
     val prefs = remember { Prefs(context) }
-    var precise by remember { mutableStateOf(prefs.ecoutePrecise) }
     val reglages = remember { ReglagesIa(context) }
+    var google by remember { mutableStateOf(reglages.ecoute == ChoixEcoute.TOUJOURS) }
+    var precise by remember { mutableStateOf(prefs.ecoutePrecise) }
     var reecoute by remember { mutableStateOf(reglages.reecoute == ChoixReecoute.OUI) }
+    val oreille by ModeleOreille.etat.collectAsState()
+    var enPanne by remember { mutableStateOf(OreilleTelephone.enPanne(context)) }
     val memoire = remember { Reentendus.de(context) }
     val appris by memoire.tous.collectAsState()
+    LaunchedEffect(Unit) { ModeleOreille.rafraichir(context) }
+    val surPlace = oreille is Paquet.Etat.Pret && !enPanne
     IosSection(
         header = "Compréhension",
-        footer = (if (reecoute) "Quand je ne suis pas sûr d'un mot, Gemini réécoute ta phrase. Ta voix part alors chez Google, qui peut s'en servir avec une clé gratuite. "
-        else "") + if (precise) "Avec l'écoute précise, le son de toutes tes demandes passe par Internet (Google le plus souvent)."
-        else "Le reste du temps, j'écoute sur ton téléphone quand son moteur vocal le permet."
+        footer = when {
+            google -> "Ta voix part chez Google pendant que tu me parles, avec les noms de tes contacts, jamais leurs numéros. Avec une clé gratuite, il peut s'en servir pour améliorer ses produits."
+            surPlace -> "J'écoute sur ton téléphone : rien ne sort d'ici" + if (reecoute) ", sauf une phrase douteuse, que Gemini réécoute." else "."
+            precise -> "Avec l'écoute précise, le son de toutes tes demandes passe par Internet (Google le plus souvent)."
+            else -> "J'écoute sur ton téléphone quand son moteur vocal le permet." + if (reecoute) " Quand je ne suis pas sûr d'un mot, Gemini réécoute ta phrase." else ""
+        },
+        separatorInset = 60.dp
     ) {
         row {
             IosRow(
-                title = "Réécouter en cas de doute",
-                subtitle = "Pour les mots rares, avec Gemini",
-                icon = { IosIconTile(Symbols.MicFilled, Ios.colors.purple) },
-                accessory = IosAccessory.Switch(reecoute) { reecoute = it; reglages.reecoute = if (it) ChoixReecoute.OUI else ChoixReecoute.NON }
+                title = "M'écouter avec Google",
+                subtitle = if (reglages.cleGemini.isBlank()) "Il me faut d'abord ta clé Gemini" else "À chaque phrase, quand il y a Internet",
+                icon = { IosIconTile(Symbols.TravelExplore, colors.blue) },
+                accessory = IosAccessory.Switch(google) { google = it; reglages.ecoute = if (it) ChoixEcoute.TOUJOURS else ChoixEcoute.NON }
             )
         }
         row {
+            when {
+                surPlace -> IosRow(
+                    title = "Oreille du téléphone",
+                    subtitle = "Prête, même sans Internet",
+                    icon = { IosIconTile(Symbols.HearingFilled, colors.green) },
+                    trailing = { IosBarButton(text = "Supprimer", onClick = { ModeleOreille.supprimer(context) }, color = colors.red) }
+                )
+                enPanne && oreille is Paquet.Etat.Pret -> IosRow(
+                    title = "L'oreille du téléphone n'a pas démarré",
+                    subtitle = "Sans doute trop peu de mémoire",
+                    titleColor = colors.red,
+                    icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
+                    trailing = { IosBarButton(text = "Réessayer", onClick = { OreilleTelephone.reessayer(context); enPanne = false }) }
+                )
+                else -> LignePaquet(ModeleOreille, oreille, "Oreille du téléphone", "Oreille du téléphone", "Me comprendre sans Internet · ${ModeleOreille.TAILLE_ANNONCEE} en Wi-Fi", colors.green)
+            }
+        }
+        // Google écoute déjà tout : le reste ne servirait qu'en son absence.
+        if (!google) row {
+            IosRow(
+                title = "Réécouter en cas de doute",
+                subtitle = "Pour les mots rares, avec Gemini",
+                icon = { IosIconTile(Symbols.MicFilled, colors.purple) },
+                accessory = IosAccessory.Switch(reecoute) { reecoute = it; reglages.reecoute = if (it) ChoixReecoute.OUI else ChoixReecoute.NON }
+            )
+        }
+        if (!google && !surPlace) row {
             IosRow(
                 title = "Écoute précise",
-                subtitle = "Comprend mieux, avec Internet",
-                icon = { IosIconTile(Symbols.GraphicEq, Ios.colors.blue) },
+                subtitle = "Le moteur vocal d'Android, avec Internet",
+                icon = { IosIconTile(Symbols.GraphicEq, colors.teal) },
                 accessory = IosAccessory.Switch(precise) { precise = it; prefs.ecoutePrecise = it }
             )
         }
@@ -554,10 +595,41 @@ fun SectionEcoute() {
             IosRow(
                 title = "Oublier mes corrections",
                 subtitle = if (appris.size == 1) "1 phrase mieux entendue" else "${appris.size} phrases mieux entendues",
-                icon = { IosIconTile(Symbols.Check, Ios.colors.green) },
+                icon = { IosIconTile(Symbols.Check, colors.green) },
                 onClick = { memoire.toutOublier() }
             )
         }
+    }
+}
+
+/** Un modèle à télécharger une fois : proposé, en route, ou raté. */
+@Composable
+private fun LignePaquet(paquet: Paquet, etat: Paquet.Etat, nom: String, proposer: String, detail: String, couleur: Color, wifiSeulement: Boolean = true) {
+    val context = LocalContext.current
+    val colors = Ios.colors
+    when (etat) {
+        is Paquet.Etat.EnCours -> Column {
+            IosRow(
+                title = if (etat.enPause) "$nom : en attente du Wi-Fi" else "$nom : téléchargement…",
+                subtitle = if (etat.total > 0) "${(etat.progression * 100).toInt()} %" else "Démarrage",
+                icon = { IosIconTile(Symbols.Download, couleur) },
+                trailing = { IosBarButton(text = "Annuler", onClick = { paquet.annuler(context) }, color = colors.red) }
+            )
+            Barre(etat.progression, Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
+        }
+        is Paquet.Etat.Erreur -> IosRow(
+            title = etat.message,
+            titleColor = colors.red,
+            icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
+            trailing = { IosBarButton(text = "Réessayer", onClick = { paquet.telecharger(context, wifiSeulement) }) }
+        )
+        else -> IosRow(
+            title = proposer,
+            subtitle = detail,
+            icon = { IosIconTile(Symbols.Download, couleur) },
+            accessory = IosAccessory.Chevron,
+            onClick = { paquet.telecharger(context, wifiSeulement) }
+        )
     }
 }
 
@@ -672,30 +744,7 @@ fun SectionVoix(reglages: ReglagesIa) {
     ) {
         if (!naturellePrete) {
             row {
-                when (val e = modele) {
-                    is Paquet.Etat.EnCours -> Column {
-                        IosRow(
-                            title = if (e.enPause) "Voix naturelle : en attente du Wi-Fi" else "Voix naturelle : téléchargement…",
-                            subtitle = if (e.total > 0) "${(e.progression * 100).toInt()} %" else "Démarrage",
-                            icon = { IosIconTile(Symbols.Download, colors.pink) },
-                            trailing = { IosBarButton(text = "Annuler", onClick = { ModeleVoix.annuler(context) }, color = colors.red) }
-                        )
-                        Barre(e.progression, Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
-                    }
-                    is Paquet.Etat.Erreur -> IosRow(
-                        title = e.message,
-                        titleColor = colors.red,
-                        icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
-                        trailing = { IosBarButton(text = "Réessayer", onClick = { ModeleVoix.telecharger(context, wifiSeulement) }) }
-                    )
-                    else -> IosRow(
-                        title = "Télécharger la voix naturelle",
-                        subtitle = ModeleVoix.TAILLE_ANNONCEE,
-                        icon = { IosIconTile(Symbols.Download, colors.pink) },
-                        accessory = IosAccessory.Chevron,
-                        onClick = { ModeleVoix.telecharger(context, wifiSeulement) }
-                    )
-                }
+                LignePaquet(ModeleVoix, modele, "Voix naturelle", "Télécharger la voix naturelle", ModeleVoix.TAILLE_ANNONCEE, colors.pink, wifiSeulement)
             }
             if (modele !is Paquet.Etat.EnCours) {
                 row {

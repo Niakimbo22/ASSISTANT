@@ -36,6 +36,9 @@ interface TransportHttp {
     /** Le même, par une autre connexion : si celle-ci ne mène plus nulle part, le renfort, lui, passe. */
     val renfort: TransportHttp get() = this
 
+    /** Plus rien ne passe : la prochaine demande ouvrira une connexion neuve. */
+    fun renouveler() = Unit
+
     companion object {
         val DEFAUT: TransportHttp = TransportPartage(Reseau.client, TransportPartage(Reseau.renfort))
 
@@ -68,6 +71,17 @@ object Reseau {
 
     private var dernier = 0L
 
+    @Volatile
+    private var chauffees = 0L
+
+    /** Les connexions ouvertes il y a peu servent encore. @return vrai s'il faut les rouvrir, et c'est alors noté comme fait */
+    fun aChauffer(): Boolean {
+        val t = System.nanoTime() / 1_000_000
+        if (chauffees != 0L && t - chauffees < CHAUDES_MS) return false
+        chauffees = t
+        return true
+    }
+
     /**
      * Du Wi-Fi à la 5G, les connexions ouvertes ne mènent plus nulle part : s'en servir laissait Gemini
      * muet jusqu'au délai, et Talos disait qu'il ne répondait pas.
@@ -80,16 +94,20 @@ object Reseau {
         couper()
     }
 
-    /** Aucun modèle n'a répondu : la ligne est peut-être en cause, la prochaine demande en ouvre une neuve. */
+    /** Seules les connexions qui ne servent pas se ferment : une réponse en cours va jusqu'au bout. */
     fun couper() {
+        chauffees = 0L
         connexions.evictAll()
         connexionsRenfort.evictAll()
     }
+
+    private const val CHAUDES_MS = 45_000L
 }
 
 private class TransportPartage(private val client: OkHttpClient, autre: TransportHttp? = null) : TransportHttp {
 
     override val renfort: TransportHttp = autre ?: this
+    override fun renouveler() = Reseau.couper()
 
     override fun post(url: String, entetes: Map<String, String>, corps: String) = lire(client.newCall(requete(url, entetes, corps)))
     override fun get(url: String, entetes: Map<String, String>) = lire(client.newCall(requete(url, entetes, null)))

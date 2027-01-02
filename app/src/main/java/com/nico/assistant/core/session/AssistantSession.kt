@@ -143,7 +143,12 @@ object AssistantSession {
         }
 
         override fun finir() = tts.finir()
-        override fun taire() = tts.stop()
+        override fun taire() = tts.taireLaReponse()
+        override val parle get() = aVoixHaute && tts.aDire
+        override fun patienter(texte: String) = aVoixHaute && tts.patienter(texte)
+        override fun sonner() {
+            if (aVoixHaute) tts.sonner()
+        }
         override fun redire(phrases: List<String>) {
             if (aVoixHaute) tts.redire(phrases)
         }
@@ -173,6 +178,8 @@ object AssistantSession {
                 }
             }
             scope.launch { pipeline.state.collect { if (it is AssistantState.Thinking) _demande.value = it.heard } }
+            // Sa réponse était fausse, et il ne l'apprend qu'après l'avoir dite.
+            scope.launch { pipeline.corrections.collect { if (!_ecrit.value && pipeline.peutSeCorriger(it)) sansPhrase { pipeline.seCorriger(it) } } }
             scope.launch { pipeline.state.collect { if (it is AssistantState.Running && !it.surPlace) derniereAction = System.currentTimeMillis() } }
         }
     }

@@ -37,11 +37,15 @@ enum class Carrure {
 
 /** Une conversation en cours. Elle garde son historique : c'est ce qui donne le fil. */
 interface SessionCerveau : AutoCloseable {
-    /**
-     * La demande qui suit est une vraie question : elle mérite un modèle plus malin et un peu de
-     * réflexion. Un ordre, lui, doit partir tout de suite.
-     */
+    /** La demande qui suit se calcule ou se compare : elle mérite un peu de réflexion. Le reste doit partir tout de suite. */
     fun exigeante(oui: Boolean) = Unit
+
+    /**
+     * Les outils ont fait ce qu'il fallait, et Talos conclut lui-même : inutile de redemander au cerveau
+     * quoi dire. L'échange entre dans le fil comme si le cerveau l'avait dit.
+     * @return faux si cette session ne sait pas faire sans [rendre]
+     */
+    fun conclure(resultats: List<ResultatOutil>, texte: String): Boolean = false
 
     /** Ce que l'utilisateur vient de dire. */
     suspend fun envoyer(texte: String): Reponse

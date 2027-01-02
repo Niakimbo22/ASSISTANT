@@ -20,7 +20,8 @@ class SessionGeminiTest {
     @org.junit.Before
     fun preparer() = CerveauGemini.oublierLesPannes()
 
-    private class FauxTransport(private val reponses: MutableList<Any>) : TransportHttp {
+    private class FauxTransport(private val reponses: MutableList<Any>, secours: TransportHttp? = null) : TransportHttp {
+        override val renfort: TransportHttp = secours ?: this
         val urls = mutableListOf<String>()
         val entetes = mutableListOf<Map<String, String>>()
         val corps = mutableListOf<String>()
@@ -292,42 +293,123 @@ class SessionGeminiTest {
         assertTrue("${System.currentTimeMillis() - debut} ms", System.currentTimeMillis() - debut < 10_000)
     }
 
+    private fun question(http: TransportHttp, vararg modeles: String, heure: () -> Long = System::currentTimeMillis) =
+        CerveauGemini("K", modeles.first(), http, secours = modeles.toList(), horloge = heure)
+
     @Test
-    fun `une vraie question va aux modeles malins, un ordre au plus rapide`() = runTest {
-        val http = FauxTransport(mutableListOf(texte("Fait"), texte("Canberra")))
-        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite")).ouvrir("s", emptyList())
-        session.exigeante(false)
+    fun `ce qui se calcule garde le modele rapide, avec un peu de reflexion`() = runTest {
+        val http = FauxTransport(mutableListOf(texte("Fait"), texte("Douze"), texte("Fait")))
+        val session = question(http, "gemini-3.5-flash-lite", "autre-lite").ouvrir("s", emptyList())
         session.envoyer("allume la lampe")
         session.exigeante(true)
-        assertEquals("Canberra", session.envoyer("c'est quoi la capitale de l'Australie").texte)
-        assertEquals(listOf("rapide-lite", ModeGemini.QUESTIONS.first()), modeles(http))
-        assertTrue(""""thinkingLevel":"low"""" in http.corps[1])
+        assertEquals("Douze", session.envoyer("combien font 144 divisé par 12").texte)
+        session.exigeante(false)
+        session.envoyer("coupe la lampe")
+        assertEquals(List(3) { "gemini-3.5-flash-lite" }, modeles(http))
+        assertEquals(listOf("minimal", "low", "minimal"), http.corps.map { Regex("\"thinkingLevel\":\"(\\w+)\"").find(it)!!.groupValues[1] })
     }
 
     @Test
-    fun `un modele malin a court de quota pour la journee ne se redemande que le lendemain`() = runTest {
+    fun `un modele a court de quota pour la journee ne se redemande que le lendemain`() = runTest {
         var heure = 1_767_200_000_000L
         val epuise = ReponseHttp(429, """{"error":{"code":429,"message":"Quota","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}""")
         val http = FauxTransport(mutableListOf(epuise, texte("Un"), texte("Deux"), texte("Trois")))
-        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite"), horloge = { heure }).ouvrir("s", emptyList())
-        session.exigeante(true)
+        val session = question(http, "jour-a", "jour-b") { heure }.ouvrir("s", emptyList())
         session.envoyer("pourquoi")
         heure += 3_600_000L
         session.envoyer("pourquoi")
         heure += 24 * 3_600_000L
         session.envoyer("pourquoi")
-        val (a, b) = ModeGemini.QUESTIONS
-        assertEquals(listOf(a, b, b, a), modeles(http))
+        assertEquals(listOf("jour-a", "jour-b", "jour-b", "jour-a"), modeles(http))
     }
 
     @Test
-    fun `une demande refusee par un modele malin repart avec le rapide`() = runTest {
-        val refus = ReponseHttp(400, """{"error":{"code":400,"message":"Function call is missing a signature"}}""")
-        val http = FauxTransport(mutableListOf(refus, texte("Oui")))
-        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite"), horloge = { 4_000_000_000_000L }).ouvrir("s", emptyList())
-        session.exigeante(true)
+    fun `une demande refusee par un modele passe a un autre, sans ecarter le premier`() = runTest {
+        val refus = ReponseHttp(400, """{"error":{"code":400,"message":"Developer instruction is not enabled"}}""")
+        val http = FauxTransport(mutableListOf(refus, texte("Oui"), texte("Encore")))
+        val session = question(http, "refuse-a", "refuse-b").ouvrir("s", emptyList())
         assertEquals("Oui", session.envoyer("pourquoi").texte)
-        assertEquals("rapide-lite", modeles(http).last())
+        session.envoyer("et pourquoi")
+        assertEquals(listOf("refuse-a", "refuse-b", "refuse-a"), modeles(http))
+    }
+
+    /** « Je préfère ne pas répondre à ça », à une question banale : Gemini avait bafouillé, ou fini sans un mot. */
+    @Test
+    fun `une reponse vide ou illisible passe au modele suivant, sans rien dire`() = runTest {
+        for (raison in listOf("STOP", "MALFORMED_FUNCTION_CALL", "OTHER", "MAX_TOKENS")) {
+            CerveauGemini.oublierLesPannes()
+            val http = FauxTransport(mutableListOf(ok("""{"candidates":[{"finishReason":"$raison"}]}"""), texte("Canberra."), texte("Oui.")))
+            val session = question(http, "vide-a", "vide-b").ouvrir("s", emptyList())
+            assertEquals(raison, "Canberra.", session.envoyer("la capitale de l'Australie").texte)
+            session.envoyer("sûr ?")
+            assertEquals(listOf("user", "model", "user"), roles(http.corps.last()))
+        }
+    }
+
+    @Test
+    fun `rien d utilisable nulle part, une autre IA prend la suite, sauf un vrai refus`() = runTest {
+        val vide = ok("""{"candidates":[{"finishReason":"OTHER"}]}""")
+        val e = runCatching { question(FauxTransport(mutableListOf(vide, vide)), "v1", "v2").ouvrir("s", emptyList()).envoyer("x") }.exceptionOrNull() as ErreurCerveau
+        assertTrue(e.repliPossible)
+        assertEquals("vide OTHER, v1 · vide OTHER, v2", e.cause?.message)
+        val bloque = ok("""{"promptFeedback":{"blockReason":"PROHIBITED_CONTENT"}}""")
+        val session = question(FauxTransport(mutableListOf(bloque, bloque, texte("Salut"))), "r1", "r2").ouvrir("s", emptyList())
+        assertEquals("Je préfère ne pas répondre à ça.", session.envoyer("x").texte)
+        assertEquals("et la conversation continue", "Salut", session.envoyer("coucou").texte)
+    }
+
+    @Test
+    fun `le renfort passe par une autre connexion`() = kotlinx.coroutines.runBlocking {
+        val neuve = FauxTransport(mutableListOf(texte("Me voilà.")))
+        val morte = object : TransportHttp {
+            override val renfort: TransportHttp = neuve
+            override fun post(url: String, entetes: Map<String, String>, corps: String): ReponseHttp = error("flux attendu")
+            override fun get(url: String, entetes: Map<String, String>): ReponseHttp = error("pas de GET")
+            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp = kotlinx.coroutines.awaitCancellation()
+        }
+        val debut = System.nanoTime()
+        assertEquals("Me voilà.", question(morte, "ligne-a", "ligne-b").ouvrir("s", emptyList()).envoyer("allô").texte)
+        assertTrue("en deux secondes", System.nanoTime() - debut < 2_500_000_000)
+        assertEquals(listOf("ligne-b"), modeles(neuve))
+    }
+
+    @Test
+    fun `celui qui a demande l outil recoit le resultat, meme s il n est pas le prefere`() = runTest {
+        var heure = 0L
+        val http = FauxTransport(mutableListOf(ReponseHttp(503, "{}"), appelOutil, texte("Voilà")))
+        val session = question(http, "outil-a", "outil-b") { heure }.ouvrir("s", listOf(outil))
+        val r = session.envoyer("minuteur")
+        // Le préféré est de nouveau libre.
+        heure = 61_000
+        session.rendre(listOf(ResultatOutil(r.appels.single(), true, "ok")))
+        assertEquals(listOf("outil-a", "outil-b", "outil-b"), modeles(http))
+    }
+
+    @Test
+    fun `la signature d un autre modele est remplacee par celle prevue pour ca`() = runTest {
+        var heure = 0L
+        val signe = ok("""{"candidates":[{"content":{"role":"model","parts":[{"text":"Je lance.","thoughtSignature":"xyz"},{"functionCall":{"name":"action_set_timer","args":{}},"thoughtSignature":"abc"},{"text":"","thoughtSignature":"z"}]}}]}""")
+        val http = FauxTransport(mutableListOf(signe, ReponseHttp(503, "{}"), texte("Voilà"), texte("Oui")))
+        val session = question(http, "gemini-3.5-flash-lite", "gemini-3.1-flash-lite") { heure }.ouvrir("s", listOf(outil))
+        val r = session.envoyer("minuteur")
+        session.rendre(listOf(ResultatOutil(r.appels.single(), true, "ok")))
+        fun parts(corps: String) = contenus(corps)[1]["parts"]!!.jsonArray.map { it.jsonObject }
+        assertEquals("la sienne, telle quelle", listOf("xyz", "abc", "z"), parts(http.corps[1]).map { it["thoughtSignature"]!!.jsonPrimitive.content })
+        val autre = parts(http.corps[2])
+        assertEquals(2, autre.size)
+        assertFalse("thoughtSignature" in autre[0])
+        assertEquals("skip_thought_signature_validator", autre[1]["thoughtSignature"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `Talos conclut lui-meme, et la conversation continue normalement`() = runTest {
+        val http = FauxTransport(mutableListOf(appelOutil, texte("Cinq minutes.")))
+        val session = question(http, "seul").ouvrir("s", listOf(outil))
+        val r = session.envoyer("minuteur de 5 minutes")
+        assertTrue(session.conclure(listOf(ResultatOutil(r.appels.single(), true, "ok")), "C'est fait."))
+        assertEquals("aucune demande de plus", 1, http.corps.size)
+        assertEquals("Cinq minutes.", session.envoyer("il dure combien").texte)
+        assertEquals(listOf("user", "model", "user", "model", "user"), roles(http.corps[1]))
     }
 
     @Test
@@ -352,7 +434,7 @@ class SessionGeminiTest {
                 return texte("Oui, en avril.").also { it.corps.lineSequence().forEach(surLigne) }
             }
         }
-        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite"), horloge = { Long.MAX_VALUE / 4 }).ouvrir("s", emptyList())
+        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite", "gemma"), horloge = { Long.MAX_VALUE / 4 }).ouvrir("s", emptyList())
         session.exigeante(true)
         assertEquals("Oui, en avril.", session.envoyer("il y a pas eu une histoire à Grenoble").texte)
         assertEquals("trois modèles différents", 3, demandes.toSet().size)
