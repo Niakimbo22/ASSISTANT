@@ -7,13 +7,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nico.assistant.MainActivity
 import com.nico.assistant.core.ecoute.Carnet
+import com.nico.assistant.core.ecoute.EcouteMaison
+import com.nico.assistant.core.ecoute.Ecoutes
 import com.nico.assistant.core.ecoute.ModeleOreille
 import com.nico.assistant.core.ecoute.OreilleTelephone
 import com.nico.assistant.core.ecoute.Ouie
 import com.nico.assistant.core.stt.SpeechEvent
-import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ui.nouveautes.QuoiDeNeuf
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -76,15 +80,17 @@ class OreilleTest {
 
     /** La phrase arrive comme si Talos venait de la capter, puis le vrai micro, qui n'entend rien. */
     private suspend fun ecouter() {
+        val calculs = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        suspend fun ecoute(avant: ShortArray, patience: Long) = withTimeout(60_000) { EcouteMaison(Ecoutes.oreilles(ctx, memeLente = true)!!, calculs).ecouter(700, avant, patience).toList() }
         repeat(2) {
             val debut = System.currentTimeMillis()
-            val recus = withTimeout(40_000) { SpeechManager(ctx).listen(avant = phrase).toList() }
+            val recus = ecoute(phrase, 9_000)
             val fin = recus.filterIsInstance<SpeechEvent.Final>().singleOrNull()
             noter("écoute : ${fin?.best} (${fin?.oreille}), ${recus.count { it is SpeechEvent.Partial }} brouillons, en ${System.currentTimeMillis() - debut} ms")
-            assertEquals("$recus", Ouie.TELEPHONE, fin?.oreille)
+            assertEquals("${recus.filterNot { it is SpeechEvent.Level }}", Ouie.TELEPHONE, fin?.oreille)
             assertTrue(fin!!.best, fin.best.startsWith("Appelle"))
         }
-        val silence = withTimeout(40_000) { SpeechManager(ctx).listen(patienceMs = 3_000).toList() }
+        val silence = ecoute(ShortArray(0), 3_000)
         noter("sans un mot : ${silence.last()}")
         assertTrue("${silence.last()}", silence.last() is SpeechEvent.Failed)
     }

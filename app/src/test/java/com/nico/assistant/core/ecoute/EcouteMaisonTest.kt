@@ -81,9 +81,10 @@ class EcouteMaisonTest {
         }
     }
 
-    private class FauxTelephone(private val lectures: (Int) -> List<String>?, override val chargee: Boolean = true) : OreilleLocale {
+    private class FauxTelephone(private val lectures: (Int) -> List<String>?, override val chargee: Boolean = true, private val lenteur: Long = 0) : OreilleLocale {
         val sons = CopyOnWriteArrayList<Int>()
         override suspend fun prechauffer() = true
+        override fun cout(echantillons: Int) = lenteur
         override suspend fun ecrire(son: ShortArray): List<String>? = lectures(son.size).also { sons += son.size }
     }
 
@@ -309,6 +310,39 @@ class EcouteMaisonTest {
         avancer(4_000) { fin != null }
         assertEquals("mets un minuteur de dix minutes", phrase)
         assertTrue(recus.filterIsInstance<SpeechEvent.Partial>().isNotEmpty())
+    }
+
+    /** Vu sur un téléphone simulé : la relecture en cours retardait la dernière, et il ne rendait plus rien. */
+    @Test
+    fun `un telephone lent n ecrit qu une fois, a la fin`() {
+        val telephone = FauxTelephone({ listOf("mets un minuteur de dix minutes") }, lenteur = 3_000)
+        ecouter(oreilles(telephone = telephone))
+        dire(2_500)
+        avancer(4_000) { fin != null }
+        assertEquals("mets un minuteur de dix minutes", phrase)
+        assertEquals(1, telephone.sons.size)
+        assertTrue(recus.none { it is SpeechEvent.Partial })
+    }
+
+    @Test
+    fun `sans Internet, une panne n est pas la faute d Internet`() {
+        ecouter(oreilles(telephone = FauxTelephone({ null })))
+        dire(900)
+        avancer(6_000) { fin != null }
+        assertTrue((fin as SpeechEvent.Failed).pasCompris)
+        assertEquals("Je n'ai pas réussi à t'écouter. Redis-moi ?", (fin as SpeechEvent.Failed).message)
+        assertEquals(0, pannes)
+    }
+
+    @Test
+    fun `un telephone lent ne fait pas attendre Google pour un prenom`() {
+        val ligne = FausseLigne(listOf("appelle", "appelle Élise"), finir = { "Appelle Élise." })
+        val telephone = FauxTelephone({ listOf("Appelle Maëlys.") }, lenteur = 3_000)
+        ecouter(oreilles(ligne, telephone, noms = listOf("Maëlys Roux", "Papa")))
+        dire(1_000)
+        avancer(4_000) { fin != null }
+        assertEquals("Appelle Élise.", phrase)
+        assertEquals(0, telephone.sons.size)
     }
 
     @Test

@@ -20,16 +20,22 @@ object Ecoutes {
 
     private fun enLigne(app: Context) = ReglagesIa(app).ecoute == ChoixEcoute.TOUJOURS && possible(app) && OreilleGoogle.disponible()
 
-    /** Talos écoute en ce moment avec ses propres oreilles : il tient le micro, du premier au dernier mot. */
-    fun aLesSiennes(context: Context): Boolean = context.applicationContext.let { enLigne(it) || OreilleTelephone.estPrete(it) }
+    /** Celle du téléphone peut écouter seule. Trop lente ici, elle laisse la place à Android, s'il sait écouter sans Internet. */
+    private fun suffit(app: Context) = OreilleTelephone.estPrete(app) && !(OreilleTelephone.tropLente && Vocabulaire.androidSurPlace(app))
 
-    /** @return `null` : aucune à lui, le moteur vocal d'Android écoute comme avant */
-    fun oreilles(context: Context): Oreilles? {
+    /** Talos écoute en ce moment avec ses propres oreilles : il tient le micro, du premier au dernier mot. */
+    fun aLesSiennes(context: Context): Boolean = context.applicationContext.let { enLigne(it) || suffit(it) }
+
+    /**
+     * @param memeLente garde l'oreille du téléphone quoi qu'il en coûte : pour l'essayer sur un téléphone simulé
+     * @return `null` : aucune à lui, le moteur vocal d'Android écoute comme avant
+     */
+    fun oreilles(context: Context, memeLente: Boolean = false): Oreilles? {
         val app = context.applicationContext
         val reglages = ReglagesIa(app)
         val enLigne = enLigne(app)
         // Avec Google, celle du téléphone n'est qu'une seconde oreille : pas au prix des autres applis.
-        val surPlace = OreilleTelephone.estPrete(app) && (!enLigne || OreilleTelephone.aLaise(app))
+        val surPlace = if (enLigne || memeLente) OreilleTelephone.estPrete(app) && (!enLigne || OreilleTelephone.aLaise(app)) else suffit(app)
         if (!enLigne && !surPlace) return null
         Vocabulaire.rafraichir(app)
         // Propre à cette écoute : la précédente, en se refermant, ne lui rend pas sa musique.
@@ -53,6 +59,7 @@ object Ecoutes {
     private class Locale(private val app: Context) : OreilleLocale {
         override val chargee get() = OreilleTelephone.chargee
         override suspend fun prechauffer() = OreilleTelephone.prechauffer(app)
+        override fun cout(echantillons: Int) = OreilleTelephone.cout(echantillons)
         override suspend fun ecrire(son: ShortArray) = OreilleTelephone.ecrire(app, son, Vocabulaire.pourTelephone(app))
     }
 

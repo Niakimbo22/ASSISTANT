@@ -34,6 +34,10 @@ object OreilleTelephone {
     private const val K_PANNES = "pannes"
     private const val PANNES_MAX = 2
 
+    /** Plus de six dixièmes de seconde de calcul par seconde de son : deux à trois secondes pour une phrase. */
+    private const val TROP_LENTE = 0.6f
+    private const val POIDS_NOUVEAU = 0.4f
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val verrou = Mutex()
     private var moteur: Parakeet? = null
@@ -42,7 +46,18 @@ object OreilleTelephone {
     /** Les mots à lui souffler, découpés une fois pour toutes tant qu'ils ne changent pas. */
     private var noms: Pair<List<MotAttendu>, NomsAttendus>? = null
 
+    /** Le calcul qu'il lui faut pour une seconde de son. Suivi de phrase en phrase : un téléphone chaud ralentit. */
+    @Volatile
+    private var allure = 0f
+    private var phrases = 0
+
     val chargee: Boolean get() = moteur != null
+
+    /** En millisecondes, le temps qu'elle mettra à peu près à écrire ce son ; 0 tant qu'on ne sait pas. */
+    fun cout(echantillons: Int): Long = (allure * echantillons / 16).toLong()
+
+    /** Il attendrait ses réponses : sans Internet, le moteur vocal d'Android fera mieux, s'il y est. */
+    val tropLente: Boolean get() = phrases > 0 && allure > TROP_LENTE
 
     /** Assez de mémoire en tout pour la charger un jour : en dessous, Android fermerait Talos à chaque phrase. */
     fun supportee(context: Context): Boolean = (memoire(context)?.totalMem ?: 0L) >= MEMOIRE_TOTALE
@@ -67,12 +82,23 @@ object OreilleTelephone {
         // Un calcul commencé ne s'arrête pas en route : le moteur ne doit pas être rendu pendant ce temps.
         withContext(NonCancellable + Dispatchers.Default) {
             try {
-                m.ecrire(son, attendus(m, mots)).also { Log.i(TAG, "${son.size / 16_000f} s écrites en ${SystemClock.elapsedRealtime() - debut} ms : ${it.firstOrNull().orEmpty()}") }
+                m.ecrire(son, attendus(m, mots)).also {
+                    val ms = SystemClock.elapsedRealtime() - debut
+                    mesurer(son.size, ms)
+                    phrases++
+                    Log.i(TAG, "${son.size / 16_000f} s écrites en $ms ms : ${it.firstOrNull().orEmpty()}")
+                }
             } catch (e: Throwable) {
                 Log.e(TAG, "Écoute impossible", e)
                 null
             }
         }
+    }
+
+    private fun mesurer(echantillons: Int, ms: Long) {
+        if (echantillons < 8_000) return
+        val mesure = ms * 16f / echantillons
+        allure = if (allure == 0f) mesure else allure + (mesure - allure) * POIDS_NOUVEAU
     }
 
     private fun attendus(m: Parakeet, mots: List<MotAttendu>): NomsAttendus = noms?.takeIf { it.first == mots }?.second
@@ -90,10 +116,16 @@ object OreilleTelephone {
             val debut = SystemClock.elapsedRealtime()
             try {
                 Parakeet(ModeleOreille.dossier(app)).also {
+                    // Une seconde de silence pour se chauffer : le premier calcul est le plus lent, et il dit son allure.
+                    val t = SystemClock.elapsedRealtime()
+                    val seconde = ShortArray(16_000)
+                    it.ecrire(seconde)
+                    allure = 0f
+                    mesurer(seconde.size, SystemClock.elapsedRealtime() - t)
                     moteur = it
                     noms = null
                     sp.edit().remove(K_PANNES).apply()
-                    Log.i(TAG, "Chargée en ${SystemClock.elapsedRealtime() - debut} ms")
+                    Log.i(TAG, "Chargée en ${SystemClock.elapsedRealtime() - debut} ms, ${cout(16_000)} ms par seconde de son")
                 }
             } catch (e: CancellationException) {
                 throw e

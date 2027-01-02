@@ -24,12 +24,16 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicReference
 
 /** L'oreille du téléphone, vue de l'écoute. */
 interface OreilleLocale {
-    /** Chargée et rapide : elle peut écrire pendant qu'il parle encore. */
+    /** Déjà en mémoire. */
     val chargee: Boolean
     suspend fun prechauffer(): Boolean
+
+    /** En millisecondes, le temps qu'elle mettra à peu près à écrire ce son. */
+    fun cout(echantillons: Int): Long = 0
 
     /** @return les lectures possibles, la meilleure d'abord ; `null` : en panne */
     suspend fun ecrire(son: ShortArray): List<String>?
@@ -110,16 +114,23 @@ class EcouteMaison(private val oreilles: Oreilles, private val calculs: Coroutin
         var locale: Deferred<List<String>?>? = null
         var prepare = false
 
-        // Sans Internet, rien ne s'écrirait avant la fin : le téléphone relit la phrase au fur et à mesure.
+        /** La dernière relecture de la phrase en cours, et quand elle a commencé. */
+        val relecture = AtomicReference<Pair<Long, Deferred<List<String>?>>?>(null)
+
+        // Sans Internet, rien ne s'écrirait avant la fin : le téléphone relit la phrase au fur et à mesure. Pas
+        // s'il est lent : la dernière relecture serait encore en route quand la phrase est finie.
         val brouillons: Job? = oreilles.locale?.takeIf { ligne == null }?.let { oreille ->
             launch(Dispatchers.Default) {
                 var lu = 0
                 while (true) {
                     delay(BROUILLON_MS)
                     val s = son()
-                    if (prepare || !fin.aParle || !oreille.chargee || s.size - lu < BROUILLON_MIN) continue
+                    if (prepare || !fin.aParle || !oreille.chargee || s.size - lu < BROUILLON_MIN || oreille.cout(s.size) > BROUILLON_MAX_MS) continue
                     lu = s.size
-                    oreille.ecrire(s)?.firstOrNull()?.takeIf { it.isNotBlank() && !prepare }?.let {
+                    val quand = horloge()
+                    val r = calculs.async { oreille.ecrire(s) }
+                    relecture.set(quand to r)
+                    r.await()?.firstOrNull()?.takeIf { it.isNotBlank() && !prepare }?.let {
                         fin.mots(it, horloge())
                         trySend(SpeechEvent.Partial(it))
                     }
@@ -134,8 +145,12 @@ class EcouteMaison(private val oreilles: Oreilles, private val calculs: Coroutin
                 ligne?.conclure()
                 val l = oreilles.locale ?: return
                 // En ligne, le téléphone ne sert que si Google a lâché, ou bute sur un nom.
-                if (ligne == null || ligne.perdue || l.chargee && Arbitre.nomInconnu(ligne.texte, oreilles.noms())) locale = calculs.async {
-                    l.ecrire(son())?.also { lus -> if (ligne?.texte.isNullOrBlank()) fin.mots(lus.firstOrNull().orEmpty(), horloge()) }
+                if (ligne == null || ligne.perdue || l.chargee && Arbitre.nomInconnu(ligne.texte, oreilles.noms()) && l.cout(son().size) < VERIFIER_MS) {
+                    // Une relecture commencée après son dernier mot a déjà toute la phrase.
+                    val entiere = relecture.get()?.takeIf { (quand, _) -> quand >= fin.finEstimee + APRES_LE_MOT_MS }?.second
+                    locale = calculs.async {
+                        (entiere?.await() ?: l.ecrire(son()))?.also { lus -> if (ligne?.texte.isNullOrBlank()) fin.mots(lus.firstOrNull().orEmpty(), horloge()) }
+                    }
                 }
             } else if (prepare && fin.silence(t) < FinDePhrase.PREPARER_MS) {
                 prepare = false
@@ -173,8 +188,8 @@ class EcouteMaison(private val oreilles: Oreilles, private val calculs: Coroutin
                 val qui = oreilles.quiParle?.let { q -> calculs.async { q(s) } }
                 trySend(SpeechEvent.Final(entendu.texte, entendu.autres, qui, son = { s }, oreille = entendu.oreille))
             } else if (issue.perdue) {
-                oreilles.surPanne()
-                trySend(SpeechEvent.Failed(SpeechEvent.Failed.PAS_COMPRIS, "Internet a lâché. Redis-moi ?"))
+                if (ligne != null) oreilles.surPanne()
+                trySend(SpeechEvent.Failed(SpeechEvent.Failed.PAS_COMPRIS, if (ligne != null) "Internet a lâché. Redis-moi ?" else "Je n'ai pas réussi à t'écouter. Redis-moi ?"))
             } else {
                 trySend(SpeechEvent.Failed(SpeechRecognizer.ERROR_SPEECH_TIMEOUT, "Je n'ai rien entendu"))
             }
@@ -199,7 +214,7 @@ class EcouteMaison(private val oreilles: Oreilles, private val calculs: Coroutin
         val prete = oreilles.locale?.chargee == true
         if (google != null && (definitif || !coupee && !prete)) {
             // Un nom que Google n'a pas su écrire : le téléphone, lui, connaît tout le carnet.
-            val tel = if (prete && Arbitre.nomInconnu(google, oreilles.noms())) lire()?.let { withTimeoutOrNull(VERIFIER_MS) { it.await() } }.orEmpty() else emptyList()
+            val tel = if (prete && Arbitre.nomInconnu(google, oreilles.noms()) && oreilles.locale!!.cout(son().size) < VERIFIER_MS) lire()?.let { withTimeoutOrNull(VERIFIER_MS) { it.await() } }.orEmpty() else emptyList()
             return Issue(Arbitre.choisir(google, tel, oreilles.noms()))
         }
         // La ligne a lâché, ou n'a rien entendu : ce qu'elle a écrit peut s'arrêter au milieu de la phrase.
@@ -305,6 +320,12 @@ class EcouteMaison(private val oreilles: Oreilles, private val calculs: Coroutin
         /** Entre deux relectures de la phrase en cours, sans Internet. */
         const val BROUILLON_MS = 250L
         const val BROUILLON_MIN = 16_000
+
+        /** Une relecture plus longue retarderait la dernière, la seule qui compte. */
+        const val BROUILLON_MAX_MS = 400L
+
+        /** Le temps que le son du dernier mot arrive jusqu'ici. */
+        const val APRES_LE_MOT_MS = 80L
         const val MARGE_DB = 4f
         val NOMS = listOf("talos", "jarvis")
     }

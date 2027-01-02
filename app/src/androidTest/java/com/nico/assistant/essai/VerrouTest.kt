@@ -23,8 +23,11 @@ class VerrouTest : Essai() {
         assertTrue("le téléphone devrait être verrouillé", Verrou.estFerme(ctx))
         // Appui long sur le bouton power.
         sh("am start -a android.intent.action.ASSIST -n com.nico.talos/com.nico.assistant.ui.assist.AssistActivity")
-        delay(2_500)
+        // Juste après un démarrage, le téléphone simulé met jusqu'à dix secondes à dessiner une première fenêtre.
+        val debut = System.currentTimeMillis()
+        while (!AssistActivity.visible && System.currentTimeMillis() - debut < 20_000) delay(250)
         assertTrue("la carte devrait être par-dessus l'écran verrouillé", AssistActivity.visible)
+        delay(1_500)
     }
 
     private suspend fun taperLeCode() {

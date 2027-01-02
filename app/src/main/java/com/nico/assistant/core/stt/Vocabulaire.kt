@@ -62,7 +62,7 @@ object Vocabulaire {
                     applis = runCatching { repertoire.applis().map { it.label } }.getOrDefault(emptyList()),
                     contacts = runCatching { repertoire.contacts()?.map { it.nom } }.getOrNull().orEmpty().let { Carnet.trier(app, it) },
                     // Sinon ils partiraient avec le son.
-                    contactsSurPlace = surPlace(app),
+                    contactsSurPlace = androidSurPlace(app),
                     luA = SystemClock.elapsedRealtime()
                 )
             } finally {
@@ -71,7 +71,8 @@ object Vocabulaire {
         }
     }
 
-    private fun surPlace(context: Context) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    /** Le moteur vocal d'Android sait écouter sans Internet, sur ce téléphone. */
+    fun androidSurPlace(context: Context): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
 
     /** @param enLigne la demande peut quitter le téléphone : les contacts n'y vont pas */

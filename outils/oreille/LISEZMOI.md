@@ -15,7 +15,12 @@ les noms quand Google écoute.
 | Canary 180M Flash | 8,4 % | 59,0 % |
 | Orukeet | 9,2 % | 58,7 % |
 
-Une phrase de quatre secondes : un quart de seconde sur deux cœurs d'ordinateur. Pas mesuré sur un téléphone.
+Une phrase de quatre secondes : un quart de seconde sur deux cœurs d'ordinateur, trois secondes et demie sur le téléphone
+simulé de GitHub, qui calcule très mal. Pas mesuré sur un vrai téléphone.
+
+Talos mesure donc son allure (`OreilleTelephone.cout`). Lente, l'oreille ne relit plus la phrase pendant qu'il parle, et ne
+vérifie plus les noms de Google. Trop lente (plus de 0,6 s de calcul par seconde de son), elle laisse la place au moteur
+vocal d'Android s'il sait écouter sans Internet.
 
 ## Ce qu'on lui souffle (`NomsAttendus`, `Faisceau`)
 
