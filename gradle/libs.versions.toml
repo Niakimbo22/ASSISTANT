@@ -18,6 +18,9 @@ onnxruntime = "1.32.0"
 # IA locale de Talos (Gemma sur le téléphone). 0.16.1 : dernière version compilée en Kotlin 2.2
 # (les suivantes exigent Kotlin 2.4, voir freeCompilerArgs dans app/build.gradle.kts).
 litertlm = "0.16.1"
+# Une connexion gardée ouverte et partagée vers Gemini, et l'écoute en direct (WebSocket). Pas la 5 : elle
+# ajoute un démarrage automatique au manifeste.
+okhttp = "4.12.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -47,6 +50,11 @@ shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref
 
 # Mot d'activation « Talos » (openWakeWord, exécuté par ONNX Runtime)
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
+# La même bibliothèque que sur le téléphone, pour ordinateur : essais de l'oreille, à la demande
+onnxruntime-ordinateur = { group = "com.microsoft.onnxruntime", name = "onnxruntime", version.ref = "onnxruntime" }
 
 # Cerveau local de Talos : LiteRT-LM exécute Gemma 4 sur le téléphone
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlm" }

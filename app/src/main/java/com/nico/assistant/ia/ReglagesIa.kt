@@ -58,6 +58,9 @@ enum class Longueur(val titre: String, val consigne: String) {
     DETAILLEE("Détaillées", "Développe, mais reste agréable à écouter : six phrases au plus.")
 }
 
+/** Qui écoute ses phrases. Google écoute mieux, mais le son part chez lui : il faut un vrai oui. */
+enum class ChoixEcoute { A_DEMANDER, TOUJOURS, NON }
+
 /** Sa voix ne part chez Google qu'avec son accord : Talos le demande au premier doute. */
 enum class ChoixReecoute { A_DEMANDER, OUI, NON }
 
@@ -197,6 +200,11 @@ class ReglagesIa(context: Context) {
     var journalCoupures: String
         get() = sp.getString(K_JOURNAL_COUPURES, "").orEmpty()
         set(value) = sp.edit().putString(K_JOURNAL_COUPURES, value).apply()
+
+    /** Google écoute chaque phrase, en direct, quand il y a Internet. */
+    var ecoute: ChoixEcoute
+        get() = enumOr(sp.getString("ecoute", null), ChoixEcoute.A_DEMANDER)
+        set(value) = sp.edit().putString("ecoute", value.name).apply()
 
     /** Faire réécouter une phrase à Google quand Talos n'est pas sûr de l'avoir bien entendue. */
     var reecoute: ChoixReecoute

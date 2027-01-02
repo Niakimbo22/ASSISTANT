@@ -14,12 +14,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -39,94 +37,11 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 
 /** Combien le modèle réfléchit avant de répondre : pour parler, pour un petit plan, pour écrire, pour un vrai casse-tête. */
 enum class Reflexion { MINIMALE, LEGERE, POSEE, POUSSEE }
-
-/** Réponse HTTP brute. */
-data class ReponseHttp(val code: Int, val corps: String)
-
-/** Le réseau, derrière une interface : le format des échanges se teste sans Internet. */
-interface TransportHttp {
-    fun post(url: String, entetes: Map<String, String>, corps: String): ReponseHttp
-    fun get(url: String, entetes: Map<String, String>): ReponseHttp
-
-    /**
-     * Comme [post], mais [surLigne] reçoit la réponse ligne par ligne, dès son arrivée. Le corps
-     * rendu ne sert qu'aux erreurs. Annulable : couper la parole à Talos ferme la connexion.
-     */
-    suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp =
-        withContext(Dispatchers.IO) { post(url, entetes, corps) }.also { r ->
-            if (r.code in 200..299) r.corps.lineSequence().forEach(surLigne)
-        }
-
-    companion object {
-        val DEFAUT: TransportHttp = Direct(25_000)
-
-        /** Pour une réflexion poussée : rien n'arrive tant que le modèle réfléchit. */
-        val PATIENT: TransportHttp = Direct(80_000)
-
-        private class Direct(private val lectureMs: Int) : TransportHttp {
-            override fun post(url: String, entetes: Map<String, String>, corps: String) = appel(url, "POST", entetes, corps)
-            override fun get(url: String, entetes: Map<String, String>) = appel(url, "GET", entetes, null)
-
-            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp {
-                val cnx = URL(url).openConnection() as HttpURLConnection
-                return suspendCancellableCoroutine { suite ->
-                    suite.invokeOnCancellation {
-                        // Hors du fil principal : fermer une connexion touche au réseau.
-                        Dispatchers.IO.asExecutor().execute { runCatching { cnx.disconnect() } }
-                    }
-                    Dispatchers.IO.asExecutor().execute {
-                        val resultat = runCatching {
-                            val code = envoyer(cnx, "POST", entetes, corps)
-                            if (code in 200..299) {
-                                cnx.inputStream.bufferedReader(Charsets.UTF_8).useLines { lignes ->
-                                    lignes.forEach { if (suite.isActive) surLigne(it) }
-                                }
-                                ReponseHttp(code, "")
-                            } else {
-                                ReponseHttp(code, lire(cnx.errorStream))
-                            }
-                        }
-                        // Sans effet si l'échange a été annulé entre-temps.
-                        suite.resumeWith(resultat)
-                    }
-                }
-            }
-
-            private fun appel(url: String, methode: String, entetes: Map<String, String>, corps: String?): ReponseHttp {
-                val cnx = URL(url).openConnection() as HttpURLConnection
-                val code = envoyer(cnx, methode, entetes, corps)
-                return ReponseHttp(code, lire(if (code in 200..299) cnx.inputStream else cnx.errorStream))
-            }
-
-            /**
-             * Pas de `disconnect()` après coup : lue jusqu'au bout, la connexion reste ouverte et
-             * sert à la demande suivante, sans refaire la poignée de main TLS.
-             */
-            private fun envoyer(cnx: HttpURLConnection, methode: String, entetes: Map<String, String>, corps: String?): Int {
-                cnx.requestMethod = methode
-                cnx.connectTimeout = 5_000
-                cnx.readTimeout = lectureMs
-                entetes.forEach { (k, v) -> cnx.setRequestProperty(k, v) }
-                if (corps != null) {
-                    cnx.doOutput = true
-                    cnx.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                    cnx.outputStream.use { it.write(corps.toByteArray(Charsets.UTF_8)) }
-                }
-                return cnx.responseCode
-            }
-
-            private fun lire(flux: InputStream?): String = flux?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-        }
-    }
-}
 
 /**
  * Gemini, via l'API REST gratuite de Google AI Studio. Pas de SDK : un appel HTTP par tour (en flux),

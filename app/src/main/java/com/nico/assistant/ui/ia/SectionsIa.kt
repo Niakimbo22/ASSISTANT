@@ -53,6 +53,7 @@ import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.Ton
 import com.nico.assistant.ia.gemini.CerveauGemini
 import com.nico.assistant.ia.local.ModeleLocal
+import com.nico.assistant.modeles.Paquet
 import com.nico.assistant.prefs.Prefs
 import com.nico.assistant.tts.Prononciation
 import com.nico.assistant.tts.TtsManager
@@ -655,7 +656,7 @@ fun SectionVoix(reglages: ReglagesIa) {
     var wifiSeulement by remember { mutableStateOf(true) }
     val erreurVoix by VoixNaturelle.erreur.collectAsState()
     LaunchedEffect(Unit) { ModeleVoix.rafraichir(context) }
-    val naturellePrete = modele is ModeleVoix.Etat.Pret
+    val naturellePrete = modele is Paquet.Etat.Pret
 
     fun essayer() {
         val tts = TtsManager.shared(context)
@@ -672,7 +673,7 @@ fun SectionVoix(reglages: ReglagesIa) {
         if (!naturellePrete) {
             row {
                 when (val e = modele) {
-                    is ModeleVoix.Etat.EnCours -> Column {
+                    is Paquet.Etat.EnCours -> Column {
                         IosRow(
                             title = if (e.enPause) "Voix naturelle : en attente du Wi-Fi" else "Voix naturelle : téléchargement…",
                             subtitle = if (e.total > 0) "${(e.progression * 100).toInt()} %" else "Démarrage",
@@ -681,7 +682,7 @@ fun SectionVoix(reglages: ReglagesIa) {
                         )
                         Barre(e.progression, Modifier.padding(start = 60.dp, end = 16.dp, bottom = 12.dp))
                     }
-                    is ModeleVoix.Etat.Erreur -> IosRow(
+                    is Paquet.Etat.Erreur -> IosRow(
                         title = e.message,
                         titleColor = colors.red,
                         icon = { IosIconTile(Symbols.WarningFilled, colors.red) },
@@ -696,7 +697,7 @@ fun SectionVoix(reglages: ReglagesIa) {
                     )
                 }
             }
-            if (modele !is ModeleVoix.Etat.EnCours) {
+            if (modele !is Paquet.Etat.EnCours) {
                 row {
                     IosRow(
                         title = "Wi-Fi seulement",

@@ -115,6 +115,13 @@ object VoixNaturelle {
         @Volatile
         var enPanne = false
 
+        /** Quand le son a commencé, et où finit le dernier mot : après, ce n'est plus que du silence. */
+        @Volatile
+        var debut = 0L
+
+        @Volatile
+        var finParole = Long.MAX_VALUE
+
         /** Ce qui se joue : ces phrases, à partir de cet échantillon, sur cette durée. */
         @Volatile
         var souffle: Triple<List<String>, Long, Int>? = null
@@ -223,6 +230,7 @@ object VoixNaturelle {
         ecrire(p, FloatArray(m.frequence * 15 / 100))
         if (!enPause) p.play()
         val debut = System.nanoTime()
+        l.debut = debut
         var avant: String? = null
         for ((souffle, onde) in ondes) {
             avant?.let { ecrire(p, FloatArray(m.frequence * Rythme.pauseApres(it) / 1000)) } ?: Chrono.premierSon()
@@ -232,6 +240,7 @@ object VoixNaturelle {
             ecrire(p, onde)
             souffle.forEach(l.restantes::remove)
         }
+        l.finParole = niveaux.ecrits
         ecrire(p, FloatArray(m.frequence * QUEUE_MS / 1000))
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
         // donnée par Android peut être en avance : le son dure au moins sa propre durée.
@@ -275,6 +284,14 @@ object VoixNaturelle {
     /** Faut-il encore attendre ? Oui tant que tout n'est pas joué, jamais après [limite]. */
     internal fun finEnAttente(maintenant: Long, joues: Long, ecrits: Long, fin: Long, limite: Long): Boolean =
         maintenant < limite && (joues < ecrits || maintenant < fin)
+
+    /** Son dernier mot est sorti du haut-parleur : on peut déjà lui répondre, il ne reste que du silence à jouer. */
+    fun dernierMotDit(): Boolean {
+        val l = audible ?: return true
+        val p = l.piste ?: return false
+        if (enPause || l.finParole == Long.MAX_VALUE) return false
+        return System.nanoTime() >= finAuPlusTot(l.debut, l.finParole, p.sampleRate) + pauses && runCatching { joue(p) >= l.finParole }.getOrDefault(false)
+    }
 
     /** Écrit par petits blocs, sans jamais bloquer : une coupure se fait aussitôt, et une sortie audio figée se remarque. */
     private suspend fun ecrire(p: AudioTrack, onde: FloatArray) {

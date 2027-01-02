@@ -254,6 +254,16 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     /**
+     * Comme [awaitSilence], mais sans attendre le blanc qui suit le dernier mot : à « je l'appelle ? »,
+     * on répond oui dans la demi-seconde.
+     */
+    suspend fun attendreDernierMot(timeoutMs: Long = 20_000) {
+        if (!VoixNaturelle.parle) return awaitSilence(timeoutMs)
+        val start = System.currentTimeMillis()
+        while (isSpeaking && !(VoixNaturelle.parle && VoixNaturelle.dernierMotDit()) && System.currentTimeMillis() - start < timeoutMs) delay(20)
+    }
+
+    /**
      * Volume que joue le haut-parleur en ce moment (0..1). La synthèse d'Android ne le dit pas :
      * on la suppose alors constante.
      */

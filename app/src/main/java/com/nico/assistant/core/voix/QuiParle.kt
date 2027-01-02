@@ -5,6 +5,7 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.util.Log
+import com.nico.assistant.core.ecoute.Ecoutes
 import com.nico.assistant.core.interruption.DetecteurInterruption
 import com.nico.assistant.core.interruption.DetecteurVoix
 import com.nico.assistant.core.verrou.Verrou
@@ -63,9 +64,12 @@ object QuiParle {
 
     fun existe(context: Context): Boolean = fichier(context).exists()
 
-    /** La reconnaissance peut servir : voix apprise, réglage actif, et son de la phrase accessible. */
+    /** Voix apprise, et il veut que Talos s'en serve. */
+    fun voulu(context: Context): Boolean = existe(context) && Prefs(context).knowMe
+
+    /** La reconnaissance peut servir : le son de la phrase passe aussi par Talos. */
     fun estActif(context: Context): Boolean =
-        existe(context) && Prefs(context).knowMe && PartageMicro.de(Prefs(context).partageMicro).possible
+        voulu(context) && (PartageMicro.de(Prefs(context).partageMicro).possible || Ecoutes.aLesSiennes(context))
 
     /** Durée de vraie parole dans [audio] : un bruit ou une musique n'en sont pas. */
     suspend fun secondesDeVoix(context: Context, audio: ShortArray): Float = withContext(Dispatchers.Default) {
@@ -88,7 +92,7 @@ object QuiParle {
 
     /** @return `null` si la reconnaissance est coupée ou en panne : Talos fait alors comme avant */
     suspend fun identifier(context: Context, audio: ShortArray): Locuteur? = withContext(Dispatchers.Default) {
-        if (!estActif(context)) return@withContext null
+        if (!voulu(context)) return@withContext null
         runCatching {
             val moi = lire(context) ?: return@runCatching null
             val (utile, secondes) = garderVoix(context, audio)
