@@ -51,6 +51,10 @@ class Recherche(
             ?: parWikipedia(question, total - (System.nanoTime() - debut) / 1_000_000)
     }
 
+    /** Google seulement : sa réponse se dit telle quelle. Sert quand Gemini, en conversation, ne répond plus. */
+    suspend fun surGoogle(question: String, aujourdhui: String, delaiMs: Long = 9_000): Trouvaille? =
+        withContext(Dispatchers.IO) { withTimeoutOrNull(delaiMs) { parGoogle(question, approfondie = false, aujourdhui) } }
+
     private suspend fun parGoogle(question: String, approfondie: Boolean, aujourdhui: String): Trouvaille? {
         if (cle.isBlank()) return null
         val corps = requete(question, approfondie, aujourdhui).toString()

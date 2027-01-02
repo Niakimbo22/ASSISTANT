@@ -83,6 +83,14 @@ LiteRT-LM 0.16.1 est compilé en Kotlin 2.2 : `-Xskip-metadata-version-check` pe
 
 **Panne de Gemini** (`CerveauGemini`) : surcharge (5xx), quota (429) ou modèle retiré (404), le modèle suivant de `ModeGemini.ordre` prend la suite dans la même conversation. Le modèle en panne est évité 1 min, 5 min ou 24 h. Le journal de l'app note le code et le modèle. « Vérifier » dans les réglages pose une vraie question : une clé peut être bonne sans qu'aucun modèle ne réponde.
 
+**Internet marche, mais Gemini ne répond pas** (02/01/2027 : un fait divers de Grenoble, et Gemma a répondu « Je ne sais pas ce que tu veux dire »). Dans l'ordre :
+
+1. Une coupure de connexion est retentée une fois (`COUPURE_MS`). Pour une question, deux modèles muets passent la main à deux autres, par une connexion neuve ; avant, Talos abandonnait là.
+2. Une question sur le monde (`Personnalite.demandeUnFait`) part directement à la recherche Google (`TalosIa.chercherSansLui`), qui passe par un autre modèle. Sa réponse se dit telle quelle.
+3. Sinon, Gemma. Si elle ne connaît pas l'événement, elle dit que Gemini n'a pas répondu (`Personnalite.SANS_GEMINI`).
+
+La cause (code, modèle, silence ou coupure) est écrite dans l'historique de l'appli, même quand Gemma a répondu : ce jour-là, elle n'était notée nulle part.
+
 **Place de l'IA du téléphone** (`Carrure`) : Gemma lit 6 144 jetons en tout. Jusqu'au 02/01/2027, elle recevait la même consigne et les mêmes outils que Gemini (7 512 jetons) et refusait chaque question : « L'IA du téléphone a calé ». Vérifié avec le même modèle sur ordinateur.
 
 - **PETITE** : consigne courte (`Personnalite.court`) et outils les plus utiles (`CatalogueOutils.alleger`), environ 2 000 jetons. Ceux qui demandent Internet n'y sont pas sans réseau. Une discussion qui s'allonge repart dans une session neuve, derniers échanges rappelés en court. `CatalogueOutilsTest` échoue si ça redevient trop gros.

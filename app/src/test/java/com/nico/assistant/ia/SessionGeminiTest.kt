@@ -17,6 +17,9 @@ import java.io.IOException
 
 class SessionGeminiTest {
 
+    @org.junit.Before
+    fun preparer() = CerveauGemini.oublierLesPannes()
+
     private class FauxTransport(private val reponses: MutableList<Any>) : TransportHttp {
         val urls = mutableListOf<String>()
         val entetes = mutableListOf<Map<String, String>>()
@@ -143,7 +146,7 @@ class SessionGeminiTest {
         val http2 = FauxTransport(mutableListOf(ReponseHttp(503, "{}"), ReponseHttp(503, "{}")))
         val panne = runCatching { CerveauGemini("CLE", "d1", http2, listOf("d2")).ouvrir("s", emptyList()).envoyer("x") }.exceptionOrNull() as ErreurCerveau
         assertTrue(panne.repliPossible)
-        assertEquals("code 503, d1", panne.cause?.message)
+        assertEquals("code 503, d1 · code 503, d2", panne.cause?.message)
     }
 
     @Test
@@ -157,7 +160,7 @@ class SessionGeminiTest {
 
     @Test
     fun `une IOException devient une erreur reseau`() = runTest {
-        val http = FauxTransport(mutableListOf(IOException("hors ligne")))
+        val http = FauxTransport(mutableListOf(IOException("hors ligne"), IOException("toujours hors ligne")))
         val session = CerveauGemini("K", "m", http).ouvrir("s", emptyList())
         try {
             session.envoyer("coucou")
@@ -325,5 +328,44 @@ class SessionGeminiTest {
         session.exigeante(true)
         assertEquals("Oui", session.envoyer("pourquoi").texte)
         assertEquals("rapide-lite", modeles(http).last())
+    }
+
+    @Test
+    fun `une coupure d une seconde se rattrape sans rien dire`() = runTest {
+        val http = FauxTransport(mutableListOf(IOException("changement d'antenne"), texte("Canberra")))
+        val session = CerveauGemini("K", "m-coupe", http).ouvrir("s", emptyList())
+        assertEquals("Canberra", session.envoyer("la capitale de l'Australie").texte)
+        assertEquals("la question n'est posée qu'une fois dans le fil", listOf("user"), roles(http.corps[1]))
+    }
+
+    /** Le 2 janvier 2027 : deux modèles muets, et Gemma répondait à côté alors que d'autres étaient libres. */
+    @Test
+    fun `deux modeles muets, une question passe aux suivants`() = kotlinx.coroutines.runBlocking {
+        val demandes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val http = object : TransportHttp {
+            override fun post(url: String, entetes: Map<String, String>, corps: String): ReponseHttp = error("flux attendu")
+            override fun get(url: String, entetes: Map<String, String>): ReponseHttp = error("pas de GET")
+            override suspend fun postFlux(url: String, entetes: Map<String, String>, corps: String, surLigne: (String) -> Unit): ReponseHttp {
+                val m = url.substringAfter("models/").substringBefore(":")
+                demandes += m
+                if (demandes.size <= 2) kotlinx.coroutines.awaitCancellation()
+                return texte("Oui, en avril.").also { it.corps.lineSequence().forEach(surLigne) }
+            }
+        }
+        val session = CerveauGemini("K", "rapide-lite", http, secours = listOf("autre-lite"), horloge = { Long.MAX_VALUE / 4 }).ouvrir("s", emptyList())
+        session.exigeante(true)
+        assertEquals("Oui, en avril.", session.envoyer("il y a pas eu une histoire à Grenoble").texte)
+        assertEquals("trois modèles différents", 3, demandes.toSet().size)
+    }
+
+    @Test
+    fun `l echec garde le detail de chaque modele`() = runTest {
+        val http = FauxTransport(mutableListOf(ReponseHttp(503, "{}"), ReponseHttp(429, "{}")))
+        try {
+            CerveauGemini("K", "detail-1", http, secours = listOf("detail-2")).ouvrir("s", emptyList()).envoyer("coucou")
+            fail("ErreurCerveau attendue")
+        } catch (e: ErreurCerveau) {
+            assertEquals("code 503, detail-1 · code 429, detail-2", e.cause?.message)
+        }
     }
 }
