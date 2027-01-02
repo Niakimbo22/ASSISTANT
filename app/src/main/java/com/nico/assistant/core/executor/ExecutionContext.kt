@@ -55,8 +55,11 @@ fun interface Speaker : Meuble {
     /** Reprend des phrases qu'on lui avait coupées. */
     fun redire(phrases: List<String>) = phrases.forEach(::ajouter)
 
-    /** Il n'a pas fini de dire ce qu'on lui a confié. */
-    val parle: Boolean get() = false
+    /**
+     * Il n'a pas fini de dire ce qu'on lui a confié. Une fonction, pas une propriété : dans une interface à
+     * une seule méthode, Kotlin 2.0 donne aux propriétés un nom qu'Android refuse, et l'appli ne s'assemble plus.
+     */
+    fun parleEncore(): Boolean = false
 
     // Pour faire patienter : une courte phrase prête d'avance, ou deux notes. Rien ne les coupe.
     override fun patienter(texte: String): Boolean = false

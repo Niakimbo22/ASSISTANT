@@ -144,7 +144,7 @@ object AssistantSession {
 
         override fun finir() = tts.finir()
         override fun taire() = tts.taireLaReponse()
-        override val parle get() = aVoixHaute && tts.aDire
+        override fun parleEncore() = aVoixHaute && tts.aDire
         override fun patienter(texte: String) = aVoixHaute && tts.patienter(texte)
         override fun sonner() {
             if (aVoixHaute) tts.sonner()

@@ -78,7 +78,7 @@ class EchangeIaTest {
             fin = maxOf(fin, temps.currentTime) + dureeMs
         }
 
-        override val parle get() = temps.currentTime < fin
+        override fun parleEncore() = temps.currentTime < fin
         override fun patienter(texte: String): Boolean = true.also { dit += "($texte)" }
         override fun sonner() {
             dit += "♪"

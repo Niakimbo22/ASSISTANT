@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import java.util.TimeZone
 
 /** Le moteur interne face à des phrases réelles : celles qu'il doit faire, et celles qu'il doit laisser. */
 class MoteurInterneTest {
@@ -990,7 +991,17 @@ class MoteurInterneTest {
 
     @Test
     fun `les dates et l heure ailleurs se comptent sur place`() {
-        // Le 21 décembre 2026, 14 h 50, en France.
+        // Le 21 décembre 2026, 14 h 50, en France : un ordinateur de GitHub, lui, vit à l'heure de Londres.
+        val ici = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"))
+        try {
+            dates()
+        } finally {
+            TimeZone.setDefault(ici)
+        }
+    }
+
+    private fun dates() {
         verifier(
             "quel jour est Noël" to "Noël, c'est vendredi 25 décembre, dans 4 jours.", "Talos, combien de jours avant Noël ?" to "Noël, c'est dans 4 jours.",
             "quelle heure est-il à Tokyo" to "Il est 22 h 50 à Tokyo.", "il est quelle heure à New York" to "Il est 8 h 50 à New York."

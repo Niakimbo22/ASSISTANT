@@ -1093,7 +1093,7 @@ class AssistantPipeline(
 
     /** Il n'a rien à dire pour l'instant : un son ou une courte phrase, de loin en loin. Rien pendant qu'il attend un oui. */
     private suspend fun meubler() = patience.meubler(
-        silence = { !speaker.parle && _state.value.let { it is AssistantState.Thinking || it is AssistantState.Running && it.surPlace } },
+        silence = { !speaker.parleEncore() && _state.value.let { it is AssistantState.Thinking || it is AssistantState.Running && it.surPlace } },
         cherche = { _state.value is AssistantState.Running }
     )
 
@@ -1106,7 +1106,7 @@ class AssistantPipeline(
         // Tout de suite : le fil de la conversation se lit ici, avant qu'une autre phrase ne le change.
         val avis = apres.async(start = CoroutineStart.UNDISPATCHED) { brain.relire(heard, donnee) }
         val cetteFois = tour
-        while (!avis.isCompleted && speaker.parle) delay(40)
+        while (!avis.isCompleted && speaker.parleEncore()) delay(40)
         withTimeoutOrNull(RELECTURE_FINIE_MS) { avis.join() }
         if (avis.isCompleted) return avis.await()?.let { Relecture.dire(donnee, it) }
         apres.launch { avis.await()?.let { _corrections.emit(Correction(heard, donnee, it, clock(), cetteFois, qui)) } }
