@@ -2,6 +2,7 @@ package com.nico.assistant.core.executor
 
 import android.content.Context
 import com.nico.assistant.shizuku.ShizukuGateway
+import com.nico.assistant.tts.naturelle.Meuble
 
 /**
  * Tout ce qu'une action peut toucher du monde extérieur.
@@ -39,7 +40,7 @@ fun interface SubAutomationRunner {
 data class SubRunOutcome(val success: Boolean, val message: String)
 
 /** Minimum vital de la synthèse vocale, côté actions. */
-fun interface Speaker {
+fun interface Speaker : Meuble {
     /** Dit [text] tout de suite, en coupant ce qui était en cours. */
     fun speak(text: String)
 
@@ -53,6 +54,16 @@ fun interface Speaker {
 
     /** Reprend des phrases qu'on lui avait coupées. */
     fun redire(phrases: List<String>) = phrases.forEach(::ajouter)
+
+    /**
+     * Il n'a pas fini de dire ce qu'on lui a confié. Une fonction, pas une propriété : dans une interface à
+     * une seule méthode, Kotlin 2.0 donne aux propriétés un nom qu'Android refuse, et l'appli ne s'assemble plus.
+     */
+    fun parleEncore(): Boolean = false
+
+    // Pour faire patienter : une courte phrase prête d'avance, ou deux notes. Rien ne les coupe.
+    override fun patienter(texte: String): Boolean = false
+    override fun sonner() = Unit
 
     /** Attend que tout soit dit : avant un appel, dont la sonnerie couperait la phrase en deux. */
     suspend fun attendre() = Unit

@@ -9,12 +9,16 @@ import android.speech.RecognitionPart
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
+import com.nico.assistant.core.ecoute.EcouteMaison
+import com.nico.assistant.core.ecoute.Ecoutes
+import com.nico.assistant.core.ecoute.Ouie
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.core.voix.MicroPartage
 import com.nico.assistant.core.voix.MoteurPartage
 import com.nico.assistant.core.voix.PartageMicro
 import com.nico.assistant.core.voix.QuiParle
+import com.nico.assistant.core.voix.RelaisMicro
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.prefs.Prefs
 import kotlinx.coroutines.CancellationException
@@ -28,6 +32,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -51,7 +56,9 @@ sealed interface SpeechEvent {
         /** Ce que le moteur vocal pense de sa transcription, de 0 à 1 ; `null` s'il ne le dit pas. */
         val confiance: Float? = null,
         /** Le son de la phrase, quand c'est Talos qui tenait le micro. Il reste en mémoire vive. */
-        val son: (() -> ShortArray)? = null
+        val son: (() -> ShortArray)? = null,
+        /** Qui a écrit cette phrase : on n'en doute pas de la même façon. */
+        val oreille: Ouie = Ouie.ANDROID
     ) : SpeechEvent
 
     /** Une phrase enregistrée sans moteur vocal, à faire transcrire ensuite. Voir [SpeechManager.enregistrer]. */
@@ -79,7 +86,8 @@ sealed interface SpeechEvent {
 }
 
 /**
- * Wrapper Flow autour de `SpeechRecognizer` (spec §8.2).
+ * L'écoute d'une phrase. Par les oreilles de Talos ([EcouteMaison]) dès qu'il en a une ; sinon par le
+ * moteur vocal d'Android, `SpeechRecognizer` (spec §8.2).
  *
  * Contrairement à la V1, les hypothèses secondaires ne sont pas jetées : elles descendent
  * jusqu'au moteur de matching.
@@ -90,6 +98,9 @@ class SpeechManager(context: Context) {
 
     val isAvailable: Boolean
         get() = SpeechRecognizer.isRecognitionAvailable(appContext)
+
+    /** Talos écoute avec ses propres oreilles : une phrase mal entendue se redit simplement. */
+    val parSesOreilles: Boolean get() = Ecoutes.aLesSiennes(appContext)
 
     /**
      * Une session d'écoute. Le flux se termine de lui-même sur le résultat final ou sur erreur.
@@ -107,9 +118,15 @@ class SpeechManager(context: Context) {
         /** Un texte à garder tel quel (message, note) : la ponctuation passe avant la vitesse. */
         dictee: Boolean = false,
         /** Au bout de ce blanc, personne ne parlera ; `null` : la patience habituelle. */
-        patienceMs: Long? = null
+        patienceMs: Long? = null,
+        /** Talos vient de dire son dernier mot : sa voix résonne peut-être encore. */
+        apresTalos: Boolean = false
     ): Flow<SpeechEvent> = flow {
         val silence = if (explication) silenceMs?.coerceAtLeast(EXPLICATION_MS) else silenceMs
+        Ecoutes.oreilles(appContext)?.let { o ->
+            return@flow emitAll(EcouteMaison(o, calculs).ecouter(silence ?: PATIENT_MS, avant, patienceMs ?: ATTENTE_MS, if (apresTalos && avant.isEmpty()) ECHO_MS else 0))
+        }
+        RelaisMicro.jeter()
         var essai = 0
         while (true) {
             var encore = false
@@ -134,6 +151,7 @@ class SpeechManager(context: Context) {
      * encore. Talos enregistre, et rend le son.
      */
     fun enregistrer(avant: ShortArray = ShortArray(0)): Flow<SpeechEvent> = callbackFlow {
+        RelaisMicro.jeter()
         val fin = FinDeParole(Long.MAX_VALUE / 4)
         val micro = MicroPartage(avant) { niveau ->
             fin.niveau(niveau, Chrono.maintenant())
@@ -438,6 +456,12 @@ class SpeechManager(context: Context) {
          * texte partiel, souvent moins juste et sans variantes. Un moteur rapide n'y perd rien.
          */
         const val EXPLICATION_MS = 2_000L
+
+        /** Réglage « Patiente » : là où Android décidait seul. */
+        const val PATIENT_MS = 1_600L
+
+        /** La voix de Talos met un instant à s'éteindre dans la pièce. */
+        const val ECHO_MS = 300L
         const val RESULTAT_MS = 1_200L
         const val ATTENTE_MS = 9_000L
         const val BLOQUE_MS = 15_000L

@@ -176,7 +176,6 @@ object FormatReecoute {
             }
         }
         putJsonObject("generationConfig") {
-            put("temperature", 0)
             put("maxOutputTokens", 1024)
             FormatGemini.reflexion(modele)?.let { put("thinkingConfig", it) }
         }

@@ -25,6 +25,11 @@ object MicroEcouteurs {
     var tenu = false
         private set
 
+    /** Le même appareil, côté micro : sans le demander, Android peut garder celui du téléphone. */
+    @Volatile
+    var entree: AudioDeviceInfo? = null
+        private set
+
     private fun audio(context: Context) = context.getSystemService(AudioManager::class.java)
 
     private fun appareil(context: Context): AudioDeviceInfo? =
@@ -42,6 +47,7 @@ object MicroEcouteurs {
         if (tenu && audio.communicationDevice?.id == voulu.id) return true
         if (!runCatching { audio.setCommunicationDevice(voulu) }.getOrDefault(false)) return false
         tenu = true
+        entree = runCatching { audio.getDevices(AudioManager.GET_DEVICES_INPUTS) }.getOrNull()?.firstOrNull { it.type == voulu.type }
         try {
             var t = 0L
             while (t < ATTENTE_MS) {
@@ -66,6 +72,7 @@ object MicroEcouteurs {
     fun rendre(context: Context) {
         if (!tenu) return
         tenu = false
+        entree = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching { audio(context).clearCommunicationDevice() }
     }
 

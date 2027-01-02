@@ -734,8 +734,43 @@ class CapturesEcrans {
     @Test
     fun quoiDeNeufMilieu() = capture("33-neuf-milieu", Appearance.DARK, plusMs = 3_000) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
 
+    /** Un téléphone qui a une clé Gemini et assez de mémoire : tout ce qui se propose se voit. */
+    private fun bienEquipe() {
+        com.nico.assistant.ia.ReglagesIa(app).cleGemini = "CLE"
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(android.app.ActivityManager.MemoryInfo().apply { totalMem = 12_000_000_000; availMem = 5_000_000_000 })
+    }
+
     @Test
-    fun quoiDeNeufFini() = capture("34-neuf-fini", Appearance.DARK, plusMs = 9_000) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
+    fun quoiDeNeufFini() {
+        bienEquipe()
+        capture("34-neuf-fini", Appearance.DARK, plusMs = 9_000) { com.nico.assistant.ui.nouveautes.QuoiDeNeufScreen(onFermer = {}) }
+    }
+
+    @Test
+    fun comprehension() {
+        bienEquipe()
+        com.nico.assistant.ia.ReglagesIa(app).reecoute = com.nico.assistant.ia.ChoixReecoute.OUI
+        capture("36-comprehension-sombre", Appearance.DARK) {
+            com.nico.assistant.ui.theme.IosBackground {
+                androidx.compose.foundation.layout.Column(Modifier.padding(top = 40.dp)) {
+                    com.nico.assistant.ui.ia.SectionEcoute()
+                    com.nico.assistant.ui.ia.SectionRythme(com.nico.assistant.ia.ReglagesIa(app))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun comprehensionGoogle() {
+        bienEquipe()
+        com.nico.assistant.ia.ReglagesIa(app).ecoute = com.nico.assistant.ia.ChoixEcoute.TOUJOURS
+        com.nico.assistant.core.noms.Reentendus.de(app).retenir("bouquet misère", "Bouc émissaire")
+        capture("36-comprehension-google", Appearance.LIGHT) {
+            com.nico.assistant.ui.theme.IosBackground {
+                androidx.compose.foundation.layout.Column(Modifier.padding(top = 40.dp)) { com.nico.assistant.ui.ia.SectionEcoute() }
+            }
+        }
+    }
 
     @Test
     fun ncos() = capture("35-ncos-sombre", Appearance.DARK) {

@@ -66,12 +66,12 @@ internal object QuestionsSimples {
         debuts = "termine sonne minuteur timer"
     )
     private val HEURE = Sorte(
-        "heure exacte actuelle exactement precisement est maintenant connais tu",
-        "quelle heure|l heure", "quelle|quoi|donne|dis|dire|as|sais|qu il est|connais", communs = COMMUNS - setOf("a", "de", "des", "un", "une", "y", "et", "du", "d")
+        "heure exacte actuelle exactement precisement est maintenant connais tu affiche avoir puis savoir dit",
+        "quelle heure|l heure", "quelle|quoi|donne|dis|dit|dire|as|sais|qu il est|connais|montre|affiche|avoir|savoir", communs = COMMUNS - setOf("a", "de", "des", "un", "une", "y", "et", "du", "d")
     )
     private val JOUR = Sorte(
-        "jour date mois annee sommes nous sera serons etait etions exacte actuelle demain apres hier maintenant",
-        "quel jour|quelle date|la date|le combien|quel mois|quelle annee|quel est le jour|quoi le jour", "quels?|quelles?|combien|quoi|donne|dis|dire|sais",
+        "jour date mois annee sommes nous sera serons etait etions exacte actuelle demain apres hier maintenant affiche avoir puis savoir dit",
+        "quel jour|quelle date|la date|le combien|quel mois|quelle annee|quel est le jour|quoi le jour", "quels?|quelles?|combien|quoi|donne|dis|dit|dire|sais|montre|affiche|avoir|savoir",
         communs = COMMUNS - setOf("a", "y", "des", "un", "une", "mes", "ma", "mon")
     )
     private val BATTERIE = Sorte(

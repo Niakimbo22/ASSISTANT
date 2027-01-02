@@ -3,6 +3,8 @@ package com.nico.assistant.core.session
 import android.content.Context
 import android.util.Log
 import com.nico.assistant.core.discussion.Discussion
+import com.nico.assistant.core.ecoute.Ecoutes
+import com.nico.assistant.core.ecoute.OreilleTelephone
 import com.nico.assistant.core.interruption.EcouteInterruption
 import com.nico.assistant.core.executor.Speaker
 import com.nico.assistant.core.matching.MatchResult
@@ -17,10 +19,12 @@ import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.core.voix.MicroEcouteurs
 import com.nico.assistant.core.voix.MoteurPartage
+import com.nico.assistant.core.voix.RelaisMicro
 import com.nico.assistant.core.wake.JournalReveils
 import com.nico.assistant.ia.ModeInterruption
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.TalosIa
+import com.nico.assistant.ia.gemini.Reseau
 import com.nico.assistant.ia.savoir.Cartes
 import com.nico.assistant.MainActivity
 import com.nico.assistant.core.moteur.Accord
@@ -139,7 +143,12 @@ object AssistantSession {
         }
 
         override fun finir() = tts.finir()
-        override fun taire() = tts.stop()
+        override fun taire() = tts.taireLaReponse()
+        override fun parleEncore() = aVoixHaute && tts.aDire
+        override fun patienter(texte: String) = aVoixHaute && tts.patienter(texte)
+        override fun sonner() {
+            if (aVoixHaute) tts.sonner()
+        }
         override fun redire(phrases: List<String>) {
             if (aVoixHaute) tts.redire(phrases)
         }
@@ -154,6 +163,7 @@ object AssistantSession {
         if (!::appContext.isInitialized) {
             appContext = context.applicationContext
             MoteurPartage.verifierApresPlantage(Prefs(appContext))
+            OreilleTelephone.verifierApresPlantage(appContext)
             Plantages.surveiller(appContext)
             Vocabulaire.rafraichir(appContext)
             // Un schéma finit de se dessiner après la réponse : il rejoint la discussion.
@@ -168,6 +178,8 @@ object AssistantSession {
                 }
             }
             scope.launch { pipeline.state.collect { if (it is AssistantState.Thinking) _demande.value = it.heard } }
+            // Sa réponse était fausse, et il ne l'apprend qu'après l'avoir dite.
+            scope.launch { pipeline.corrections.collect { if (!_ecrit.value && pipeline.peutSeCorriger(it)) sansPhrase { pipeline.seCorriger(it) } } }
             scope.launch { pipeline.state.collect { if (it is AssistantState.Running && !it.surPlace) derniereAction = System.currentTimeMillis() } }
         }
     }
@@ -197,6 +209,7 @@ object AssistantSession {
         debutDePhrase = ShortArray(0)
         coupee = null
         alertes = 0
+        if (Reseau.verifier(appContext)) Vocabulaire.internetAChange()
         // Pendant qu'on parle, la voix naturelle se charge et la connexion à l'IA s'ouvre : la
         // réponse partira sans attente.
         tts.warmUp()
@@ -217,6 +230,7 @@ object AssistantSession {
                 // Une erreur imprévue fermait toute l'appli.
                 pipeline.souci(e)
             } finally {
+                RelaisMicro.jeter()
                 // Rappelé entre-temps, l'échange suivant tient déjà le micro : ce n'est plus à nous de le rendre.
                 if (ecouteurs && MicArbiter.tient(ticket)) MicroEcouteurs.rendre(appContext)
                 MicArbiter.giveBack(ticket)
@@ -236,7 +250,7 @@ object AssistantSession {
         var derniere = current as? AssistantState.Answered
         while (coupe || rouvrir(current)) {
             // Un temps mort après sa phrase, comme entre deux personnes. Coupé, il réécoute aussitôt.
-            if (!coupe) delay(if (_ecrit.value) LIRE_LA_QUESTION_MS else TEMPS_MORT_MS)
+            if (!coupe) delay(if (_ecrit.value) LIRE_LA_QUESTION_MS else if (Ecoutes.aLesSiennes(appContext)) 0L else TEMPS_MORT_MS)
             if (tape.value) break
             _ecrit.value = false
             coupe = echange(followUp = true, lastReply = (current as? AssistantState.Answered)?.reply, parEcouteurs = ecouteurs, bip = true)
@@ -280,7 +294,7 @@ object AssistantSession {
                 discussion.commencer()
                 faire()
                 consigner(ecrit = tape.value)
-                if ((pipeline.state.value as? AssistantState.Answered)?.followUp == true) tts.awaitSilence(timeoutMs = REPONSE_MAX_MS)
+                if ((pipeline.state.value as? AssistantState.Answered)?.followUp == true) laisserFinir(REPONSE_MAX_MS)
                 poursuivre()
             } catch (e: CancellationException) {
                 throw e
@@ -326,7 +340,7 @@ object AssistantSession {
                 pipeline.listenAndRun(followUp, lastReply, discret, avant, avortee)
                 // Reprise telle quelle, la réponse est déjà dans la discussion.
                 if (pipeline.suite == Suite.RIEN || avortee?.reponse?.enCours == true) consigner(ecrit = tape.value, suite = followUp)
-                if (pipeline.state.value is AssistantState.Answered) tts.awaitSilence(timeoutMs = REPONSE_MAX_MS)
+                if (pipeline.state.value is AssistantState.Answered) laisserFinir(REPONSE_MAX_MS)
             }
             // Demande entendue : les écouteurs repassent en bonne qualité pour la réponse.
             val retour = if (!parEcouteurs) null else launch {
@@ -377,6 +391,15 @@ object AssistantSession {
      * Talos apprenne à reconnaître son propre écho. Il se coupait lui-même. Le toucher marche toujours.
      */
     internal fun tropCourte(reponse: AssistantState.Answered): Boolean = reponse.reply.length < REPONSE_COURTE
+
+    /**
+     * Attend que Talos ait fini avant de l'écouter. Quand il tient lui-même le micro, son dernier mot
+     * suffit : il fallait près d'une seconde pour qu'il réécoute, et un « oui » dit du tac au tac se perdait.
+     */
+    private suspend fun laisserFinir(timeoutMs: Long = 20_000) {
+        val tts = TtsManager.shared(appContext)
+        if (Ecoutes.aLesSiennes(appContext)) tts.attendreDernierMot(timeoutMs) else tts.awaitSilence(timeoutMs)
+    }
 
     /** Coupe la parole à Talos d'un toucher : il se tait et réécoute. */
     fun interrompre() {
@@ -507,6 +530,7 @@ object AssistantSession {
         choix?.let { pickAnswer(listOf(phrase), it.choices) }?.let { return choose(it, choix.heard) }
         dernierTexte = phrase
         _demande.value = phrase
+        Reseau.verifier(appContext)
         job?.cancel()
         taireLecture()
         TtsManager.shared(appContext).stop()
@@ -678,8 +702,8 @@ object AssistantSession {
      */
     private suspend fun ecouterAccord(autre: (String) -> Boolean, essais: Int = 3): Accord? {
         repeat(essais) { n ->
-            TtsManager.shared(appContext).awaitSilence()
-            val answer = SpeechManager(appContext).listen()
+            laisserFinir()
+            val answer = SpeechManager(appContext).listen(apresTalos = true)
                 .first { it is SpeechEvent.Final || it is SpeechEvent.Failed }
             when (answer) {
                 is SpeechEvent.Final -> {
@@ -701,8 +725,8 @@ object AssistantSession {
      */
     private suspend fun answerByVoice(choosing: AssistantState.Choosing) {
         // Laisse la question se terminer avant de rouvrir le micro.
-        TtsManager.shared(appContext).awaitSilence()
-        val answer = SpeechManager(appContext).listen()
+        laisserFinir()
+        val answer = SpeechManager(appContext).listen(apresTalos = true)
             .first { it is SpeechEvent.Final || it is SpeechEvent.Failed }
         val heard = (answer as? SpeechEvent.Final)?.let { listOf(it.best) + it.alternatives }.orEmpty()
         val picked = pickAnswer(heard, choosing.choices)

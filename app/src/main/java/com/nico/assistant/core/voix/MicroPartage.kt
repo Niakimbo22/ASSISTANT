@@ -182,14 +182,20 @@ private fun OutputStream.ecrire(audio: ShortArray, debut: Int, n: Int) {
  * et reste en mémoire le temps de savoir qui parle.
  *
  * @param avant son déjà capté (début d'une phrase dite par-dessus Talos), envoyé en premier
+ * @param ouvert un micro qui enregistre déjà ; `null` : on l'ouvre
+ * @param surBloc reçoit tout le son, [avant] compris, sur le fil du micro
  */
-class MicroPartage(private val avant: ShortArray = ShortArray(0), private val surNiveau: (Float) -> Unit) {
+class MicroPartage(
+    private val avant: ShortArray = ShortArray(0), private val ouvert: AudioRecord? = null,
+    private val surBloc: ((ShortArray) -> Unit)? = null, private val surNiveau: (Float) -> Unit
+) {
 
     private val blocs = ArrayList<ShortArray>()
 
     @Volatile
     private var actif = true
     private var tuyau: Array<ParcelFileDescriptor>? = null
+    private var lu = false
 
     /** @return le bout à donner au moteur vocal, ou `null` si le micro est pris */
     fun ouvrir(): ParcelFileDescriptor? {
@@ -207,6 +213,7 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
 
     @SuppressLint("MissingPermission") // SecurityException : traitée comme un micro indisponible.
     private fun prendre(): AudioRecord? {
+        if (ouvert != null) return ouvert
         val min = AudioRecord.getMinBufferSize(16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         if (min <= 0) return null
         val micro = try {
@@ -218,6 +225,7 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
             micro.release()
             return null
         }
+        MicroEcouteurs.entree?.let { micro.preferredDevice = it }
         micro.startRecording()
         if (micro.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             micro.release()
@@ -227,6 +235,7 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
     }
 
     private fun lire(micro: AudioRecord, vers: OutputStream?) {
+        lu = true
         thread(name = "talos-micro") {
             try {
                 vers.use { sortie ->
@@ -251,6 +260,7 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
 
     private fun garder(bloc: ShortArray, sortie: OutputStream?) {
         synchronized(blocs) { blocs += bloc }
+        surBloc?.invoke(bloc)
         sortie?.ecrire(bloc, 0, bloc.size)
     }
 
@@ -269,6 +279,8 @@ class MicroPartage(private val avant: ShortArray = ShortArray(0), private val su
 
     fun liberer() {
         fermer()
+        // Annulé avant d'avoir servi : personne d'autre ne refermerait ce micro-là.
+        if (!lu) ouvert?.let { runCatching { it.stop() }; it.release() }
         tuyau?.firstOrNull()?.let { runCatching { it.close() } }
     }
 

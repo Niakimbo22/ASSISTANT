@@ -86,6 +86,9 @@ android {
         compose = true
     }
 
+    // Les sons d'essai servent sur ordinateur et sur le téléphone simulé.
+    sourceSets.getByName("androidTest").assets.srcDir("src/test/resources")
+
     testOptions {
         unitTests {
             // Robolectric a besoin des ressources et du manifest fusionnés pour
@@ -96,6 +99,7 @@ android {
                 // Miroir Google de Maven Central pour les fichiers Android de Robolectric : plus
                 // fiable depuis les runners GitHub que Maven Central lui-même.
                 test.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+                project.findProperty("oreille")?.let { test.systemProperty("oreille", it) }
                 if (project.hasProperty("captures")) {
                     test.systemProperty("captures", "1")
                     test.systemProperty("robolectric.graphicsMode", "NATIVE")
@@ -142,12 +146,18 @@ dependencies {
     // Cerveau local de Talos : Gemma 4 exécuté sur le téléphone (LiteRT-LM)
     implementation(libs.litertlm.android)
 
+    // Gemini : réponses en flux et écoute en direct
+    implementation(libs.okhttp)
+
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
+    // « -Poreille=/dossier » : les vrais modèles d'écoute, sur ordinateur (outils/oreille/LISEZMOI.md).
+    if (project.hasProperty("oreille")) testImplementation(libs.onnxruntime.ordinateur)
     // Captures d'écran des écrans sur la JVM (Robolectric, rendu natif) : voir CapturesEcrans.
     testImplementation(platform(libs.androidx.compose.bom))
     testImplementation(libs.androidx.compose.ui.test.junit4)

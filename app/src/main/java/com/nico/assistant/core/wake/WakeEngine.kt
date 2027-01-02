@@ -12,6 +12,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
 import android.util.Log
+import com.nico.assistant.core.voix.RelaisMicro
 import com.nico.assistant.prefs.Prefs
 import java.nio.FloatBuffer
 import kotlin.math.exp
@@ -61,6 +62,10 @@ class WakeEngine(private val context: Context) {
     private class Boucle {
         @Volatile
         var active = true
+
+        /** Arrêtée pour écouter la suite : le micro reste ouvert et change de mains. */
+        @Volatile
+        var relais = false
         var fil: Thread? = null
     }
 
@@ -115,6 +120,9 @@ class WakeEngine(private val context: Context) {
             var tours = 0
             var muets = 0
             var entendu = false
+            /** Le son depuis un peu avant « Talos » : de quoi transcrire la phrase dite d'une traite. */
+            val derniers = ArrayDeque<ShortArray>()
+            var reveil = false
             try {
                 record.startRecording()
                 if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
@@ -131,6 +139,8 @@ class WakeEngine(private val context: Context) {
                         }
                         filled += n
                     }
+                    derniers.addLast(chunk.copyOf(filled))
+                    if (derniers.size > if (reveil) APRES_REVEIL else AVANT_REVEIL) derniers.removeFirst()
                     if (!b.active) break
                     if (tours++ % UNE_SECONDE == 0) decision.musique = echo.suivre()
                     // Que des zéros : le micro est ouvert mais Android ne nous donne plus rien.
@@ -148,6 +158,7 @@ class WakeEngine(private val context: Context) {
                     if (decision.trame(score, pipeline::fenetre)) {
                         val c = affichee(decision.confiance, word)
                         Log.i(TAG, "Mot détecté (confiance ${"%.2f".format(c)})")
+                        reveil = true
                         onWake(c)
                     } else if (decision.refuse) {
                         val c = affichee(decision.confiance, word)
@@ -160,8 +171,12 @@ class WakeEngine(private val context: Context) {
                 if (b.active) onError(WakeProblem.Other("La détection s'est arrêtée."))
             } finally {
                 echo.close()
-                runCatching { record.stop() }
-                record.release()
+                if (b.relais && reveil) {
+                    RelaisMicro.donner(RelaisMicro.Relais(record, coller(derniers)))
+                } else {
+                    runCatching { record.stop() }
+                    record.release()
+                }
                 b.active = false
                 if (boucle === b) session = -1
                 pipeline.close()
@@ -187,15 +202,26 @@ class WakeEngine(private val context: Context) {
         return null
     }
 
-    /** N'attend jamais un démarrage en cours : appelé depuis le fil de l'interface. */
-    fun stop() {
+    /**
+     * N'attend jamais un démarrage en cours : appelé depuis le fil de l'interface.
+     * @param relais Talos vient d'entendre son nom : le micro passe à l'écoute sans se refermer ([RelaisMicro])
+     */
+    fun stop(relais: Boolean = false) {
         val b = synchronized(verrou) {
             arrets++
             boucle.also { boucle = null; session = -1 }
         } ?: return
+        b.relais = relais
         b.active = false
         // Le fil sort de sa boucle au bloc suivant (80 ms au plus) et libère le micro.
         if (b.fil !== Thread.currentThread()) runCatching { b.fil?.join(500) }
+    }
+
+    private fun coller(blocs: Collection<ShortArray>): ShortArray {
+        val sortie = ShortArray(blocs.sumOf { it.size })
+        var i = 0
+        blocs.forEach { it.copyInto(sortie, i); i += it.size }
+        return sortie
     }
 
     @SuppressLint("MissingPermission") // Vérifiée par l'appelant ; une SecurityException est gérée.
@@ -230,6 +256,12 @@ class WakeEngine(private val context: Context) {
         private const val TAMPON = 2 * SAMPLE_RATE * 2
 
         private const val UNE_SECONDE = SAMPLE_RATE / WakePipeline.CHUNK
+
+        /** « Talos » dure six dixièmes de seconde, et il est reconnu un instant après. */
+        private const val AVANT_REVEIL = 13
+
+        /** L'écoute prend la suite en une fraction de seconde ; au-delà, elle ne viendra plus. */
+        private const val APRES_REVEIL = 50
 
         /** Cinq secondes sans le moindre souffle : même une pièce vide en a un. */
         private const val MUET = 5 * SAMPLE_RATE / WakePipeline.CHUNK

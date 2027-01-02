@@ -18,6 +18,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
 import com.nico.assistant.a11y.MusicAccessibilityService
 import com.nico.assistant.action.ActionRegistry
@@ -95,6 +96,15 @@ class EnvironnementAndroid(
         val t = Recherche(reglages.cleGemini).surGoogle(question, SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date(horloge()))) ?: return null
         Cartes.montrer(Carte.Sources(t.sources, t.suggestions))
         return t.texte
+    }
+
+    override suspend fun relire(question: String, reponse: String, avant: Pair<String, String>?): String? {
+        // Réglé sur « Malin », il a déjà répondu avec ce qu'il a de mieux.
+        if (!reglages.geminiPossible || reglages.modeGemini != ModeGemini.RAPIDE || !enLigne()) return null
+        val relecteur = CerveauGemini(reglages.cleGemini, ModeGemini.MALIN.preferes.first()).relecteur()
+        return withTimeoutOrNull(RELECTURE_MS) {
+            Relecture.lire(relecteur.ouvrir(Relecture.consigne(SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRANCE).format(Date(horloge()))), emptyList()).envoyer(Relecture.demande(question, reponse, avant)).texte)
+        }
     }
 
     override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
@@ -374,5 +384,8 @@ class EnvironnementAndroid(
         const val RIEN_TROUVE = "Rien trouvé en ligne. Si tu connais la réponse, donne-la simplement, sans parler de la recherche. " +
             "Pour une actualité, un prix ou un horaire, dis en une phrase que tu n'as pas pu vérifier."
         const val MESSAGES_LUS = "Messages lus à voix haute."
+
+        /** Plus tard, il est passé à autre chose. */
+        private const val RELECTURE_MS = 15_000L
     }
 }

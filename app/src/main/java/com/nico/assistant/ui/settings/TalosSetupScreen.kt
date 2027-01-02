@@ -27,6 +27,7 @@ import com.nico.assistant.core.wake.TalosService
 import com.nico.assistant.core.wake.TalosStatus
 import com.nico.assistant.core.wake.VoixApprise
 import com.nico.assistant.core.wake.WakeWord
+import com.nico.assistant.core.ecoute.Ecoutes
 import com.nico.assistant.core.voix.PartageMicro
 import com.nico.assistant.core.voix.QuiParle
 import com.nico.assistant.prefs.Prefs
@@ -149,7 +150,7 @@ fun TalosSetupScreen(
         item(key = "voix") {
             val apprise = remember(word, resume) { VoixApprise.existe(context, word) }
             val connu = remember(resume) { QuiParle.existe(context) }
-            val partage = remember(resume) { PartageMicro.de(prefs.partageMicro).possible }
+            val partage = remember(resume) { PartageMicro.de(prefs.partageMicro).possible || Ecoutes.aLesSiennes(context) }
             var moi by remember { mutableStateOf(prefs.knowMe) }
             var maVoix by remember { mutableStateOf(prefs.wakeMyVoice) }
             IosSection(

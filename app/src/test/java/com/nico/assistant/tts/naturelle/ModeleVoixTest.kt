@@ -1,6 +1,7 @@
 package com.nico.assistant.tts.naturelle
 
 import androidx.test.core.app.ApplicationProvider
+import com.nico.assistant.modeles.Paquet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,7 +29,7 @@ class ModeleVoixTest {
         val prefs = context.getSharedPreferences("talos_voix", android.content.Context.MODE_PRIVATE)
         val premier = prefs.getString("telechargements", "")!!.substringBefore(',').toLong()
         context.getSystemService(android.app.DownloadManager::class.java).remove(premier)
-        attendre { ModeleVoix.etat.value is ModeleVoix.Etat.Erreur }
+        attendre { ModeleVoix.etat.value is Paquet.Etat.Erreur }
         assertEquals("", prefs.getString("telechargements", ""))
     }
 

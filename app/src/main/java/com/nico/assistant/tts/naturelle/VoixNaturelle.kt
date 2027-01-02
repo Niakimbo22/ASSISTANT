@@ -12,6 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -22,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
@@ -40,9 +42,15 @@ object VoixNaturelle {
     private const val RETARD_MS = 150
     private const val FIN_MS = 150L
 
+    /** Après une réponse, il en vient souvent une autre tout de suite. */
+    private const val CALME_MS = 4_000L
+
     /** Le temps laissé à la phrase qui suit un « Oui. » pour arriver : un quart de seconde. */
     private const val ATTENTE_TOURS = 10
     private const val ATTENTE_PAS_MS = 25L
+
+    /** Sans horodatage d'Android, [joue] n'atteint jamais la fin : passé ce retard, elle est forcément dite. */
+    private const val RETARD_MAX_NS = 400_000_000L
 
     /** Le retard d'une sortie Bluetooth lente, et un peu plus. */
     private const val MARGE_FIN_NS = 1_500_000_000L
@@ -115,6 +123,13 @@ object VoixNaturelle {
         @Volatile
         var enPanne = false
 
+        /** Quand le son a commencé, et où finit le dernier mot : après, ce n'est plus que du silence. */
+        @Volatile
+        var debut = 0L
+
+        @Volatile
+        var finParole = Long.MAX_VALUE
+
         /** Ce qui se joue : ces phrases, à partir de cet échantillon, sur cette durée. */
         @Volatile
         var souffle: Triple<List<String>, Long, Int>? = null
@@ -181,14 +196,18 @@ object VoixNaturelle {
                 val reste = generateSequence { l.restantes.poll() }.joinToString(" ")
                 if (reste.isNotBlank()) surEchec(reste)
             } finally {
-                l.piste?.let { runCatching { it.pause(); it.flush() }; runCatching { it.release() } }
+                val p = l.piste
                 l.piste = null
+                // Coupée, elle s'éteint en un instant avant de rendre la sortie audio.
+                if (p != null && !isActive) withContext(NonCancellable) { delay(FONDU_MS + 30) }
+                p?.let { runCatching { it.pause(); it.flush() }; runCatching { it.release() } }
                 synchronized(this@VoixNaturelle) {
                     // Une lecture coupée ne doit pas annoncer la fin de la suivante.
                     if (audible === l) {
                         audible = null
                         parle = false
                         FocusVoix.rendre(this@VoixNaturelle)
+                        preparerAttente(app, voix, vitesse)
                     }
                 }
                 garder()
@@ -221,8 +240,11 @@ object VoixNaturelle {
         // Un peu de silence avant de lancer la piste : le temps que la sortie audio (Bluetooth
         // surtout) s'ouvre, sinon le premier mot passe à la trappe.
         ecrire(p, FloatArray(m.frequence * 15 / 100))
+        // « Je réfléchis. » : il finit sa phrase avant de répondre.
+        ClipsAttente.attendreLaFin()
         if (!enPause) p.play()
         val debut = System.nanoTime()
+        l.debut = debut
         var avant: String? = null
         for ((souffle, onde) in ondes) {
             avant?.let { ecrire(p, FloatArray(m.frequence * Rythme.pauseApres(it) / 1000)) } ?: Chrono.premierSon()
@@ -232,6 +254,7 @@ object VoixNaturelle {
             ecrire(p, onde)
             souffle.forEach(l.restantes::remove)
         }
+        l.finParole = niveaux.ecrits
         ecrire(p, FloatArray(m.frequence * QUEUE_MS / 1000))
         // Laisser la fin sortir vraiment du haut-parleur avant d'annoncer le silence. La position
         // donnée par Android peut être en avance : le son dure au moins sa propre durée.
@@ -275,6 +298,22 @@ object VoixNaturelle {
     /** Faut-il encore attendre ? Oui tant que tout n'est pas joué, jamais après [limite]. */
     internal fun finEnAttente(maintenant: Long, joues: Long, ecrits: Long, fin: Long, limite: Long): Boolean =
         maintenant < limite && (joues < ecrits || maintenant < fin)
+
+    /** Son dernier mot est sorti du haut-parleur : on peut déjà lui répondre, il ne reste que du silence à jouer. */
+    fun dernierMotDit(): Boolean {
+        val l = audible ?: return true
+        val p = l.piste ?: return false
+        if (enPause || l.finParole == Long.MAX_VALUE) return false
+        return System.nanoTime() >= finAuPlusTot(l.debut, l.finParole, p.sampleRate) + pauses && runCatching { joue(p) >= l.finParole }.getOrDefault(false)
+    }
+
+    /** Tout ce qu'on lui a confié est dit, même si la suite peut encore arriver. */
+    fun aToutDit(): Boolean {
+        val l = audible ?: return true
+        val p = l.piste ?: return false
+        if (enPause || l.restantes.isNotEmpty() || l.debut == 0L) return false
+        return runCatching { joue(p) >= niveaux.ecrits }.getOrDefault(true) || System.nanoTime() > finAuPlusTot(l.debut, niveaux.ecrits, p.sampleRate) + pauses + RETARD_MAX_NS
+    }
 
     /** Écrit par petits blocs, sans jamais bloquer : une coupure se fait aussitôt, et une sortie audio figée se remarque. */
     private suspend fun ecrire(p: AudioTrack, onde: FloatArray) {
@@ -355,8 +394,8 @@ object VoixNaturelle {
 
     private fun couper(l: Lecture) {
         l.phrases.close()
+        l.piste?.fondre()
         l.job?.cancel()
-        l.piste?.let { runCatching { it.pause(); it.flush() } }
     }
 
     /**
@@ -433,6 +472,22 @@ object VoixNaturelle {
         liberation = scope.launch {
             delay(GARDE_MS)
             liberer()
+        }
+    }
+
+    /** Une fois tranquille, il prépare ses petites phrases d'attente : elles doivent partir à l'instant voulu. */
+    private fun preparerAttente(app: Context, voix: VoixSupertonic, vitesse: Float) {
+        scope.launch {
+            delay(CALME_MS)
+            runCatching {
+                // Une par une : une réponse qui arrive n'attend pas après elles.
+                for (texte in ClipsAttente.manquantes(app, voix, vitesse)) verrou.withLock {
+                    val m = moteur
+                    val s = style?.takeIf { it.first == voix }?.second
+                    if (parle || m == null || s == null) return@launch
+                    ClipsAttente.preparer(app, texte, m, s, voix, vitesse)
+                }
+            }.onFailure { Log.w(TAG, "Phrases d'attente", it) }
         }
     }
 

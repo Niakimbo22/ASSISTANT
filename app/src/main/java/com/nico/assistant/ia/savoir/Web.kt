@@ -51,13 +51,13 @@ class Recherche(
             ?: parWikipedia(question, total - (System.nanoTime() - debut) / 1_000_000)
     }
 
-    /** Google seulement : sa réponse se dit telle quelle. Sert quand Gemini, en conversation, ne répond plus. */
-    suspend fun surGoogle(question: String, aujourdhui: String, delaiMs: Long = 9_000): Trouvaille? =
-        withContext(Dispatchers.IO) { withTimeoutOrNull(delaiMs) { parGoogle(question, approfondie = false, aujourdhui) } }
+    /** Google seulement : sa réponse se dit telle quelle, sans passer par la conversation. */
+    suspend fun surGoogle(question: String, aujourdhui: String, delaiMs: Long = 8_000): Trouvaille? =
+        withContext(Dispatchers.IO) { withTimeoutOrNull(delaiMs) { parGoogle(question, approfondie = false, aujourdhui, dite = true) } }
 
-    private suspend fun parGoogle(question: String, approfondie: Boolean, aujourdhui: String): Trouvaille? {
+    private suspend fun parGoogle(question: String, approfondie: Boolean, aujourdhui: String, dite: Boolean = false): Trouvaille? {
         if (cle.isBlank()) return null
-        val corps = requete(question, approfondie, aujourdhui).toString()
+        val corps = requete(question, approfondie, aujourdhui, dite).toString()
         val modeles = if (approfondie) MODELES_FINS else MODELES
         for (modele in modeles.filter { (EN_PANNE[it] ?: 0L) <= horloge() }) {
             val recu = StringBuilder()
@@ -111,7 +111,8 @@ class Recherche(
         /** Wikimedia demande à chaque appli de dire qui elle est. */
         val ENTETES = mapOf("User-Agent" to "Talos/1.0 (https://github.com/Niakimbo22/ASSISTANT)")
 
-        internal fun requete(question: String, approfondie: Boolean, aujourdhui: String): JsonObject = buildJsonObject {
+        /** @param dite la réponse sera lue telle quelle à voix haute */
+        internal fun requete(question: String, approfondie: Boolean, aujourdhui: String, dite: Boolean = false): JsonObject = buildJsonObject {
             putJsonObject("systemInstruction") {
                 putJsonArray("parts") {
                     add(buildJsonObject {
@@ -120,7 +121,8 @@ class Recherche(
                             "Tu fais les recherches d'un assistant vocal français. Nous sommes le $aujourdhui. Cherche toujours sur Google avant de répondre, " +
                                 (if (approfondie) "fais plusieurs recherches, croise les sources et donne les nuances. " else "") +
                                 "Donne en français les faits précis qui répondent à la question (noms, chiffres, dates, conditions), " +
-                                "${if (approfondie) 300 else 80} mots au plus, sans mise en forme. " +
+                                (if (dite) "comme on le dirait à voix haute, en le tutoyant : une à trois phrases courtes, la réponse d'abord. "
+                                else "${if (approfondie) 300 else 80} mots au plus, sans mise en forme. ") +
                                 "Si les sources se contredisent ou ne répondent pas, dis-le clairement."
                         )
                     })

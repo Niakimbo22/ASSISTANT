@@ -1,0 +1,44 @@
+name: Essai de Gemini
+
+# À la demande seulement, avec une clé d'essai : Réglages du dépôt, Secrets, Actions, « GEMINI_ESSAI ».
+# Elle n'est donnée ni aux forks ni aux pull requests, et GitHub la masque dans les journaux. Ne publie rien.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  essai:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: La clé est là ?
+        env:
+          PRESENTE: ${{ secrets.GEMINI_ESSAI != '' }}
+        run: |
+          if [ "$PRESENTE" != "true" ]; then
+            echo "::error::Le secret GEMINI_ESSAI manque : Settings, Secrets and variables, Actions, New repository secret."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { java-version: '17', distribution: 'temurin' }
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: robolectric-
+      - name: Écouter, répondre, relire, chercher
+        env:
+          GEMINI_ESSAI: ${{ secrets.GEMINI_ESSAI }}
+        run: ./gradlew testDebugUnitTest --tests '*GeminiVraiTest*'
+      - name: Résumé
+        if: always()
+        run: |
+          {
+            echo '```'
+            cat app/build/essai-gemini.txt 2>/dev/null || echo "Rien n'a été mesuré."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

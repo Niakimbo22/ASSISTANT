@@ -18,13 +18,15 @@ enum class ChoixCerveau(val titre: String, val detail: String) {
 enum class ModeGemini(val titre: String, val detail: String, val preferes: List<String>) {
     RAPIDE(
         "Rapide",
-        "Un ordre part tout de suite, une vraie question le fait réfléchir un peu",
-        listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest", "gemini-2.5-flash-lite")
+        "Il répond en une ou deux secondes, puis vérifie, et se corrige s'il s'est trompé",
+        // Cinq cents réponses gratuites par jour pour chaque Lite. Gemma, chez Google elle aussi, en a des milliers.
+        listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-26b-a4b-it", "gemini-flash-lite-latest", "gemma-4-31b-it", "gemini-2.5-flash-lite")
     ),
     MALIN(
         "Malin",
         "Le modèle le plus malin pour tout, ordres compris : plus lent",
-        listOf("gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3-flash-preview", "gemini-2.5-flash")
+        // Vingt réponses gratuites par jour et par modèle : ils se relaient.
+        listOf("gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-flash-latest", "gemini-2.5-flash")
     );
 
     /** Tous les modèles à essayer : ceux du mode, puis ceux de l'autre, en alternant pour en changer vraiment. */
@@ -33,17 +35,6 @@ enum class ModeGemini(val titre: String, val detail: String, val preferes: List<
             val autres = entries.first { it != this }.preferes
             return (preferes.take(3) + autres.take(2) + preferes.drop(3) + autres.drop(2)).distinct()
         }
-
-    companion object {
-        /**
-         * Pour une vraie question à la voix. Sans abonnement, Google ne donne que quelques dizaines
-         * de réponses par jour à chacun des modèles malins : on passe de l'un à l'autre, puis aux
-         * rapides, qui réfléchissent un peu eux aussi.
-         */
-        val QUESTIONS = listOf(
-            "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash"
-        )
-    }
 }
 
 enum class Ton(val titre: String, val exemple: String) {
@@ -57,6 +48,9 @@ enum class Longueur(val titre: String, val consigne: String) {
     NORMALE("Normales", "Deux ou trois phrases."),
     DETAILLEE("Détaillées", "Développe, mais reste agréable à écouter : six phrases au plus.")
 }
+
+/** Qui écoute ses phrases. Google écoute mieux, mais le son part chez lui : il faut un vrai oui. */
+enum class ChoixEcoute { A_DEMANDER, TOUJOURS, NON }
 
 /** Sa voix ne part chez Google qu'avec son accord : Talos le demande au premier doute. */
 enum class ChoixReecoute { A_DEMANDER, OUI, NON }
@@ -197,6 +191,11 @@ class ReglagesIa(context: Context) {
     var journalCoupures: String
         get() = sp.getString(K_JOURNAL_COUPURES, "").orEmpty()
         set(value) = sp.edit().putString(K_JOURNAL_COUPURES, value).apply()
+
+    /** Google écoute chaque phrase, en direct, quand il y a Internet. */
+    var ecoute: ChoixEcoute
+        get() = enumOr(sp.getString("ecoute", null), ChoixEcoute.A_DEMANDER)
+        set(value) = sp.edit().putString("ecoute", value.name).apply()
 
     /** Faire réécouter une phrase à Google quand Talos n'est pas sûr de l'avoir bien entendue. */
     var reecoute: ChoixReecoute

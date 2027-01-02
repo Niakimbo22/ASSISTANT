@@ -19,9 +19,12 @@ import com.nico.assistant.core.stt.SpeechManager
 import com.nico.assistant.core.stt.Vocabulaire
 import com.nico.assistant.data.db.ExecutionLogEntity
 import com.nico.assistant.data.repo.AutomationRepository
+import com.nico.assistant.core.ecoute.Ecoutes
+import com.nico.assistant.core.ecoute.Ouie
 import com.nico.assistant.core.session.Plantages
 import com.nico.assistant.core.voix.Locuteur
 import com.nico.assistant.ia.savoir.Cartes
+import com.nico.assistant.ia.ChoixEcoute
 import com.nico.assistant.ia.ChoixReecoute
 import com.nico.assistant.ia.Confirmateur
 import com.nico.assistant.ia.gemini.Reecoute
@@ -33,6 +36,7 @@ import com.nico.assistant.ia.LigneAction
 import com.nico.assistant.ia.Parole
 import com.nico.assistant.ia.Personnalite
 import com.nico.assistant.ia.ReglagesIa
+import com.nico.assistant.ia.Relecture
 import com.nico.assistant.ia.TalosIa
 import com.nico.assistant.action.ActionResult
 import com.nico.assistant.a11y.MusicAccessibilityService
@@ -77,11 +81,15 @@ import com.nico.assistant.core.verrou.Verrou
 import com.nico.assistant.core.verrou.VerrouAndroid
 import com.nico.assistant.data.model.Automation
 import com.nico.assistant.shizuku.ShizukuManager
+import com.nico.assistant.tts.naturelle.Patience
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -90,7 +98,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -167,6 +177,9 @@ sealed interface AssistantState {
  */
 class Coupure(val reponse: AssistantState.Answered, val reste: List<String>, val aLaVoix: Boolean)
 
+/** Une réponse donnée vite, et fausse : [juste] est ce qu'il aurait fallu dire. */
+class Correction(val phrase: String, val donnee: String, val juste: String, val quand: Long, internal val tour: Int, internal val qui: Locuteur?)
+
 /** Ce qui s'est passé après une [Coupure]. */
 enum class Suite { RIEN, FAUSSE_ALERTE, POURSUIT }
 
@@ -208,6 +221,8 @@ class AssistantPipeline(
     /** Fait réécouter une phrase mal entendue. `null` : on fait avec ce que le téléphone a écrit. */
     private val reecoute: Reecoute? = null,
     private val accordReecoute: AccordReecoute = AccordReecoute.IMPOSSIBLE,
+    /** L'accord pour que Google écoute chaque phrase. */
+    private val accordEcoute: AccordEcoute = AccordEcoute.IMPOSSIBLE,
     private val reentendus: Reentendus? = null,
     /** Les échanges affichés, pour reprendre une discussion là où elle en était ; reçoit vrai si la phrase est tapée. */
     private val passe: (Boolean) -> List<Pair<String, String>> = { emptyList() },
@@ -218,8 +233,12 @@ class AssistantPipeline(
     /** Talos a ouvert une appli, puis il a une question : sa carte revient devant. */
     private val revenir: () -> Unit = {},
     /** Talos a le droit de toucher l'écran : sans lui, un réglage ne peut que s'ouvrir. */
-    private val pilotage: () -> Boolean = { true }
+    private val pilotage: () -> Boolean = { true },
+    /** Ce qui continue une fois la réponse dite : sa vérification. */
+    private val apres: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 ) {
+
+    private val patience = Patience(speaker)
 
     /** Dit une fois : le répéter à chaque réglage lasserait. */
     private var pilotageDit = false
@@ -237,6 +256,19 @@ class AssistantPipeline(
         }
     }
 
+    /** Le même accord, pour toutes ses phrases et pas seulement les douteuses. */
+    interface AccordEcoute {
+        val possible: Boolean
+        var choix: ChoixEcoute
+
+        companion object {
+            val IMPOSSIBLE = object : AccordEcoute {
+                override val possible = false
+                override var choix = ChoixEcoute.NON
+            }
+        }
+    }
+
     /** Ce que Talos avait cru entendre. La prochaine phrase s'enregistre, sans le moteur vocal qui s'est trompé. */
     private var aRedire: String? = null
 
@@ -245,6 +277,7 @@ class AssistantPipeline(
 
     /** Pas de réponse à « je peux faire réécouter ? » : on ne le redemande pas à chaque phrase. */
     private var accordIgnore = false
+    private var ecouteIgnoree = false
 
     /**
      * Talos vient de demander une précision ; [conversation] : on discutait déjà avec l'IA.
@@ -275,6 +308,16 @@ class AssistantPipeline(
 
     /** Qui a demandé, pendant que Talos propose plusieurs raccourcis. */
     private var voixDuChoix: Deferred<Locuteur?>? = null
+
+    /** Les corrections qui arrivent une fois la réponse finie. Voir [seCorriger]. */
+    val corrections: SharedFlow<Correction> get() = _corrections
+    private val _corrections = MutableSharedFlow<Correction>(extraBufferCapacity = 1)
+
+    /** Celle qui n'a pas pu se dire : il avait déjà repris la parole. L'IA la lui dira avec sa réponse. */
+    private var aDire: Correction? = null
+
+    /** Change à chaque demande, et quand il ferme la carte. */
+    private var tour = 0
 
     private val _state = MutableStateFlow<AssistantState>(AssistantState.Idle)
     val state: StateFlow<AssistantState> = _state.asStateFlow()
@@ -320,8 +363,12 @@ class AssistantPipeline(
         _state.value = AssistantState.Listening(lastReply = lastReply)
         val redite = aRedire.takeIf { followUp }
         aRedire = null
-        val ecoute = if (redite != null) speech.enregistrer(avant)
-        else speech.listen(avant = avant, explication = followUp && chantier?.question != null, dictee = followUp && attente?.precision?.dictee == true, patienceMs = COUPE_MS.takeIf { coupure?.aLaVoix == true && !rappele })
+        // Avec ses propres oreilles, rien de spécial : elles entendront mieux que celle qui s'est trompée.
+        val ecoute = if (redite != null && !speech.parSesOreilles) speech.enregistrer(avant)
+        else speech.listen(
+            avant = avant, explication = followUp && chantier?.question != null, dictee = followUp && attente?.precision?.dictee == true,
+            patienceMs = COUPE_MS.takeIf { coupure?.aLaVoix == true && !rappele }, apresTalos = followUp && coupure == null && !rappele
+        )
         ecoute.collect { event ->
             when (event) {
                 is SpeechEvent.Ready -> _state.value = AssistantState.Listening(lastReply = lastReply)
@@ -329,9 +376,13 @@ class AssistantPipeline(
                 is SpeechEvent.Partial -> updatePartial(event.text)
                 is SpeechEvent.Final -> if (seulementSonNom(event.best, wakeWords())) {
                     if (dernier) _state.value = AssistantState.Idle else appele = true
-                } else if (coupure == null || !apresCoupure(coupure, event)) handle(
-                    event.best, event.alternatives, followUp, event.qui, event.son, event.confiance, note = coupure?.let(::pasEntendu).orEmpty()
-                ) else if (Personnalite.cherche(stripWakeWord(event.best, wakeWords()))) {
+                } else if (coupure == null || !apresCoupure(coupure, event)) {
+                    redite?.let { retenirJuste(it, event.best, event.qui) }
+                    handle(
+                        event.best, event.alternatives, followUp, event.qui, event.son, event.confiance, sure = redite != null,
+                        note = coupure?.let(::pasEntendu).orEmpty(), oreille = event.oreille
+                    )
+                } else if (Personnalite.cherche(stripWakeWord(event.best, wakeWords()))) {
                     if (dernier) _state.value = AssistantState.Idle else appele = true
                 }
                 is SpeechEvent.Enregistre -> entendreRedite(event.son, redite.orEmpty(), event.qui)
@@ -382,9 +433,11 @@ class AssistantPipeline(
         /** Déjà réécoutée : on ne doute plus. */
         sure: Boolean = false,
         /** Tapé au clavier : chaque mot est le bon. [note] : ce que l'IA doit en savoir. */
-        ecrit: Boolean = false, note: String = ""
+        ecrit: Boolean = false, note: String = "",
+        oreille: Ouie = Ouie.ANDROID
     ) {
         if (!ecrit) phraseRecue()
+        tour++
         // Sa réponse sera lue : Talos peut prendre son temps et développer.
         val aLire = ecrit || auClavier()
         // Dit d'une traite, le mot d'activation arrive parfois dans la transcription.
@@ -441,12 +494,18 @@ class AssistantPipeline(
         // Une demande comprise en entier sur le téléphone a été bien entendue. Un titre de chanson, lui,
         // passe toujours : c'est là que les mots rares se perdent. Ce qui touche à ses proches ne part pas.
         val musique = compris?.commandes?.any { it.type == ActionType.PLAY_MUSIC_SEARCH } == true
+        val google = oreille == Ouie.GOOGLE
+        var repete = false
         if (!sure && !ecrit && brain != null && raccourci == null && (compris == null || musique) && enAttente?.precision?.prive != true) {
             // Une phrase corrigée de mémoire est sûre, sauf s'il est en train de dire le contraire.
             val doute = Doute.chercher(ecrite, rawAlternatives.map { stripWakeWord(it, words) }, confiance, followUp, avant?.phrase)
                 ?.takeIf { connue == null }
                 ?.takeUnless { musique && (it == Doute.Raison.MOTS_SEULS || it == Doute.Raison.MOT_RARE) }
-            if (doute != null && reentendre(doute, ecrite, rawAlternatives, avant, followUp, qui, son, enAttente)) return
+            if (google) {
+                // Déjà écrite par la meilleure oreille. S'il se répète, c'est la réponse qui n'allait pas.
+                if (doute == Doute.Raison.CORRIGE && corriger(ecrite, avant, followUp, qui, enAttente)) return
+                repete = doute == Doute.Raison.REDIT
+            } else if (doute != null && reentendre(doute, ecrite, rawAlternatives, avant, followUp, qui, son, enAttente)) return
         }
 
         // La voie rapide : un raccourci sûr, puis le moteur interne. Tout de suite, sans IA ni
@@ -456,7 +515,14 @@ class AssistantPipeline(
         // Il a répondu à côté : redemander, ou annuler.
         if (followUp && enAttente != null) runCatching { enAttente.precision.sinon?.invoke(heard) }.getOrNull()
             ?.let { return agir(it, heard, heriter(qui, enAttente.voix), enAttente.conversation, reponse = true) }
-        if (brain != null) return askAi(brain, heard, qui, alternatives, suite = followUp, son = son, sure = sure || ecrit || connue != null, note = (if (ecrit) AU_CLAVIER else "") + (if (aLire) A_LIRE else "") + note, pose = aLire, passe = passe(ecrit))
+        if (brain != null) {
+            if (!ecrit) proposerLOreille(heard, qui)
+            // Ce que les autres oreilles ont écrit n'aide que si la meilleure manquait.
+            return askAi(
+                brain, heard, qui, if (google) emptyList() else alternatives, suite = followUp, son = son, sure = sure || ecrit || google || connue != null,
+                note = (if (ecrit) AU_CLAVIER else "") + (if (aLire) A_LIRE else "") + (if (repete) SE_REPETE else "") + note, pose = aLire, passe = passe(ecrit)
+            )
+        }
         when (outcome) {
             is MatchOutcome.Confident -> execute(outcome.result, heard, qui)
             is MatchOutcome.Ambiguous -> ask(heard, outcome.top, qui)
@@ -465,6 +531,33 @@ class AssistantPipeline(
     }
 
     // --- Une phrase mal entendue ---------------------------------------------------
+
+    /** « Non, j'ai dit bouc émissaire » : cette fois c'est bien écrit. Reste à oublier l'ancienne et à reprendre. */
+    private suspend fun corriger(ecrite: String, avant: Dite?, suite: Boolean, qui: Deferred<Locuteur?>?, enAttente: Attente?): Boolean {
+        if (quiParle(qui) == Locuteur.AUTRE) return false
+        if (avant != null) reentendus?.oublier(avant.phrase)
+        val phrase = Doute.apresCorrection(ecrite)?.takeUnless { Doute.corrigeSansRedire(ecrite) }
+        if (phrase == null) {
+            repondre(ecrite, REDIS_MOI, followUp = true)
+            return true
+        }
+        if (avant != null) retenirJuste(avant.phrase, phrase, qui)
+        attente = enAttente
+        handle(phrase, followUp = suite, qui = qui, sure = true, note = SE_CORRIGE)
+        return true
+    }
+
+    /** Une seule fois : Google peut-il écouter chaque phrase ? Sa voix à lui, téléphone ouvert. */
+    private suspend fun proposerLOreille(heard: String, qui: Deferred<Locuteur?>?) {
+        if (!accordEcoute.possible || accordEcoute.choix != ChoixEcoute.A_DEMANDER || ecouteIgnoree) return
+        if (verrou.ferme || quiParle(qui) == Locuteur.AUTRE) return
+        when (demander(heard, Question(DEMANDE_ECOUTE, DETAIL_ECOUTE))) {
+            Accord.Oui -> accordEcoute.choix = ChoixEcoute.TOUJOURS
+            // Pas de réponse : la question reviendra, mais pas à chaque phrase.
+            null -> ecouteIgnoree = true
+            else -> accordEcoute.choix = ChoixEcoute.NON
+        }
+    }
 
     /**
      * Fait réécouter la phrase par Gemini si on en a le son ; sinon, et seulement s'il se plaint
@@ -894,10 +987,7 @@ class AssistantPipeline(
         fun enrichie(suite: String) = if (debut == null) suite else debut.riche.ifBlank { debut.reply }.trimEnd() + "\n" + suite.trimStart()
         val echange = currentCoroutineContext().job
         // À la voix, un blanc fait croire qu'il n'a pas entendu.
-        val prevenir = if (auClavier()) null else CoroutineScope(currentCoroutineContext()).launch {
-            delay(SILENCE_IA_MS)
-            speaker.ajouter(PATIENCE)
-        }
+        val meuble = if (auClavier()) null else CoroutineScope(currentCoroutineContext()).launch { meubler() }
         val parole = object : Parole {
             override fun affiche(brut: String) {
                 riche.append(brut)
@@ -906,7 +996,7 @@ class AssistantPipeline(
             override fun phrase(texte: String) {
                 // Coupé entre-temps : les phrases encore en route ne comptent plus.
                 if (!echange.isActive) return
-                prevenir?.cancel()
+                meuble?.cancel()
                 if (dit.isNotEmpty()) dit.append(' ')
                 dit.append(texte)
                 speaker.ajouter(texte)
@@ -927,7 +1017,8 @@ class AssistantPipeline(
                 suivi = { step ->
                     dit.clear()
                     riche.clear()
-                    if (step is EtapeIa.Agit) prevenir?.cancel()
+                    // Une recherche peut être longue : là, il continue de faire patienter.
+                    if (step is EtapeIa.Agit && !step.surPlace) meuble?.cancel()
                     _state.value = when (step) {
                         is EtapeIa.Relais -> {
                             lache = step
@@ -936,7 +1027,6 @@ class AssistantPipeline(
                         is EtapeIa.Reflechit -> {
                             // Gemma prend le relais, bien plus lentement : autant le dire.
                             if (step.cerveau != premierCerveau && premierCerveau == TalosIa.NOM_GEMINI && !auClavier()) {
-                                prevenir?.cancel()
                                 speaker.ajouter(if (lache?.erreur?.type == ErreurCerveau.Type.QUOTA) RELAIS_QUOTA else RELAIS)
                             }
                             cerveau = step.cerveau
@@ -961,7 +1051,7 @@ class AssistantPipeline(
                         heard = it
                     }
                 },
-                note = note,
+                note = enRetard() + note,
                 pose = pose,
                 passe = passe,
                 enchaine = suite && consigne == null
@@ -972,14 +1062,19 @@ class AssistantPipeline(
             val aLui = !restreint && locuteur != Locuteur.AUTRE
             val appris = aLui && !suite && habitudes?.observer(heard, result.lances) == true
             if (appris && !ecranQuitte && !result.muet) speaker.ajouter(JE_RETIENS)
+            val erreur = if (result.aRelire && debut == null && !auClavier()) relire(brain, heard, result.texte, locuteur) else null
+            if (erreur != null) {
+                speaker.ajouter(erreur)
+                brain.noter(heard, erreur, locuteur)
+            }
             speaker.finir()
             derniere = Dite(heard, clock()).takeIf { aLui }
             ratee = Dite(heard, clock()).takeIf { aLui && result.lances.isEmpty() && PAS_COMPRIS.containsMatchIn(Phrase.normer(result.texte)) }
             // Il va répéter : autant ne pas confier la même phrase au moteur vocal qui vient de la rater.
             if ((result.aRedire || (ratee != null && result.relancer)) && !sure && accordReecoute.possible && accordReecoute.choix == ChoixReecoute.OUI && !restreint && aLui) aRedire = entendu
             _state.value = AssistantState.Answered(
-                heard, listOfNotNull(debut?.reply, result.texte, JE_RETIENS.takeIf { appris }).joinToString(" "), debut?.steps.orEmpty() + result.actions, if (restreint) "${result.cerveau} · verrouillé" else if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte, riche = enrichie(if (appris && result.riche.isNotEmpty()) "${result.riche}\n\n$JE_RETIENS" else result.riche.ifEmpty { if (debut == null) "" else result.texte }),
-                pourIa = result.connu, aGarder = aLui
+                heard, listOfNotNull(debut?.reply, result.texte, erreur, JE_RETIENS.takeIf { appris }).joinToString(" "), debut?.steps.orEmpty() + result.actions, if (restreint) "${result.cerveau} · verrouillé" else if (brain.avecInvite) "${result.cerveau} · invité" else if (result.surTelephone) SUR_LE_TELEPHONE else result.cerveau, result.relancer, coupableALaVoix = !ecranQuitte, riche = enrichie(if (result.riche.isNotEmpty()) listOfNotNull(result.riche, erreur, JE_RETIENS.takeIf { appris }).joinToString("\n\n") else if (debut == null) "" else result.texte),
+                pourIa = listOfNotNull(result.connu, erreur).joinToString(" "), aGarder = aLui
             )
         } catch (e: CancellationException) {
             throw e
@@ -987,12 +1082,62 @@ class AssistantPipeline(
             if (e !is ErreurCerveau) return souci(e, heard)
             Log.w(TAG, "IA indisponible : ${e.message}")
             journalMiss(heard, 0f, "IA : ${raison(e)}")
-            speaker.speak(e.message ?: "Je n'arrive pas à réfléchir")
+            // À la suite : « Gemini ne répond pas… », s'il le dit encore, va jusqu'au bout.
+            speaker.ajouter(e.message ?: "Je n'arrive pas à réfléchir")
+            speaker.finir()
             _state.value = AssistantState.Failed(e.message ?: "L'IA ne répond pas", heard)
         } finally {
-            prevenir?.cancel()
+            meuble?.cancel()
         }
     }
+
+    /** Il n'a rien à dire pour l'instant : un son ou une courte phrase, de loin en loin. Rien pendant qu'il attend un oui. */
+    private suspend fun meubler() = patience.meubler(
+        silence = { !speaker.parleEncore() && _state.value.let { it is AssistantState.Thinking || it is AssistantState.Running && it.surPlace } },
+        cherche = { _state.value is AssistantState.Running }
+    )
+
+    /**
+     * Un modèle plus malin relit ce qu'il vient de dire. L'avis arrive souvent pendant qu'il parle encore : la
+     * correction vient dans la foulée. Sinon, elle passera par [corrections].
+     * @return la phrase à ajouter, ou `null`
+     */
+    private suspend fun relire(brain: TalosIa, heard: String, donnee: String, qui: Locuteur?): String? {
+        // Tout de suite : le fil de la conversation se lit ici, avant qu'une autre phrase ne le change.
+        val avis = apres.async(start = CoroutineStart.UNDISPATCHED) { brain.relire(heard, donnee) }
+        val cetteFois = tour
+        while (!avis.isCompleted && speaker.parleEncore()) delay(40)
+        withTimeoutOrNull(RELECTURE_FINIE_MS) { avis.join() }
+        if (avis.isCompleted) return avis.await()?.let { Relecture.dire(donnee, it) }
+        apres.launch { avis.await()?.let { _corrections.emit(Correction(heard, donnee, it, clock(), cetteFois, qui)) } }
+        return null
+    }
+
+    /** Rien d'autre n'a commencé depuis : il peut se corriger tout de suite. Sinon, l'IA le fera avec sa prochaine réponse. */
+    fun peutSeCorriger(c: Correction): Boolean {
+        val etat = _state.value
+        val libre = c.tour == tour && !arrete && when (etat) {
+            is AssistantState.Idle -> true
+            is AssistantState.Answered -> etat.heard == c.phrase && !etat.enCours
+            // Le micro s'est rouvert, mais il n'a encore rien dit.
+            is AssistantState.Listening -> etat.lastReply != null && etat.partial.isBlank()
+            else -> false
+        }
+        aDire = c.takeUnless { libre }
+        return libre
+    }
+
+    /** « Je me corrige… » : la réponse est déjà dite, celle-ci la remplace. */
+    fun seCorriger(c: Correction) {
+        val ecoutait = _state.value is AssistantState.Listening
+        val texte = Relecture.dire(c.donnee, c.juste)
+        speaker.speak(texte)
+        ia?.noter(c.phrase, texte, c.qui)
+        _state.value = AssistantState.Answered(c.phrase, texte, emptyList(), TalosIa.NOM_GEMINI, followUp = ecoutait, pourIa = texte, aGarder = c.qui != Locuteur.AUTRE)
+    }
+
+    private fun enRetard(): String = aDire?.takeIf { clock() - it.quand < EN_RETARD_MS }
+        ?.let { "\n[Ta réponse d'avant, à « ${it.phrase} », était fausse. La bonne : ${it.juste} Commence par le lui dire en une phrase, puis réponds à ce qu'il dit maintenant.]" }.orEmpty().also { aDire = null }
 
     /**
      * Demande un oui : boutons de la carte et, si possible, réponse à voix haute.
@@ -1071,6 +1216,7 @@ class AssistantPipeline(
     }
 
     fun cancel() {
+        tour++
         Cartes.vider()
         pendingConfirmation?.complete(Accord.Non)
         attente = null
@@ -1083,6 +1229,7 @@ class AssistantPipeline(
     suspend fun essayer(automation: Automation) {
         Cartes.vider()
         arrete = false
+        tour++
         attente = null
         chantier = null
         execute(MatchResult(automation, emptyMap(), 1f), automation.phrases.firstOrNull() ?: automation.name, essai = true)
@@ -1165,14 +1312,11 @@ class AssistantPipeline(
         val phase = MutableStateFlow(Phase.REFLEXION)
         val creation = coroutineScope {
             val attente = launch { Avancement.de(demande, phase).flux().collect { _state.value = AssistantState.Thinking(heard, ia?.cerveauProbable, it) } }
-            // Rapide, il répond directement. Sinon, il prévient au lieu de laisser un blanc.
-            val prevenir = launch {
-                delay(SILENCE_MAX_MS)
-                speaker.speak("Laisse-moi réfléchir.")
-            }
+            // Rapide, il répond directement. Sinon, il fait patienter au lieu de laisser un blanc.
+            val meuble = launch { meubler() }
             createur!!(demande.copy(suivi = { phase.value = it })).also {
                 attente.cancel()
-                prevenir.cancel()
+                meuble.cancel()
             }
         }
         val avant = demande.actuel
@@ -1314,19 +1458,22 @@ class AssistantPipeline(
 
         /** Au-delà, il parle d'autre chose. */
         private const val REDITE_MS = 45_000L
+        internal const val DEMANDE_ECOUTE = "D'abord, une question : je peux t'écouter avec Google à chaque phrase ? Je te comprendrai bien mieux."
+        internal const val DETAIL_ECOUTE = "Ta voix part chez Google pendant que tu me parles, avec les noms de tes contacts, jamais leurs numéros. Avec une clé gratuite, Google peut s'en servir pour améliorer ses produits. Ça se change dans les réglages."
+        private const val REDIS_MOI = "Pardon. Redis-moi ?"
         internal const val DEMANDE_REECOUTE = "J'ai un doute sur ce que j'ai entendu. Dans ces cas-là, je peux faire réécouter ta phrase à Google ?"
         internal const val DETAIL_REECOUTE = "Ta voix ne part que dans ces moments-là. Avec une clé gratuite, Google peut s'en servir pour améliorer ses produits. Ça se change dans les réglages."
         private const val ANNULE = "D'accord, j'annule."
         private const val VAS_Y = "Vas-y, explique-moi. Qu'est-ce que tu me diras, et qu'est-ce que je dois faire ?"
 
-        /** Au-delà, un blanc ferait croire qu'il n'a pas entendu. */
-        private const val SILENCE_MAX_MS = 2_800L
+        private const val RELAIS = "Gemini ne répond pas, je réfléchis tout seul."
+        private const val RELAIS_QUOTA = "J'ai épuisé Gemini pour l'instant, je réfléchis tout seul."
 
-        /** Pareil pour l'IA, qui répond d'ordinaire en une ou deux secondes. */
-        private const val SILENCE_IA_MS = 4_000L
-        private const val PATIENCE = "Une seconde."
-        private const val RELAIS = "Gemini ne répond pas, je réfléchis tout seul. C'est plus lent."
-        private const val RELAIS_QUOTA = "J'ai épuisé Gemini pour l'instant, je réfléchis tout seul. C'est plus lent."
+        /** Il vient de finir sa phrase : l'avis est peut-être à un souffle d'arriver. */
+        private const val RELECTURE_FINIE_MS = 250L
+
+        /** Après une minute, revenir sur une vieille réponse étonnerait plus que ça n'aiderait. */
+        private const val EN_RETARD_MS = 60_000L
 
         /** Un détail technique utile à l'historique, pas n'importe quel message d'exception. */
         private val DETAILS = listOf("code ", "muet, ", "coupure, ")
@@ -1337,6 +1484,7 @@ class AssistantPipeline(
         private const val TERMINE = "[On t'a interrompu par erreur. Termine ta réponse, sans rien répéter ni rien annoncer ; si elle était finie, réponds seulement « Voilà. ». Il a entendu jusqu'à :"
         private const val AU_CLAVIER = "\n[Il t'écrit au clavier : ses mots sont les bons, à part une faute de frappe.]"
         private const val A_LIRE = "\n[Ta réponse sera lue à l'écran, pas dite à voix haute : prends le temps d'être juste, et développe un peu plus si la question le mérite.]"
+        private const val SE_REPETE = "\n[Il redit presque la même phrase : ta réponse d'avant n'allait pas. Comprends-la autrement, et ne redonne pas la même réponse.]"
         private const val SE_CORRIGE = "\n[Tu avais mal entendu sa phrase d'avant, il la corrige : réponds à celle-ci, sans en reparler.]"
         private const val PAS_A_TOI = "Je ne lis ces messages qu'à leur propriétaire."
         private const val MESSAGES_LUS = EnvironnementAndroid.MESSAGES_LUS
@@ -1417,6 +1565,16 @@ class AssistantPipeline(
                     override var choix
                         get() = ReglagesIa(context).reecoute
                         set(value) { ReglagesIa(context).reecoute = value }
+                },
+                accordEcoute = object : AccordEcoute {
+                    override val possible get() = Ecoutes.possible(context)
+                    override var choix
+                        get() = ReglagesIa(context).ecoute
+                        set(value) {
+                            ReglagesIa(context).ecoute = value
+                            // Un oui pour tout vaut aussi pour les phrases douteuses.
+                            if (value == ChoixEcoute.TOUJOURS) ReglagesIa(context).reecoute = ChoixReecoute.OUI
+                        }
                 },
                 reentendus = Reentendus.de(context),
                 passe = { ecrit -> if (ecrit || Discussion.ouverte.value) Discussion.de(context).pourIa() else emptyList() },

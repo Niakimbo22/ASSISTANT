@@ -19,6 +19,11 @@ class Phrase private constructor(private val original: String, val norme: String
 
     fun depuis(debut: Int): Phrase = sous(debut until norme.length)
 
+    /** La phrase sans ce bout-là. */
+    fun sans(plage: IntRange): Phrase = Phrase(
+        original, norme.removeRange(plage), IntArray(index.size - plage.count()) { i -> index[if (i < plage.first) i else i + plage.count()] }
+    )
+
     /** Le texte d'origine, avec ses accents, et sa ponctuation finale si [ponctuation]. */
     fun brut(ponctuation: Boolean = false): String {
         if (index.isEmpty()) return ""
@@ -108,6 +113,11 @@ internal object Politesse {
             p = p.depuis(m.range.last + 1)
         }
     }
+
+    private val MILIEU = Regex("^\\S+(?: (?:moi|nous))?( (?:s il (?:te|vous) plait|s te plait|ste plait|stp|svp))(?= .)")
+
+    /** « joue s'il te plaît ma playlist » : juste après le verbe. Plus loin, ça peut être dans un message. */
+    fun sansMilieu(phrase: Phrase): Phrase = MILIEU.find(phrase.norme)?.let { phrase.sans(it.groups[1]!!.range) } ?: phrase
 
     fun sansFin(phrase: Phrase): Phrase {
         var p = phrase

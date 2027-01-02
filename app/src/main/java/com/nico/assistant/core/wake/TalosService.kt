@@ -79,6 +79,9 @@ class TalosService : Service(), MicArbiter.Holder {
     private var stateJob: Job? = null
     private var paused = false
 
+    /** Il vient de dire « Talos » : le micro change de mains sans se refermer, la suite de la phrase arrive déjà. */
+    private var relais = false
+
     /** Appel ou autre appli au micro : l'écoute se tait d'elle-même. */
     private var enPause: RaisonPause? = null
     private lateinit var garde: GardeMicro
@@ -332,7 +335,9 @@ class TalosService : Service(), MicArbiter.Holder {
         _status.value = TalosStatus.Awake(wordLabel(this))
         if (prefs.wakeChime) chime()
         buzz()
+        relais = !MicroEcouteurs.tenu
         AssistantSession.listen(this, fromWakeWord = true, parEcouteurs = MicroEcouteurs.tenu)
+        relais = false
         // Appli ouverte : elle montre déjà la carte. Sinon, on l'affiche par-dessus l'appli en cours.
         if (!MainActivity.visible) AssistActivity.montrer(this)
     }
@@ -343,7 +348,7 @@ class TalosService : Service(), MicArbiter.Holder {
         paused = true
         resumeJob?.cancel()
         // Pas d'annulation du démarrage en cours : il finit, voit `paused` et rend le micro.
-        engine.stop()
+        engine.stop(relais)
     }
 
     override fun resume() {

@@ -1,6 +1,7 @@
 package com.nico.assistant.ia
 
 import com.nico.assistant.ia.gemini.FormatGemini
+import com.nico.assistant.ia.gemini.Reflexion
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -127,18 +129,32 @@ class FormatGeminiTest {
     }
 
     @Test
-    fun `lireReponse traite une reponse bloquee comme un refus`() {
-        val (contenu, rep) = FormatGemini.lireReponse("""{"candidates":[{"finishReason":"SAFETY"}]}""")
-        assertNull(contenu)
-        assertEquals("Je préfère ne pas répondre à ça.", rep.texte)
-        assertTrue(rep.appels.isEmpty())
+    fun `une reponse bloquee est vide, et seul un vrai blocage est un refus`() {
+        for (corps in listOf("""{"candidates":[{"finishReason":"SAFETY"}]}""", """{"promptFeedback":{"blockReason":"SAFETY"}}""", """{"candidates":[{"content":{"role":"model"},"finishReason":"STOP"}]}""")) {
+            val (contenu, rep) = FormatGemini.lireReponse(corps)
+            assertNull(contenu)
+            assertEquals("", rep.texte)
+            assertTrue(rep.appels.isEmpty())
+        }
+        assertTrue(FormatGemini.estUnRefus("SAFETY"))
+        assertFalse(FormatGemini.estUnRefus("MALFORMED_FUNCTION_CALL"))
+        assertFalse(FormatGemini.estUnRefus("STOP"))
     }
 
     @Test
-    fun `lireReponse traite un blocage du prompt comme un refus`() {
-        val (contenu, rep) = FormatGemini.lireReponse("""{"promptFeedback":{"blockReason":"SAFETY"}}""")
-        assertNull(contenu)
-        assertEquals("Je préfère ne pas répondre à ça.", rep.texte)
+    fun `chaque generation a ses reglages`() {
+        fun niveau(m: String, r: Reflexion = Reflexion.MINIMALE) = FormatGemini.reflexion(m, r)?.values?.single()?.jsonPrimitive?.content
+        assertEquals("minimal", niveau("gemini-3.5-flash-lite"))
+        assertEquals("low", niveau("gemini-4-hydrogen"))
+        assertEquals("low", niveau("gemini-helium", Reflexion.LEGERE))
+        assertEquals("medium", niveau("gemini-flash-latest", Reflexion.POSEE))
+        assertEquals("0", niveau("gemini-2.5-flash"))
+        assertNull(niveau("gemini-2.5-flash-lite"))
+        assertNull(niveau("gemma-4-26b-a4b-it", Reflexion.LEGERE))
+        fun temperature(m: String) = FormatGemini.requete("s", emptyList(), emptyList(), modele = m)["generationConfig"]!!.jsonObject["temperature"]
+        assertNull("Google demande de ne plus y toucher", temperature("gemini-3.5-flash-lite"))
+        assertNotNull(temperature("gemini-2.5-flash"))
+        assertNotNull(temperature("gemma-4-31b-it"))
     }
 
     @Test

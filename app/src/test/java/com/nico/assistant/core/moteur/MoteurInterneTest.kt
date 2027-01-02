@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import java.util.TimeZone
 
 /** Le moteur interne face à des phrases réelles : celles qu'il doit faire, et celles qu'il doit laisser. */
 class MoteurInterneTest {
@@ -429,7 +430,7 @@ class MoteurInterneTest {
             "il me reste combien de batterie" to "Batterie à 56 %.",
             "niveau de batterie" to "Batterie à 56 %."
         )
-        laisser("quelle heure est-il à Tokyo", "à quelle heure ferme la pharmacie", "quel jour est Noël", "comment économiser la batterie")
+        laisser("à quelle heure ferme la pharmacie", "comment économiser la batterie")
     }
 
     @Test
@@ -512,7 +513,13 @@ class MoteurInterneTest {
     @Test
     fun `une autre transcription ne sert que si elle sonne pareil`() {
         assertEquals("PLAY_MUSIC_SEARCH Werenoi", resume(comprendre("mais du Werenoi", "mets du Werenoi")))
+        // Ratés de l'oreille du téléphone, entendus au banc d'essai (outils/oreille).
+        assertEquals("PLAY_MUSIC_SEARCH Jacques Brel", resume(comprendre("Joe Jacques Brel.", "Joue Jacques Brel.")))
+        assertEquals(resume(comprendre("coupe le Wi-Fi")), resume(comprendre("Couple Wi-Fi.", "Couple Wi-Fi", "Coupe le Wi-Fi.")))
+        assertEquals(resume(comprendre("coupe le son")), resume(comprendre("Coupe son.", "Coupe le son.")))
+        assertNotNull(comprendre("Mettent le son à 50."))
         assertNull(comprendre("raconte une blague", "ouvre YouTube"))
+        assertNull(comprendre("t'as entendu ce son", "baisse le son"))
     }
 
     @Test
@@ -590,7 +597,8 @@ class MoteurInterneTest {
             "rappelle-moi de sortir les poubelles ce soir à 8 heures" to "SET_ALARM 20:00 Sortir les poubelles",
             // Dit à 14 h 50 : 6 heures, c'est ce soir. Un réveil reste au matin.
             "rappelle-moi à 6 heures d'appeler papa" to "SET_ALARM 18:00 Appeler papa",
-            "mets un réveil à 6 heures" to "SET_ALARM 06:00"
+            "mets un réveil à 6 heures" to "SET_ALARM 06:00",
+            "rappelle-moi à la réunion de demain à dix heures" to "SET_ALARM 10:00 La réunion"
         )
         assertEquals("Réveil à 6 h 45, en semaine.", comprendre("mets un réveil à 6h45 en semaine")!!.commandes.single().reponse)
         laisser("rappelle-moi de payer le loyer", "rappelle-moi lundi de payer le loyer", "rappelle-moi de passer à la maison")
@@ -912,10 +920,10 @@ class MoteurInterneTest {
     @Test
     fun `une question simple ne vole pas la phrase d une autre`() {
         val phrases = listOf(
-            "à quelle heure", "quelle heure est-il à New York", "c'est l'heure", "il est l'heure de manger", "à quelle heure ferme la boulangerie", "quel jour on part",
+            "à quelle heure", "c'est l'heure", "il est l'heure de manger", "à quelle heure ferme la boulangerie", "quel jour on part",
             "c'est quoi une alarme", "quel réveil acheter", "quelle est la meilleure alarme pour une maison", "à quelle heure papa se réveille", "à quelle heure je me suis réveillé hier",
             "j'ai raté mon réveil", "mon réveil", "j'ai plus de batterie", "quel téléphone a la meilleure batterie", "comment charger ma batterie plus vite",
-            "j'ai envoyé un message", "est-ce que papa a appelé", "c'est quoi un minuteur", "pourquoi mon réveil sonne pas", "quel jour est Noël", "combien de jours avant Noël",
+            "j'ai envoyé un message", "est-ce que papa a appelé", "c'est quoi un minuteur", "pourquoi mon réveil sonne pas", "à quelle heure est la réunion", "quand est-ce que je travaille à Noël",
             "programme ma prochaine alarme", "combien il y a de jours dans un mois", "quelle heure pour le rendez-vous"
         )
         laisser(*phrases.toTypedArray())
@@ -937,12 +945,78 @@ class MoteurInterneTest {
         assertEquals("Aucun appel manqué.", resume(comprendre("est-ce que j'ai des appels manqués")))
     }
 
+    /** De vraies personnes, enregistrées pour le corpus MASSIVE : ces phrases-là partaient à l'IA. */
+    @Test
+    fun `un reveil, le son et l heure, demandes autrement`() {
+        verifier(
+            "je voudrais un réveil à sept heures demain matin" to "SET_ALARM 07:00",
+            "je veux me lever à six heures demain matin s'il vous plaît" to "SET_ALARM 06:00",
+            "il faut que je me lève à 6h30" to "SET_ALARM 06:30",
+            "programmer un réveil téléphonique pour dix heures du matin" to "SET_ALARM 10:00",
+            "lève-moi à 7 heures" to "SET_ALARM 07:00",
+            "augmente juste un peu le volume" to "SET_VOLUME music +8",
+            "baisse le volume des haut-parleurs s'il vous plaît" to "SET_VOLUME music -15",
+            "coupe l'audio" to "SET_VOLUME music mute",
+            "coupe le son du téléphone" to "SET_VOLUME music mute",
+            "parle plus fort" to "SET_VOLUME music +15",
+            "parle-moi un peu moins fort" to "SET_VOLUME music -8",
+            "mets la musique plus bas" to "SET_VOLUME music -15",
+            "le son un peu plus haut" to "SET_VOLUME music +8",
+            "montre-moi l'heure" to "Il est 14 h 50.",
+            "puis-je avoir la date d'aujourd'hui" to "On est lundi 21 décembre."
+        )
+        // Raconter n'est pas demander.
+        laisser("je me lève à 6 heures tous les matins", "je dois me lever à 6 heures et je suis crevé", "mon réveil", "c'est trop fort", "il habite plus haut", "parle plus lentement")
+    }
+
+    @Test
+    fun `la musique, demandee autrement`() {
+        verifier(
+            "joue-moi de la musique" to "MEDIA_CONTROL play", "j'ai envie d'écouter de la musique" to "MEDIA_CONTROL play", "mets une musique" to "MEDIA_CONTROL play",
+            "joue un peu de Céline Dion" to "PLAY_MUSIC_SEARCH Céline Dion", "je veux entendre du Werenoi" to "PLAY_MUSIC_SEARCH Werenoi", "joue de la pop" to "PLAY_MUSIC_SEARCH pop",
+            "joue ma chanson préférée de Jacques Brel" to "PLAY_MUSIC_SEARCH Jacques Brel", "joue s'il te plaît ma playlist de gym" to "PLAY_MUSIC_SEARCH gym", "joue Ne me quitte pas" to "PLAY_MUSIC_SEARCH Ne me quitte pas",
+            "mets la chanson Ne me quitte pas de Jacques Brel" to "PLAY_MUSIC_SEARCH Ne me quitte pas de Jacques Brel", "joue la chanson Sans contrefaçon" to "PLAY_MUSIC_SEARCH Sans contrefaçon"
+        )
+        laisser(
+            "ne mets pas de musique", "mets pas la musique", "mets n'importe quoi mais pas du rap", "ne joue pas", "jouer au poker avec moi", "je veux entendre ta voix", "je veux entendre parler français",
+            "mets de la musique mais pas trop fort", "mets le son pas trop fort", "mets la musique pas trop fort", "joue pas avec moi"
+        )
+    }
+
+    @Test
+    fun `l agenda et les listes ne sont pas des notes`() {
+        laisser("note cet événement dans mon agenda", "note du lait à ma liste de courses", "note rendez-vous dentiste mardi dans mon calendrier")
+        verifier("note rendez-vous chez le dentiste mardi" to "CREATE_NOTE Rendez-vous chez le dentiste mardi")
+    }
+
+    @Test
+    fun `les dates et l heure ailleurs se comptent sur place`() {
+        // Le 21 décembre 2026, 14 h 50, en France : un ordinateur de GitHub, lui, vit à l'heure de Londres.
+        val ici = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/Paris"))
+        try {
+            dates()
+        } finally {
+            TimeZone.setDefault(ici)
+        }
+    }
+
+    private fun dates() {
+        verifier(
+            "quel jour est Noël" to "Noël, c'est vendredi 25 décembre, dans 4 jours.", "Talos, combien de jours avant Noël ?" to "Noël, c'est dans 4 jours.",
+            "quelle heure est-il à Tokyo" to "Il est 22 h 50 à Tokyo.", "il est quelle heure à New York" to "Il est 8 h 50 à New York."
+        )
+    }
+
     @Test
     fun `les calculs simples se font sur place, et juste`() {
         verifier(
             "combien font 12 fois 8" to "Ça fait 96.", "12 x 8" to "Ça fait 96.", "12×8 ça fait combien ?" to "Ça fait 96.", "combien ça fait douze fois huit" to "Ça fait 96.",
             "c'est quoi 20% de 45" to "Ça fait 9.", "20 pour cent de 45" to "Ça fait 9.", "3,5 + 2" to "Ça fait 5,5.", "calcule 100 divisé par 3" to "Ça fait environ 33,33.",
-            "combien font 2 plus 3 fois 4" to "Ça fait 14.", "10 - 15 ça fait combien" to "Ça fait moins 5.", "1 000 + 250" to "Ça fait 1250.", "combien font 5 divisé par 0" to "On ne peut pas diviser par zéro."
+            "combien font 2 plus 3 fois 4" to "Ça fait 14.", "10 - 15 ça fait combien" to "Ça fait moins 5.", "1 000 + 250" to "Ça fait 1250.", "combien font 5 divisé par 0" to "On ne peut pas diviser par zéro.",
+            // Le « x » de « six » et de « deux » n'est pas une multiplication.
+            "combien font six moins quatre" to "Ça fait 2.", "combien font dix-sept fois vingt-trois" to "Ça fait 391.", "c'est quoi deux plus deux" to "Ça fait 4.", "combien c'est trois fois sept" to "Ça fait 21.",
+            "quelle est la réponse à soixante-six divisé par six" to "Ça fait 11."
         )
         laisser("combien font les places de ciné", "12 fois", "une fois deux mecs rentrent dans un bar", "combien font 8 euros en dollars", "plus 2", "42", "un sur deux", "raconte 12 fois la blague")
         // Un réglage, une heure ou un numéro ne sont pas des calculs.

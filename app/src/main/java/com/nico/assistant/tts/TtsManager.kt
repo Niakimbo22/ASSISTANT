@@ -4,10 +4,13 @@ import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.nico.assistant.core.ecoute.ModeleOreille
 import com.nico.assistant.core.pipeline.Chrono
 import com.nico.assistant.ia.ReglagesIa
 import com.nico.assistant.ia.local.ModeleLocal
 import com.nico.assistant.prefs.Prefs
+import com.nico.assistant.tts.naturelle.ClipsAttente
+import com.nico.assistant.tts.naturelle.Meuble
 import com.nico.assistant.tts.naturelle.ModeleVoix
 import com.nico.assistant.tts.naturelle.TexteSupertonic
 import com.nico.assistant.tts.naturelle.VoixNaturelle
@@ -25,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Le moteur s'initialise de façon asynchrone ; on met en file d'attente les
  * messages émis avant la fin de l'initialisation.
  */
-class TtsManager(context: Context) : TextToSpeech.OnInitListener {
+class TtsManager(context: Context) : TextToSpeech.OnInitListener, Meuble {
 
     private val appContext = context.applicationContext
     // Avant [tts] : Android peut appeler onInit depuis le constructeur même.
@@ -163,10 +166,27 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
     }
 
     fun stop() {
+        ClipsAttente.couper()
+        taireLaReponse()
+    }
+
+    /** Oublie ce qu'il disait. « Je réfléchis. », lui, se finit : ce qui suit l'attendra. */
+    fun taireLaReponse() {
         VoixNaturelle.arreter()
         pending.clear()
         taireAndroid()
     }
+
+    /** Voir [ClipsAttente]. La voix d'Android, elle, n'a pas de phrase prête d'avance : les notes suffiront. */
+    override fun patienter(texte: String): Boolean =
+        !isSpeaking && voixNaturelle()?.let { ClipsAttente.phrase(appContext, texte, it, ReglagesIa(appContext).vitesseVoix) } == true
+
+    override fun sonner() {
+        if (!isSpeaking) ClipsAttente.notes(appContext)
+    }
+
+    /** Il reste quelque chose à entendre de ce qu'on lui a confié, même s'il attend la suite. */
+    val aDire: Boolean get() = if (VoixNaturelle.parle) !VoixNaturelle.aToutDit() else isSpeaking
 
     private fun taireAndroid() {
         if (ready) tts.stop()
@@ -240,7 +260,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
 
     /** Vrai tant qu'une phrase est en cours de lecture ou en attente d'initialisation. */
     val isSpeaking: Boolean
-        get() = VoixNaturelle.parle || pending.isNotEmpty() || (ready && tts.isSpeaking)
+        get() = VoixNaturelle.parle || ClipsAttente.enCours || pending.isNotEmpty() || (ready && tts.isSpeaking)
 
     /**
      * Attend la fin de la phrase en cours (au plus [timeoutMs]) : avant de rouvrir le micro,
@@ -251,6 +271,16 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         if (!VoixNaturelle.parle) delay(250)
         val start = System.currentTimeMillis()
         while (isSpeaking && System.currentTimeMillis() - start < timeoutMs) delay(40)
+    }
+
+    /**
+     * Comme [awaitSilence], mais sans attendre le blanc qui suit le dernier mot : à « je l'appelle ? »,
+     * on répond oui dans la demi-seconde.
+     */
+    suspend fun attendreDernierMot(timeoutMs: Long = 20_000) {
+        if (!VoixNaturelle.parle) return awaitSilence(timeoutMs)
+        val start = System.currentTimeMillis()
+        while (isSpeaking && !(VoixNaturelle.parle && VoixNaturelle.dernierMotDit()) && System.currentTimeMillis() - start < timeoutMs) delay(20)
     }
 
     /**
@@ -301,6 +331,7 @@ class TtsManager(context: Context) : TextToSpeech.OnInitListener {
         private fun finirLesTelechargements(app: Context) {
             CoroutineScope(Dispatchers.IO).launch {
                 runCatching { ModeleVoix.rafraichir(app) }.onFailure { Log.w(TAG, "Voix : état illisible", it) }
+                runCatching { ModeleOreille.rafraichir(app) }.onFailure { Log.w(TAG, "Oreille : état illisible", it) }
                 runCatching { ModeleLocal.rafraichir(app) }.onFailure { Log.w(TAG, "IA locale : état illisible", it) }
             }
         }
