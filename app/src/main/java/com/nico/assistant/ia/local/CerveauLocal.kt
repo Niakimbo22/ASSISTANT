@@ -13,6 +13,7 @@ import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.OpenApiTool
 import com.google.ai.edge.litertlm.tool
 import com.nico.assistant.ia.AppelOutil
+import com.nico.assistant.ia.Carrure
 import com.nico.assistant.ia.Cerveau
 import com.nico.assistant.ia.ErreurCerveau
 import com.nico.assistant.ia.OutilIa
@@ -34,10 +35,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** Gemma 4 sur le téléphone, via LiteRT-LM. Même interface que Gemini. */
-class CerveauLocal(private val context: Context) : Cerveau {
+/** Gemma 4 sur le téléphone, via LiteRT-LM. Même interface que Gemini, en plus petit : voir [Carrure]. */
+class CerveauLocal(private val context: Context, override val carrure: Carrure = Carrure.PETITE) : Cerveau {
 
     override val nom = "Gemma"
+
+    /** Il vient de caler : le même, avec presque rien à lire, pour un seul nouvel essai. `null` si ça ne servirait à rien. */
+    suspend fun leger(erreur: ErreurCerveau): Cerveau? {
+        if (carrure == Carrure.MINIMALE || erreur.type != ErreurCerveau.Type.PANNE) return null
+        // Trop long : le moteur va bien. Sinon, c'est souvent la puce graphique qui a refusé.
+        if (TROP_LONG !in erreur.cause?.message.orEmpty()) MoteurLocal.surProcesseur()
+        return CerveauLocal(context, Carrure.MINIMALE)
+    }
 
     override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau {
         val moteur = MoteurLocal.obtenir(context)
@@ -54,7 +63,7 @@ class CerveauLocal(private val context: Context) : Cerveau {
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Gemma ne s'ouvre pas", e)
-                throw ErreurCerveau("L'IA du téléphone a calé", ErreurCerveau.Type.AUTRE, e)
+                throw ErreurCerveau(CALE, ErreurCerveau.Type.PANNE, e)
             }
         }
         if (!currentCoroutineContext().isActive) runCatching { conversation.close() }
@@ -81,7 +90,7 @@ class CerveauLocal(private val context: Context) : Cerveau {
                     envoi()
                 } catch (e: Exception) {
                     Log.e(TAG, "Gemma a échoué", e)
-                    throw ErreurCerveau("L'IA du téléphone a calé", ErreurCerveau.Type.AUTRE, e)
+                    throw ErreurCerveau(CALE, ErreurCerveau.Type.PANNE, e)
                 }
             }
             MoteurLocal.utilise()
@@ -104,6 +113,10 @@ class CerveauLocal(private val context: Context) : Cerveau {
 
     private companion object {
         const val TAG = "NICO_IA"
+        const val CALE = "Mon IA de secours n'a pas réussi à répondre. Redemande-moi dans un instant."
+
+        /** « Input token ids are too long. Exceeding the maximum number of tokens allowed » */
+        const val TROP_LONG = "too long"
     }
 }
 
@@ -119,6 +132,9 @@ object MoteurLocal {
     private var moteur: Engine? = null
     private var liberation: Job? = null
 
+    /** La puce graphique a chargé le modèle mais n'a pas su répondre : jusqu'au redémarrage de l'appli, on s'en passe. */
+    private var sansGpu = false
+
     val estCharge: Boolean get() = moteur != null
 
     suspend fun obtenir(context: Context): Engine = verrou.withLock {
@@ -132,7 +148,7 @@ object MoteurLocal {
         // moteur se chargeait la fois suivante.
         withContext(NonCancellable + Dispatchers.IO) {
             // Le GPU est bien plus rapide ; s'il refuse (pilote absent), le processeur prend le relais.
-            (charger(chemin, Backend.GPU(), app) ?: charger(chemin, Backend.CPU(), app))?.also {
+            ((if (sansGpu) null else charger(chemin, Backend.GPU(), app)) ?: charger(chemin, Backend.CPU(), app))?.also {
                 moteur = it
                 utilise()
             }
@@ -157,6 +173,16 @@ object MoteurLocal {
             runCatching { engine.close() }
             null
         }
+    }
+
+    /** Repart sur le processeur, plus lent mais sûr. L'ancien moteur est fermé d'abord : les deux ne tiendraient pas en mémoire. */
+    suspend fun surProcesseur() = verrou.withLock {
+        if (sansGpu) return@withLock
+        sansGpu = true
+        liberation?.cancel()
+        val m = moteur ?: return@withLock
+        moteur = null
+        withContext(NonCancellable + Dispatchers.IO) { runCatching { m.close() } }
     }
 
     /** Repousse la libération du moteur. */

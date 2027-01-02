@@ -9,6 +9,7 @@ import com.nico.assistant.action.Backend
 import com.nico.assistant.action.ParamSpec
 import com.nico.assistant.action.ParamType
 import com.nico.assistant.core.executor.ExecutionContext
+import com.nico.assistant.ia.gemini.FormatGemini
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -224,5 +225,26 @@ class CatalogueOutilsTest {
         assertEquals("media", CatalogueOutils.parametresAction(action, mapOf("flux" to "  "))["flux"])
         assertEquals("media", CatalogueOutils.parametresAction(action, mapOf("flux" to null))["flux"])
         assertEquals("alarme", CatalogueOutils.parametresAction(action, mapOf("flux" to "alarme"))["flux"])
+    }
+
+    /**
+     * Le bug du 2 janvier 2027 : consigne et outils faisaient 7 512 jetons pour 6 144, et l'IA du
+     * téléphone ne répondait plus à rien. Compté large : trois lettres par jeton.
+     */
+    @Test
+    fun `tout ce que lit l IA du telephone tient, avec de la place pour discuter`() {
+        val tous = CatalogueOutils.construire(ActionRegistry.all, List(20) { "Réflexe numéro $it" }, memoire = true, savoir = true, schemas = true, meteo = true, reecoute = true)
+        val profil = ProfilTalos(
+            "Nico", Ton.JARVIS, Longueur.DETAILLEE, humour = true, piloter = true, memoire = true, souvenirs = List(60) { "Un souvenir assez long. ".repeat(12) },
+            maintenant = 0L, compact = true, reperes = List(40) { "« mon ami numéro $it »" }, reecoute = true, horsLigne = true
+        )
+        for (internet in listOf(true, false)) {
+            val outils = CatalogueOutils.alleger(tous, internet)
+            val lettres = Personnalite.systeme(profil).length + outils.sumOf { FormatGemini.declaration(it).toString().length }
+            assertTrue("$lettres lettres", lettres / 3 < 6_144 * 2 / 3)
+            val noms = outils.map { it.nom }
+            assertTrue("l'essentiel d'abord", noms.take(4) == listOf("action_call_number", "action_send_sms", "action_set_alarm", "action_set_timer"))
+            assertEquals("$noms", internet, CatalogueOutils.RECHERCHER in noms)
+        }
     }
 }

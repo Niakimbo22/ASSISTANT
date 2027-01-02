@@ -254,12 +254,14 @@ class NcosHorlogeAction : NcosAction(AppNcos.CLOCK) {
         val minutes = dite?.let { Quantites.heure(Phrase.normer(it.replace(':', 'h'))) }
         // Une heure mal comprise ne doit pas annuler une autre alarme.
         if (dite != null && minutes == null) return ActionResult.Failure("Je n'ai pas compris l'heure de l'alarme.")
-        return demander(ctx, demande, Bundle().apply {
+        val reponse = demander(ctx, demande, Bundle().apply {
             if (minutes != null) {
                 putInt(ClientNcos.HEURE, minutes / 60)
                 putInt(ClientNcos.MINUTE, minutes % 60)
             }
         })
+        // Lire ne demande rien à personne : Clock absente ou pas encore autorisée, Android sait au moins le prochain.
+        return if (reponse is ActionResult.Failure && params[PARAM_COMMAND] == ALARMES) ActionResult.Success(ProchainReveil.dire(ctx.context)) else reponse
     }
 
     /**

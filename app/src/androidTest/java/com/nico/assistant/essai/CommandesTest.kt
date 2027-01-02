@@ -80,6 +80,11 @@ class CommandesTest : Essai() {
         dire("désactive le mode avion") { !avion() && !voletOuvert() }
         revenir()
         dire("mets un réveil à 7 heures tous les lundis") { alarmes.nextAlarmClock != null }
+        // Le bug du 2 janvier 2027 : en mode avion, sa phrase partait à l'IA, qui ne répondait pas.
+        dire("active le mode avion") { avion() }
+        dire("À quelle heure elle est, ma prochaine alarme ?") { dit.last().startsWith("Prochain réveil") && "à 7 h." in dit.last() }
+        dire("combien font 12 fois 8") { dit.last() == "Ça fait 96." }
+        dire("désactive le mode avion") { !avion() }
         dire("rappelle-moi à 23 h 58 de sortir le linge") { sh("dumpsys alarm").contains("23:58") || sh("content query --uri content://settings/system").isNotBlank() }
         dire("mets un minuteur de 5 minutes") { reussi(it) }
         dire("mais un minuteur de dix minutes") { reussi(it) }

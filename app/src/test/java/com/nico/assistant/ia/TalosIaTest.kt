@@ -21,11 +21,15 @@ import org.robolectric.annotation.Config
 class TalosIaTest {
 
     /** Un script : chaque appel à envoyer/rendre sort la réponse suivante (ou lève l'erreur). */
-    private class FauxCerveau(override val nom: String, private val script: List<Any>) : Cerveau {
+    private class FauxCerveau(
+        override val nom: String, private val script: List<Any>,
+        override val carrure: Carrure = if (nom == "Gemini") Carrure.GRANDE else Carrure.PETITE
+    ) : Cerveau {
         var ouvertures = 0
         val phrases = mutableListOf<String>()
         val rendus = mutableListOf<List<ResultatOutil>>()
         var systemeRecu: String? = null
+        var outilsRecus = emptyList<String>()
         private var i = 0
 
         private fun suivante(): Reponse {
@@ -37,6 +41,7 @@ class TalosIaTest {
         override suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau {
             ouvertures++
             systemeRecu = systeme
+            outilsRecus = outils.map { it.nom }
             return object : SessionCerveau {
                 override suspend fun envoyer(texte: String): Reponse {
                     phrases += texte
@@ -56,12 +61,14 @@ class TalosIaTest {
         override var conversationSuivie: Boolean = true,
         private val outils: List<OutilIa> = OUTILS,
         private val reparation: Cerveau? = null,
+        private val internet: Boolean = true,
         private val resultat: (AppelOutil) -> ResultatOutil = { ResultatOutil(it, true, "fait") }
     ) : EnvironnementIa {
         val executes = mutableListOf<AppelOutil>()
         var reparations = 0
 
         override fun cerveaux() = cerveaux
+        override fun enLigne() = internet
         override suspend fun systeme(compact: Boolean, invite: Boolean, verrouille: Boolean) = (if (compact) "compact" else "complet") + if (invite) " invité" else ""
         override suspend fun outils(invite: Boolean, verrouille: Boolean) = outils
         override suspend fun executer(appel: AppelOutil, outil: OutilIa?, phrase: String): ResultatOutil {
@@ -75,7 +82,7 @@ class TalosIaTest {
 
         override suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? {
             reparations++
-            return reparation
+            return reparation?.takeIf { it.carrure != Carrure.MINIMALE || cerveau.carrure == Carrure.PETITE }
         }
     }
 
@@ -619,5 +626,49 @@ class TalosIaTest {
         theme = "ses passions"
         ia.traiter("et toi", qui = Locuteur.AUTRE)
         assertFalse("ses passions" in cerveau.phrases.last())
+    }
+
+    // --- L'IA du téléphone, sans Internet ---------------------------------------------
+
+    private val coupe = ErreurCerveau("Pas de connexion à Internet", ErreurCerveau.Type.RESEAU)
+    private val cale = ErreurCerveau("calé", ErreurCerveau.Type.PANNE)
+
+    @Test
+    fun `l IA du telephone qui cale reessaie une fois, en plus leger et sans rien dire`() = runTest {
+        val gemini = FauxCerveau("Gemini", listOf(coupe))
+        val local = FauxCerveau("Gemma", listOf(cale))
+        val leger = FauxCerveau("Gemma", listOf(txt("Léonard de Vinci.")), Carrure.MINIMALE)
+        val ia = TalosIa(FauxEnv(listOf(gemini, local), reparation = leger, internet = false))
+        val r = ia.traiter("qui a peint la Joconde")
+        assertEquals("Léonard de Vinci.", r.texte)
+        assertTrue("plus aucun outil", leger.outilsRecus.isEmpty())
+        // La phrase suivante repart avec tous ses moyens, et sait de quoi on parlait.
+        ia.traiter("elle est où")
+        assertEquals(2, local.ouvertures)
+        assertTrue(local.systemeRecu, "Léonard de Vinci" in local.systemeRecu.orEmpty())
+    }
+
+    @Test
+    fun `sans Internet et sans reponse, il dit pourquoi et ce qui marche quand meme`() = runTest {
+        suspend fun dit(vararg cerveaux: Cerveau, verrouille: Boolean = false, reparation: Cerveau? = null) = try {
+            TalosIa(FauxEnv(cerveaux.toList(), reparation = reparation, internet = false)).traiter("qui a peint la Joconde", verrouille = verrouille)
+            "rien"
+        } catch (e: ErreurCerveau) {
+            e.message
+        }
+        val deuxFois = dit(FauxCerveau("Gemini", listOf(coupe)), FauxCerveau("Gemma", listOf(cale)), reparation = FauxCerveau("Gemma", listOf(cale), Carrure.MINIMALE))
+        assertEquals("Pas d'Internet, et mon IA de secours n'a pas réussi à répondre. Je peux quand même appeler, lire tes alarmes, mettre un minuteur ou ouvrir une appli.", deuxFois)
+        assertEquals("Je n'ai pas Internet pour répondre à ça. Je peux quand même appeler, lire tes alarmes, mettre un minuteur ou ouvrir une appli.", dit(FauxCerveau("Gemini", listOf(coupe))))
+        assertEquals("Je n'ai pas Internet pour répondre à ça. Je peux quand même régler un réveil, un minuteur ou la lampe.", dit(FauxCerveau("Gemini", listOf(coupe)), verrouille = true))
+    }
+
+    @Test
+    fun `une longue discussion ne deborde pas l IA du telephone`() = runTest {
+        val longue = "Un pas de plus dans cette histoire. ".repeat(60)
+        val local = FauxCerveau("Gemma", listOf(txt(longue)))
+        val ia = TalosIa(FauxEnv(listOf(local), internet = false))
+        repeat(8) { ia.traiter("et après") }
+        assertTrue("rouverte en route : ${local.ouvertures}", local.ouvertures in 2..4)
+        assertTrue("rappel en court : ${local.systemeRecu!!.length}", local.systemeRecu!!.length < 1_500)
     }
 }

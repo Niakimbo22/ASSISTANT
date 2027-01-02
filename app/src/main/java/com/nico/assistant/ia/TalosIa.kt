@@ -83,6 +83,9 @@ interface EnvironnementIa {
     /** Après une erreur, un cerveau corrigé à réessayer (ex. modèle Gemini renommé), ou `null`. */
     suspend fun reparer(cerveau: Cerveau, erreur: ErreurCerveau): Cerveau? = null
 
+    /** Internet répond. Sans lui, l'IA du téléphone n'a pas d'outil qui cherche, et un échec s'explique autrement. */
+    fun enLigne(): Boolean = true
+
     /** Un sujet à aborder pour mieux connaître l'utilisateur, ou `null` si ce n'est pas le moment. */
     fun curiosite(): String? = null
     fun curiositeSatisfaite() = Unit
@@ -111,6 +114,9 @@ class TalosIa(
 
     /** Le cerveau de la conversation est celui qui prend son temps. */
     private var posee = false
+
+    /** Ce que la session a déjà lu et écrit, en lettres. L'IA du téléphone n'a pas beaucoup de place. */
+    private var poids = 0
 
     /** Derniers échanges, pour changer de cerveau en cours de route sans perdre le fil. */
     private val fil = ArrayDeque<Pair<String, String>>()
@@ -169,6 +175,7 @@ class TalosIa(
     private fun fermerSession() {
         session?.close()
         session = null
+        poids = 0
         aRouvrir = false
         cerveauSession = null
     }
@@ -266,7 +273,17 @@ class TalosIa(
                 if (!e.repliPossible) break
             }
         }
-        throw derniere ?: ErreurCerveau("Aucune IA disponible", ErreurCerveau.Type.AUTRE)
+        val erreur = derniere ?: ErreurCerveau("Aucune IA disponible", ErreurCerveau.Type.AUTRE)
+        // Une clé refusée se corrige dans les réglages : elle se dit telle quelle.
+        if (erreur.type == ErreurCerveau.Type.CLE || env.enLigne()) throw erreur
+        throw ErreurCerveau(horsLigne(aCale = erreur.type == ErreurCerveau.Type.PANNE || erreur.type == ErreurCerveau.Type.AUTRE), erreur.type, erreur)
+    }
+
+    /** Sans Internet, et sans réponse : pourquoi, et ce qui marche quand même. Deux phrases courtes (choix de Nico, 02/01/2027). */
+    private fun horsLigne(aCale: Boolean): String {
+        val pourquoi = if (aCale) "Pas d'Internet, et mon IA de secours n'a pas réussi à répondre." else "Je n'ai pas Internet pour répondre à ça."
+        val quandMeme = if (verrouillee) "Je peux quand même régler un réveil, un minuteur ou la lampe." else "Je peux quand même appeler, lire tes alarmes, mettre un minuteur ou ouvrir une appli."
+        return "$pourquoi $quandMeme"
     }
 
     /** Une réponse illisible ou un pépin du moteur local ne doit pas fermer l'appli : un autre cerveau essaie. */
@@ -296,10 +313,17 @@ class TalosIa(
         enchaine: Boolean
     ): ResultatIa {
         suivi(EtapeIa.Reflechit(cerveau.nom))
+        val petite = cerveau.carrure != Carrure.GRANDE
+        // Bientôt pleine : une session neuve, à qui les derniers échanges sont rappelés en court.
+        if (petite && poids > PLEINE) fermerSession()
         val s = session?.takeIf { cerveauSession === cerveau } ?: run {
             fermerSession()
-            outilsSession = env.outils(avecInvite, verrouillee)
-            cerveau.ouvrir(env.systeme(compact = cerveau.nom != NOM_GEMINI, invite = avecInvite, verrouille = verrouillee) + rappel(), outilsSession).also {
+            outilsSession = when (cerveau.carrure) {
+                Carrure.GRANDE -> env.outils(avecInvite, verrouillee)
+                Carrure.PETITE -> CatalogueOutils.alleger(env.outils(avecInvite, verrouillee), env.enLigne())
+                Carrure.MINIMALE -> emptyList()
+            }
+            cerveau.ouvrir(env.systeme(compact = petite, invite = avecInvite, verrouille = verrouillee) + if (cerveau.carrure == Carrure.MINIMALE) SANS_OUTIL else rappel(petite), outilsSession).also {
                 session = it
                 cerveauSession = cerveau
             }
@@ -326,7 +350,7 @@ class TalosIa(
         val recents = faits.filter { it.invite == avecInvite && horloge() - it.quand < FIL_MS }
         val curiosite = if (avecInvite || !Personnalite.bavarde(phrase)) null else env.curiosite()
         s.exigeante(Personnalite.faitReflechir(phrase))
-        var reponse = s.envoyer(raconter(recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite) + Personnalite.rappelDeContenu(phrase) + note, ::recu)
+        var reponse = s.envoyer(raconter(if (petite) recents.takeLast(1) else recents) + phrase + autres(phrase, variantes) + demanderSur(curiosite) + Personnalite.rappelDeContenu(phrase) + note, ::recu)
         phrases.terminer()
         var tours = 0
         val direct = mutableListOf<String>()
@@ -404,10 +428,13 @@ class TalosIa(
         recents.forEach { fil.addLast(it.phrase to it.resultat) }
         fil.addLast(vraie to connu)
         while (fil.size > MAX_FIL) fil.removeFirst()
-        if (fini || perdue) {
+        poids += phrase.length + texte.length + PAR_ECHANGE
+        // Le second essai n'a ni outils ni souvenir : la prochaine phrase repart normalement.
+        if (fini || perdue || cerveau.carrure == Carrure.MINIMALE) {
             session?.close()
             session = null
             aRouvrir = true
+            if (cerveau.carrure == Carrure.MINIMALE) cerveauSession = null
         }
         return ResultatIa(
             texte = texte,
@@ -432,9 +459,14 @@ class TalosIa(
         lances.isNotEmpty() && lignes.none { UN_GESTE_RESTE.containsMatchIn(it.detail) } && lances.all { it.ok && CatalogueOutils.typeDe(it.appel.nom)?.seVoit == true } && !Personnalite.attendUneReponse(phrase)
 
     /** Le fil de la conversation, pour un cerveau qui la prend en cours. */
-    private fun rappel(): String = if (fil.isEmpty()) "" else fil.joinToString(
-        separator = "\n", prefix = "\n\nLa conversation a déjà commencé. Derniers échanges :\n"
-    ) { (lui, toi) -> "- Lui : $lui\n  Toi : $toi" }
+    private fun rappel(court: Boolean): String {
+        // Une recette entière rappelée mot pour mot ne laisserait plus de place à la suite.
+        fun dire(t: String) = if (!court || t.length <= RAPPEL_COURT) t else t.take(RAPPEL_COURT).trimEnd() + "…"
+        val garde = if (court) fil.takeLast(3) else fil
+        return if (garde.isEmpty()) "" else garde.joinToString(
+            separator = "\n", prefix = "\n\nLa conversation a déjà commencé. Derniers échanges :\n"
+        ) { (lui, toi) -> "- Lui : ${dire(lui)}\n  Toi : ${dire(toi)}" }
+    }
 
     private fun raconter(faits: List<Fait>): String = if (faits.isEmpty()) "" else faits.joinToString(
         separator = "\n", prefix = "[Déjà fait sur le téléphone juste avant, sans passer par toi. N'en reparle que si c'est utile.\n", postfix = "]\n"
@@ -516,6 +548,12 @@ class TalosIa(
         const val FIL_MS = 5 * 60_000L
 
         private const val MAX_FIL = 5
+
+        /** Place d'une discussion avec l'IA du téléphone, en lettres, avant d'en rouvrir une : environ 2 000 jetons. */
+        private const val PLEINE = 6_000
+        private const val PAR_ECHANGE = 150
+        private const val SANS_OUTIL = "\nCette fois, tu n'as aucun outil : réponds seulement. S'il demande une action, dis que tu n'as pas réussi à la faire."
+        private const val RAPPEL_COURT = 300
 
         /** Après un échec, délai avant de redonner sa chance au cerveau préféré. */
         const val REPRISE_MS = 30_000L

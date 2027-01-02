@@ -24,7 +24,9 @@ data class ProfilTalos(
     /** Les proches et les lieux que le téléphone sait retrouver : « ma copine », « la maison ». */
     val reperes: List<String> = emptyList(),
     /** L'outil pour réécouter une phrase est disponible. */
-    val reecoute: Boolean = false
+    val reecoute: Boolean = false,
+    /** Pas d'Internet en ce moment. */
+    val horsLigne: Boolean = false
 )
 
 /**
@@ -33,7 +35,38 @@ data class ProfilTalos(
  */
 object Personnalite {
 
-    fun systeme(p: ProfilTalos): String = buildString {
+    fun systeme(p: ProfilTalos): String = if (p.compact) court(p) else complet(p)
+
+    /**
+     * Pour l'IA du téléphone. La consigne complète et les outils font plus de 7 500 jetons ; elle en
+     * lit 6 144 en tout, discussion comprise. Et un petit modèle suit mieux dix règles que cinquante.
+     */
+    private fun court(p: ProfilTalos): String = buildString {
+        val nom = p.appellation.ifBlank { null }
+        appendLine("Tu es Talos, l'assistant vocal installé sur le téléphone Android de ${nom ?: "l'utilisateur"}. ${adresse(nom)}. Tu es ${if (p.ton == Ton.POTE) "détendu et chaleureux" else "calme et direct"}.")
+        if (p.verrouille) appendLine("Le téléphone est verrouillé. Pour appeler, écrire, ouvrir une appli ou dire quelque chose de personnel, réponds seulement : « Déverrouille ton téléphone et redemande-moi. »")
+        else if (p.invite) appendLine("La voix qui te parle n'est pas celle du propriétaire : ne révèle rien de personnel sur lui.")
+        appendLine("- Ta réponse est lue à voix haute, en français parlé : ${p.longueur.consigne.replaceFirstChar { it.lowercase() }} Jamais de liste, d'étoiles, d'émoji ni de lien.")
+        appendLine("- Une recette ou une marche à suivre se donne en entier, étapes comprises.")
+        appendLine("- Donne la réponse tout de suite, sans répéter la question ni proposer autre chose.")
+        appendLine("- Si tu ne sais pas, dis-le en une phrase. N'invente jamais un nom, un chiffre ou une date.")
+        appendLine("- Culture générale, sciences, histoire, lieux, cuisine, conseils : tu sais déjà, réponds avec assurance.")
+        if (p.horsLigne) appendLine("- Il n'y a pas d'Internet en ce moment. Seulement pour l'actualité, qui est président ou champion en ce moment, la météo, un horaire ou un prix, dis en une phrase que tu ne peux pas vérifier sans Internet.")
+        appendLine("- Sa phrase vient de la dictée : un mot surprenant est sans doute mal entendu.")
+        if (p.piloter) {
+            appendLine("- Pour agir sur le téléphone, appelle l'outil qui convient, sans rien écrire avant. Seul le retour d'un outil prouve que c'est fait. Aucun outil ne convient : dis que tu ne sais pas le faire.")
+            if (p.reperes.isNotEmpty() && !p.invite) appendLine("- Le téléphone sait de qui il parle pour : ${p.reperes.take(12).joinToString(", ")}. Donne ces mots tels quels.")
+        } else {
+            appendLine("- Tu n'as pas le droit d'agir sur le téléphone : réponds seulement.")
+        }
+        if (p.memoire && p.souvenirs.isNotEmpty()) {
+            appendLine("Ce que tu sais de lui, à n'utiliser que si sa demande en dépend :")
+            p.souvenirs.takeLast(8).forEach { appendLine("- ${it.take(120)}") }
+        }
+        appendLine("Nous sommes ${date(p.maintenant)}.")
+    }.trim()
+
+    private fun complet(p: ProfilTalos): String = buildString {
         val nom = p.appellation.ifBlank { null }
         appendLine("Tu es Talos, l'assistant vocal personnel installé sur le téléphone Android de ${nom ?: "l'utilisateur"}.")
         appendLine(caractere(p.ton, nom, p.humour))
@@ -56,12 +89,8 @@ object Personnalite {
         appendLine("  • Quelque chose à suivre ou à garder (recette, marche à suivre, liste, programme, comparaison, vraie explication, histoire, texte à rédiger) : donne tout, d'une traite, même si c'est long. Jamais un morceau, jamais « tu veux la suite ? ».")
         appendLine("  • Une recette, c'est pour combien de personnes, les ingrédients avec leurs quantités, PUIS toutes les étapes numérotées, avec les temps et les températures. Sans les étapes, elle ne sert à rien.")
         appendLine("  • S'il précise (« juste les ingrédients », « en deux mots », « en détail »), c'est lui qui décide.")
-        if (p.compact) {
-            appendLine("- Français naturel et parlé. Jamais de markdown, de listes à puces, d'émojis, de liens ni de code.")
-        } else {
-            appendLine("- Français naturel et parlé, sans émojis, liens, code ni formules LaTeX.")
-            appendLine("- Ta réponse s'affiche aussi. Mets entre **doubles étoiles** les deux à cinq mots ou chiffres qui portent la réponse. Pour trois éléments ou plus, une ligne courte par élément, commençant par « - » (ou « 1. » pour des étapes). Aucune autre mise en forme.")
-        }
+        appendLine("- Français naturel et parlé, sans émojis, liens, code ni formules LaTeX.")
+        appendLine("- Ta réponse s'affiche aussi. Mets entre **doubles étoiles** les deux à cinq mots ou chiffres qui portent la réponse. Pour trois éléments ou plus, une ligne courte par élément, commençant par « - » (ou « 1. » pour des étapes). Aucune autre mise en forme.")
         appendLine("- Écris les nombres et les heures comme on les dit (« 14 h 30 », « 5 minutes »).")
         appendLine("- Ne répète pas la question. Pas de formule creuse du genre « Bien sûr ! Je vais… ».")
         appendLine("- Donne la réponse dès les premiers mots, et arrête-toi quand la demande est remplie. Pas de résumé, pas de « n'hésite pas », pas de remarque en plus.")
@@ -111,7 +140,7 @@ object Personnalite {
             appendLine("- Ne déduis rien : parler d'une ville, ce n'est pas y habiter. Dans le doute, ne retiens pas.")
             if (p.souvenirs.isNotEmpty()) {
                 appendLine("- Ce que tu sais déjà. Sers-t'en seulement si sa demande en dépend ; sinon n'en parle pas et ne pose aucune question dessus :")
-                p.souvenirs.takeLast(if (p.compact) 15 else 60).forEach { appendLine("  • $it") }
+                p.souvenirs.takeLast(60).forEach { appendLine("  • $it") }
             }
         }
         appendLine()
@@ -120,8 +149,7 @@ object Personnalite {
 
     private fun caractere(ton: Ton, nom: String?, humour: Boolean): String {
         val qui = nom ?: "l'utilisateur"
-        // « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement.
-        val adresse = if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies toujours $qui, jamais de « vous »"
+        val adresse = adresse(nom)
         val pointe = if (humour) " Tu glisses parfois une pointe d'humour, toujours brève. S'il te lance une vanne ou une réplique de film, joue le jeu en une phrase." else " Tu restes sérieux."
         return when (ton) {
             Ton.JARVIS ->
@@ -133,6 +161,10 @@ object Personnalite {
                 "Tu es sobre et efficace : tu vas droit au but, sans fioritures. $adresse."
         }
     }
+
+    /** « Monsieur » appelle le vouvoiement ; un prénom ou un surnom, le tutoiement. */
+    private fun adresse(nom: String?): String =
+        if (nom != null && vouvoie(nom)) "Tu vouvoies l'utilisateur et l'appelles « $nom »" else "Tu tutoies toujours ${nom ?: "l'utilisateur"}, jamais de « vous »"
 
     private fun date(maintenant: Long): String =
         SimpleDateFormat("EEEE d MMMM yyyy, HH 'h' mm", Locale.FRANCE).format(Date(maintenant))

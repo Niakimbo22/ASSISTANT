@@ -8,6 +8,9 @@ interface Cerveau {
     /** Nom montré à l'écran (« Gemini », « Gemma »). */
     val nom: String
 
+    /** Ce qu'il peut lire d'un coup : au-delà, il ne répond pas du tout. */
+    val carrure: Carrure get() = Carrure.GRANDE
+
     /** Ouvre une conversation : [systeme] fixe la personnalité, [outils] ce que l'IA peut faire. */
     suspend fun ouvrir(systeme: String, outils: List<OutilIa>): SessionCerveau
 
@@ -19,6 +22,17 @@ interface Cerveau {
 
     /** Prépare ce qui peut l'être pendant que l'utilisateur parle (connexion…). Ne lève jamais. */
     suspend fun prechauffer() = Unit
+}
+
+enum class Carrure {
+    /** Toute la personnalité, tous les outils. */
+    GRANDE,
+
+    /** L'IA du téléphone : une consigne courte et les outils utiles, sinon tout déborde. Voir [CatalogueOutils.alleger]. */
+    PETITE,
+
+    /** Le second essai, quand même ça n'est pas passé : répondre, sans outil ni souvenir de la discussion. */
+    MINIMALE
 }
 
 /** Une conversation en cours. Elle garde son historique : c'est ce qui donne le fil. */
@@ -86,7 +100,7 @@ class ErreurCerveau(message: String, val type: Type, cause: Throwable? = null) :
         /** Modèle introuvable ou pas encore téléchargé. */
         MODELE,
 
-        /** Erreur imprévue (réponse illisible, moteur local qui cale) : l'autre cerveau peut essayer. */
+        /** Erreur imprévue (réponse illisible, moteur local qui cale) : l'autre cerveau, ou le même en plus léger, peut essayer. */
         PANNE,
         AUTRE
     }

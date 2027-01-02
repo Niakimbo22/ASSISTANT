@@ -221,6 +221,34 @@ object CatalogueOutils {
         aConfirmer = action.type in A_CONFIRMER
     )
 
+    /** Ce qui ne sert à rien sans Internet : l'appeler ferait seulement attendre. */
+    private val EN_LIGNE = SAVOIR + REECOUTER + listOf(ActionType.SEARCH_WEB, ActionType.OPEN_URL, ActionType.NCOS_METEO).map { PREFIXE + it.name.lowercase() }
+
+    /**
+     * Les outils de l'IA du téléphone, du plus utile au moins utile. Le moteur interne fait déjà
+     * tout ça quand la phrase est claire : il reste ici les demandes dites autrement.
+     */
+    private val UTILES = listOf(
+        ActionType.CALL_NUMBER, ActionType.SEND_SMS, ActionType.SET_ALARM, ActionType.SET_TIMER, ActionType.LAUNCH_APP, ActionType.PLAY_MUSIC_SEARCH,
+        ActionType.MEDIA_CONTROL, ActionType.SET_VOLUME, ActionType.TOGGLE_TORCH, ActionType.CREATE_NOTE, ActionType.NAVIGATE_TO
+    ).map { PREFIXE + it.name.lowercase() } + listOf(RECHERCHER, LIEUX) + listOf(
+        ActionType.OPEN_WHATSAPP_CHAT, ActionType.SET_BRIGHTNESS, ActionType.TOGGLE_BLUETOOTH, ActionType.TOGGLE_WIFI, ActionType.TOGGLE_DND, ActionType.NCOS_HORLOGE
+    ).map { PREFIXE + it.name.lowercase() } + listOf(METEO, PREFIXE + ActionType.NCOS_METEO.name.lowercase())
+
+    /** Place laissée aux outils de l'IA du téléphone, en lettres : environ 1 700 jetons sur 6 144. */
+    private const val PLACE = 6_000
+
+    /** La liste pour l'IA du téléphone : les plus utiles d'abord, tant qu'il reste de la place. */
+    fun alleger(outils: List<OutilIa>, internet: Boolean): List<OutilIa> {
+        var reste = PLACE
+        return UTILES.mapNotNull { nom -> outils.firstOrNull { it.nom == nom } }
+            .filter { internet || it.nom !in EN_LIGNE }
+            .filter { o -> poids(o).let { p -> (p <= reste).also { if (it) reste -= p } } }
+    }
+
+    /** Ce qu'un outil prend dans la consigne, en lettres : ses textes et l'habillage autour. */
+    private fun poids(o: OutilIa): Int = 60 + o.nom.length + o.description.length + o.parametres.sumOf { p -> 50 + p.cle.length + p.description.length + p.choix.sumOf { it.length + 3 } }
+
     /** Retrouve l'action derrière un nom d'outil (`action_set_timer` → SET_TIMER). */
     fun typeDe(nom: String): ActionType? =
         if (!nom.startsWith(PREFIXE)) null
